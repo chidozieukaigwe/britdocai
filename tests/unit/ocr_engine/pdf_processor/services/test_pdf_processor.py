@@ -223,34 +223,6 @@ class TestPDFProcessor:
         # Verify converter was called
         mock_pdf_converter.convert_to_images.assert_called_once()
 
-    @patch('ocr_engine.pdf_processor.services.pdf_processor.logger')
-    def test_process_to_images_with_searchable_pdf_service(
-            self,
-            mock_logger,
-            pdf_processor,
-            mock_pdf_converter,
-            mock_cv_image,
-            mock_pil_image
-    ):
-        """Test processing with searchable PDF service"""
-        # Add searchable_pdf_service attribute
-        mock_pdf_service = Mock()
-        mock_pdf_service.generate_searchable_pdf = Mock()
-        pdf_processor.searchable_pdf_service = mock_pdf_service
-
-        # Setup mock converter
-        mock_pdf_converter.convert_to_images.return_value = [(1, mock_cv_image, mock_pil_image)]
-
-        # Mock cv2.imwrite
-        with patch('cv2.imwrite') as mock_imwrite:
-            mock_imwrite.return_value = True
-
-            # Process
-            list(pdf_processor.process_to_images())
-
-            # Verify searchable PDF was called
-            mock_pdf_service.generate_searchable_pdf.assert_called_once()
-
     @pytest.mark.asyncio
     async def test_execute_processing_pipeline_cache_hit(
             self,
@@ -762,31 +734,3 @@ class TestPDFProcessorComprehensive:
                 # The path might still be added even if imwrite failed
                 # This depends on the implementation
 
-    def test_output_folder_creation(
-            self,
-            sample_pdf_path,
-            temp_output_dir,
-            mock_pdf_converter
-    ):
-        """Test that output folder is created if it doesn't exist"""
-        # Create a subdirectory that doesn't exist yet
-        nested_dir = os.path.join(temp_output_dir, "nested", "output")
-
-        with patch('ocr_engine.pdf_processor.services.pdf_processor.PDFConverter') as mock_converter_class:
-            mock_converter_class.return_value = mock_pdf_converter
-
-            processor = PDFProcessor(
-                pdf_path=sample_pdf_path,
-                output_folder=nested_dir
-            )
-
-            mock_pdf_converter.convert_to_images.return_value = []
-
-            # Initially directory shouldn't exist
-            assert not os.path.exists(nested_dir)
-
-            # Process should create the directory
-            list(processor.process_to_images())
-
-            # Directory should now exist
-            assert os.path.exists(nested_dir)

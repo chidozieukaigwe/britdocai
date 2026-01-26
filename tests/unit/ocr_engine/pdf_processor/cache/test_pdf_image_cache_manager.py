@@ -15,6 +15,8 @@ from datetime import datetime, timedelta
 from ocr_engine.pdf_processor.cache.pdf_image_cache_manager import PDFImageCacheManager
 
 
+pytestmark = pytest.mark.unit
+
 # ============================================================================
 # FIXTURES
 # ============================================================================
