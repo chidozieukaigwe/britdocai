@@ -8,6 +8,8 @@ from datetime import datetime
 
 from pandas import DataFrame
 
+from ocr_engine.utils.image_preprocessor import ImagePreprocessor
+
 logger = logging.getLogger(__name__)
 
 
@@ -37,7 +39,7 @@ class OCREngine(ABC):
         pass
 
     @abstractmethod
-    def health_check(self) -> bool:
+    def health_check(self) -> Dict[str, Any]:
         """Check if OCR engine is healthy/available"""
         pass
 
@@ -45,17 +47,19 @@ class OCREngine(ABC):
 class TesseractOCREngine(OCREngine):
     """OCREngine implementation using Tesseract with SaaS optimizations."""
 
-    def __init__(self, enable_character_boxes: bool = True, fallback_to_calculation: bool = True):
+    def __init__(self, enable_character_boxes: bool = True, fallback_to_calculation: bool = True, enable_preprocessing: bool = True,):
         """
         Initialize Tesseract OCR Engine
         """
         # Lazy imports to avoid dependencies if using different engine
         self.enable_character_boxes = enable_character_boxes
         self.fallback_to_calculation = fallback_to_calculation
+        self.enable_preprocessing = enable_preprocessing
         self.pytesseract = None
         self._initialized = False
         self.safe_load_image = None
         self._character_box_support = None
+        self.preprocessor = ImagePreprocessor()
 
     def _initialize(self):
         """Lazy initialization of Tesseract dependencies"""
@@ -116,8 +120,29 @@ class TesseractOCREngine(OCREngine):
 
         logger.info(f"Tesseract OCR extracting: {image_path.name}, language: {language}")
 
-        # Load image
-        img = self.safe_load_image(str(image_path))
+        extraction_metadata = {}
+
+        # Load image with optional preprocessing
+        if self.enable_preprocessing:
+            logger.info(f"Applying UK VAT invoice preprocessing for {image_path.name}")
+            try:
+                img = self.preprocessor.preprocess(image_path)
+                extraction_metadata['preprocessing_applied'] = True
+            except Exception as e:
+                logger.warning(f"Preprocessing failed, using original image: {e}")
+                img = self.safe_load_image(str(image_path))
+                extraction_metadata['preprocessing_applied'] = False
+                extraction_metadata['preprocessing_error'] = str(e)
+        else:
+            img = self.safe_load_image(str(image_path))
+            extraction_metadata['preprocessing_applied'] = False
+
+        if img is None:
+            error_msg = f"Could not load image: {image_path}"
+            logger.error(error_msg)
+            raise ValueError(error_msg)
+
+        start_time = datetime.now()
 
         if img is None:
             error_msg = f"Could not load image: {image_path}"
@@ -131,7 +156,8 @@ class TesseractOCREngine(OCREngine):
             'language': language,
             'start_time': start_time.isoformat(),
             'character_box_enabled': self.enable_character_boxes,
-            'character_box_supported': self._character_box_support
+            'character_box_supported': self._character_box_support,
+            'preprocessing_enabled': self.enable_preprocessing,  # NEW
         }
 
         try:
@@ -634,7 +660,8 @@ class TesseractOCREngine(OCREngine):
                     'character_boxes': self._character_box_support,
                     'word_extraction': True,
                     'offset_calculation': True,
-                    'truth_validation': True
+                    'truth_validation': True,
+                    'preprocessing': self.enable_preprocessing  # NEW
                 },
                 'initialized': self._initialized
             }
@@ -644,6 +671,7 @@ class TesseractOCREngine(OCREngine):
                 'error': str(e),
                 'initialized': self._initialized
             }
+
     def _log_extraction_metrics(self, df: pd.DataFrame, processing_time: float,
                                 filename: str, language: str):
         """Log OCR extraction metrics for monitoring"""
