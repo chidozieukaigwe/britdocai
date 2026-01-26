@@ -32,6 +32,7 @@ class OCRCleaner:
         self.preserve_offsets = preserve_offsets
         self.validate_offset_continuity = validate_offset_continuity
         self.uk_specific_keywords = self._initialize_uk_keywords()
+
         self.processing_metrics = {}
 
         # Use provided OCR engine or default to Tesseract
@@ -118,7 +119,7 @@ class OCRCleaner:
         logger.debug(f"Initialized {len(unique_keywords)} UK VAT invoice keywords")
         return unique_keywords
 
-    def extract_data(self, image_path: str, **kwargs) -> Dict[Any]:
+    def extract_data(self, image_path: str, **kwargs) -> Dict[str, Any]:
         """
         Raw OCR extraction using the configured OCR engine
         """
@@ -169,7 +170,7 @@ class OCRCleaner:
                 }
             }
 
-    def clean_ocr_data(self, extraction_result: Dict [Any],  min_confidence: int = 50) -> Dict[Any]:
+    def clean_ocr_data(self, extraction_result: Dict[str, Any],  min_confidence: int = 50) -> Dict[str, Any]:
         """
         Basic cleaning of raw OCR data with character offset preservation
         """
@@ -314,7 +315,7 @@ class OCRCleaner:
 
         return validation
 
-    def process_document(self, image_path: str, **kwargs) -> Dict[Any]:
+    def process_document(self, image_path: str, **kwargs) -> Dict[str, Any]:
         """
         Complete truthful processing pipeline.
 

@@ -19,7 +19,7 @@ class OCREngine(ABC):
                      image_path: Path,
                      language: str = 'eng',
                      config: str = '',
-                     timeout: int = 30) -> Dict[Any]:
+                     timeout: int = 30) -> Dict[str, Any]:
         """
         Extract OCR data from an image and return a DataFrame.
 
@@ -27,7 +27,7 @@ class OCREngine(ABC):
         :param language: Language code for OCR
         :param config: Tesseract configuration string
         :param timeout: Maximum processing time in seconds
-        :return: DataFrame with OCR results
+        :return: Dictionary with OCR results and metadata
         """
         pass
 
@@ -100,7 +100,7 @@ class TesseractOCREngine(OCREngine):
                      image_path: Path,
                      language: str = 'eng',
                      config: str = '',
-                     timeout: int = 30) -> Dict[Any]:
+                     timeout: int = 30) -> Dict[str, Any]:
         """
         Extract OCR data with TRUTHFUL character offsets.
         Returns complete metadata about offset source and quality.
@@ -144,69 +144,69 @@ class TesseractOCREngine(OCREngine):
             else:
                 extraction_metadata['character_extraction_attempted'] = False
 
-                # STEP 2: Always get word-level data (fallback and reference)
-                word_data = self._extract_word_data(img, language, config, timeout)
+            # STEP 2: Always get word-level data (fallback and reference)
+            word_data = self._extract_word_data(img, language, config, timeout)
 
-                # STEP 3: Establish single source of truth
-                if character_truth and not character_truth['data'].empty:
-                    # We have character-level truth - use it as source
-                    truthful_df = character_truth['data']
-                    source_type = 'character_boxes'
-                    source_metadata = character_truth['metadata']
-                    logger.info("Using character-level boxes as single source of truth")
+            # STEP 3: Establish single source of truth
+            if character_truth and not character_truth['data'].empty:
+                # We have character-level truth - use it as source
+                truthful_df = character_truth['data']
+                source_type = 'character_boxes'
+                source_metadata = character_truth['metadata']
+                logger.info("Using character-level boxes as single source of truth")
 
-                elif self.fallback_to_calculation and not word_data.empty:
-                    # Calculate offsets with IMPROVED algorithm
-                    truthful_df = self._calculate_truthful_offsets(word_data)
-                    source_type = 'calculated_improved'
-                    source_metadata = {
-                        'calculation_method': 'improved_line_aware',
-                        'assumptions_made': ['line_grouping', 'single_space_between_words']
-                    }
-                    logger.info("Using improved calculation as offset source")
-
-                else:
-                    # No offsets available
-                    truthful_df = word_data
-                    source_type = 'no_offsets'
-                    source_metadata = {'warning': 'No character offsets available'}
-                    logger.warning("No character offsets available - pipeline may fail")
-
-                # STEP 4: Add truth metadata to DataFrame
-                truthful_df = self._add_truth_metadata(truthful_df, source_type, source_metadata)
-
-                # STEP 5: Validate truth quality
-                validation_results = self._validate_offset_truth(truthful_df)
-
-                # STEP 6: Calculate processing metrics
-                processing_time = (datetime.now() - start_time).total_seconds()
-
-                # Build comprehensive result
-                result = {
-                    'status': 'success',
-                    'data': truthful_df,
-                    'metadata': {
-                        'processing_time_seconds': processing_time,
-                        'offset_truth': {
-                            'source': source_type,
-                            'source_metadata': source_metadata,
-                            'validation': validation_results,
-                            'quality_score': validation_results.get('quality_score', 0.0)
-                        },
-                        'extraction_metrics': {
-                            'total_elements': len(truthful_df),
-                            'character_truth_available': source_type == 'character_boxes',
-                            'word_count': len(
-                                truthful_df[truthful_df['level'] == 5]) if 'level' in truthful_df.columns else 0
-                        },
-                        **extraction_metadata
-                    },
-                    'warnings': validation_results.get('warnings', [])
+            elif self.fallback_to_calculation and not word_data.empty:
+                # Calculate offsets with IMPROVED algorithm
+                truthful_df = self._calculate_truthful_offsets(word_data)
+                source_type = 'calculated_improved'
+                source_metadata = {
+                    'calculation_method': 'improved_line_aware',
+                    'assumptions_made': ['line_grouping', 'single_space_between_words']
                 }
+                logger.info("Using improved calculation as offset source")
 
-                logger.info(
-                    f"Truthful extraction complete: {source_type} source, quality: {validation_results.get('quality_score', 0.0):.2f}")
-                return result
+            else:
+                # No offsets available
+                truthful_df = word_data
+                source_type = 'no_offsets'
+                source_metadata = {'warning': 'No character offsets available'}
+                logger.warning("No character offsets available - pipeline may fail")
+
+            # STEP 4: Add truth metadata to DataFrame
+            truthful_df = self._add_truth_metadata(truthful_df, source_type, source_metadata)
+
+            # STEP 5: Validate truth quality
+            validation_results = self._validate_offset_truth(truthful_df)
+
+            # STEP 6: Calculate processing metrics
+            processing_time = (datetime.now() - start_time).total_seconds()
+
+            # Build comprehensive result
+            result = {
+                'status': 'success',
+                'data': truthful_df,
+                'metadata': {
+                    'processing_time_seconds': processing_time,
+                    'offset_truth': {
+                        'source': source_type,
+                        'source_metadata': source_metadata,
+                        'validation': validation_results,
+                        'quality_score': validation_results.get('quality_score', 0.0)
+                    },
+                    'extraction_metrics': {
+                        'total_elements': len(truthful_df),
+                        'character_truth_available': source_type == 'character_boxes',
+                        'word_count': len(
+                            truthful_df[truthful_df['level'] == 5]) if 'level' in truthful_df.columns else 0
+                    },
+                    **extraction_metadata
+                },
+                'warnings': validation_results.get('warnings', [])
+            }
+
+            logger.info(
+                f"Truthful extraction complete: {source_type} source, quality: {validation_results.get('quality_score', 0.0):.2f}")
+            return result
 
         except Exception as e:
 
@@ -703,41 +703,4 @@ class TesseractOCREngine(OCREngine):
                 'initialized': self._initialized
             }
 
-# Optional: Cloud OCR Engine implementation (for future expansion)
-class CloudOCREngine(OCREngine):
-    """Abstract base for cloud OCR engines"""
 
-    def __init__(self, api_key: str, endpoint: str = None):
-        self.api_key = api_key
-        self.endpoint = endpoint
-
-    @abstractmethod
-    async def extract_data_async(self, image_path: Path, language: str = 'eng') -> pd.DataFrame:
-        """Async extraction for cloud services"""
-        pass
-
-
-# Factory for creating OCR engines
-class OCREngineFactory:
-    """Factory for creating OCR engine instances"""
-
-    @staticmethod
-    def create_tesseract_engine(enable_auto_setup: bool = True) -> TesseractOCREngine:
-        """Create a Tesseract OCR engine instance"""
-        return TesseractOCREngine()
-
-    @staticmethod
-    def create_engine(engine_type: str = 'tesseract', **kwargs) -> OCREngine:
-        """Create OCR engine by type"""
-        engines = {
-            'tesseract': TesseractOCREngine,
-            # Add other engines here as they're implemented
-            # 'aws_textract': AWSOCREngine,
-            # 'google_vision': GoogleVisionEngine,
-            # 'azure_ocr': AzureOCREngine,
-        }
-
-        if engine_type not in engines:
-            raise ValueError(f"Unsupported OCR engine type: {engine_type}")
-
-        return engines[engine_type](**kwargs)

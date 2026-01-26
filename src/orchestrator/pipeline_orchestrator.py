@@ -19,7 +19,7 @@ class PipelineOrchestrator:
     Minimal pipeline that connects PDF→text→UK processing.
     """
 
-    def __init__(self, config: Dict[str, Any]):
+    def __init__(self):
         """
         Initialize with direct dependencies.
 

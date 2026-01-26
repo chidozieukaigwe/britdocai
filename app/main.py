@@ -12,10 +12,8 @@ sys.path.insert(0, os.path.abspath(src_path))
 from app.middleware.audit_middleware import audit_middleware
 from app.middleware.rate_limiting import rate_limit_middleware
 from app.middleware.security_headers import security_headers_middleware
-from app.middleware.performance_middleware import performance_middleware
 # routes
 from user_management.api.v1 import auth
-from ocr_engine.pdf_processor.api.v1 import pdf_processing
 
 # sys.path.append('/app/src')  # Add this at the top
 from fastapi import FastAPI, Depends, HTTPException, Response, Request
@@ -114,7 +112,6 @@ try:
     if config.api.rate_limit_per_minute > 0 and not config.is_testing():
         app.middleware("http")(rate_limit_middleware)
     app.middleware("http")(audit_middleware)
-    app.middleware('http')(performance_middleware)
 except Exception as e:
     logger.error(f"Middleware loading failed {e}")
 
@@ -129,12 +126,6 @@ app.include_router(
     auth.router,
     prefix="/api/auth",
     tags=["auth"],
-)
-
-app.include_router(
-    pdf_processing.router,
-    prefix="/api/v1/pdf_processing",
-    tags=["pdf_processing"],
 )
 
 # app.include_router(

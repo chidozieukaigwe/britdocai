@@ -11,7 +11,6 @@ from ocr_engine.config.app_bootstrap.initializers.storage import StorageInitiali
 from ocr_engine.config.app_bootstrap.initializers.ocr import OCRInitializer
 from ocr_engine.config.app_bootstrap.initializers.monitoring import MonitoringInitializer
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
-from .initializers.spacy_model import SpacyModelInitializer
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +47,6 @@ class ApplicationBootstrap:
             ("database", DatabaseInitializer(self.config.database)),
             ("cache", CacheInitializer(self.config.cache)),
             ("storage", StorageInitializer(self.config.storage)),
-            ("spacy_model", SpacyModelInitializer(self.config.spacy_model)),
             ("ocr", OCRInitializer(self.config.ocr)),
         ]
 
