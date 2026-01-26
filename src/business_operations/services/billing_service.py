@@ -1,0 +1,111 @@
+import logging
+from datetime import datetime, timedelta
+from typing import Dict, Any, Optional, List
+import uuid
+
+from ocr_engine.config.dependencies import get_database_service
+
+from business_operations.models.usage_models import BillingInvoice, UsageRecord
+
+logger = logging.getLogger("business.operations.billing")
+
+
+class BillingService:
+    """Service for handling billing and invoicing"""
+
+    async def generate_invoice(self, user_id: str, billing_cycle: str) -> Optional[BillingInvoice]:
+        """Generate invoice for a user's billing cycle"""
+        try:
+            db = get_database_service().database
+
+            # Get usage records for the billing cycle
+            usage_records = await db.usage_records.find({
+                "user_id": user_id,
+                "billing_cycle": billing_cycle
+            }).to_list(length=1000)
+
+            if not usage_records:
+                logger.info(f"No usage records found for user {user_id} in cycle {billing_cycle}")
+                return None
+
+            # Calculate total amount
+            total_amount = sum(record["total_cost"] for record in usage_records)
+
+            if total_amount <= 0:
+                logger.info(f"No chargeable usage for user {user_id} in cycle {billing_cycle}")
+                return None
+
+            # Get user to determine client context
+            user = await db.users.find_one({"_id": user_id})
+            client_id = user.get('client_id') if user else None
+
+            # Calculate period dates
+            period_start = datetime.strptime(billing_cycle + "-01", "%Y-%m-%d")
+            if period_start.month == 12:
+                period_end = datetime(period_start.year + 1, 1, 1) - timedelta(days=1)
+            else:
+                period_end = datetime(period_start.year, period_start.month + 1, 1) - timedelta(days=1)
+
+            # Create invoice
+            invoice = BillingInvoice(
+                user_id=user_id,
+                client_id=client_id,
+                invoice_number=f"INV-{uuid.uuid4().hex[:8].upper()}",
+                billing_cycle=billing_cycle,
+                period_start=period_start,
+                period_end=period_end,
+                total_amount=total_amount,
+                usage_records=[str(record["_id"]) for record in usage_records],
+                due_date=datetime.now() + timedelta(days=30)
+            )
+
+            # Save to database
+            result = await db.billing_invoices.insert_one(invoice.model_dump(by_alias=True))
+
+            logger.info(f"Invoice generated for user {user_id}", extra={
+                "user_id": user_id,
+                "invoice_number": invoice.invoice_number,
+                "total_amount": total_amount,
+                "billing_cycle": billing_cycle,
+                "action": "invoice_generated"
+            })
+
+            return invoice
+
+        except Exception as e:
+            logger.error(f"Failed to generate invoice: {e}", extra={
+                "user_id": user_id,
+                "billing_cycle": billing_cycle,
+                "action": "invoice_generation_error",
+                "error": str(e)
+            })
+            return None
+
+    async def get_invoice(self, invoice_number: str) -> Optional[BillingInvoice]:
+        """Get invoice by number"""
+        try:
+            db = get_database_service().database
+
+            invoice_data = await db.billing_invoices.find_one({"invoice_number": invoice_number})
+            if invoice_data:
+                return BillingInvoice(**invoice_data)
+            return None
+
+        except Exception as e:
+            logger.error(f"Failed to get invoice: {e}")
+            return None
+
+    async def get_user_invoices(self, user_id: str, limit: int = 10) -> List[BillingInvoice]:
+        """Get invoices for a user"""
+        try:
+            db = get_database_service().database
+
+            invoices_data = await db.billing_invoices.find({
+                "user_id": user_id
+            }).sort("created_at", -1).limit(limit).to_list(length=limit)
+
+            return [BillingInvoice(**invoice) for invoice in invoices_data]
+
+        except Exception as e:
+            logger.error(f"Failed to get user invoices: {e}")
+            return []

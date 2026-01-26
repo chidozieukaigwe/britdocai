@@ -1,0 +1,241 @@
+services:
+  test-api:
+    build:
+      context: .
+      dockerfile: Dockerfile.test  # Your main Dockerfile
+    container_name: ocr-test-api
+    depends_on:
+      test-mongodb:
+        condition: service_healthy
+      test-redis:
+        condition: service_started
+      test-minio:
+        condition: service_started
+    environment:
+      - APP_ENV=testing
+      - API_TOKEN_ALGORITHM=HS256
+      - ENVIRONMENT=testing
+      - TEST_MODE=true
+      - DEBUG=true
+      - LOG_LEVEL=DEBUG
+      - MONGODB_URI=mongodb://test-mongodb:27017/ocr_test
+      - MONGODB_DB=ocr_test
+      - REDIS_URL=redis://test-redis:6379
+      - STORAGE_PROVIDER=local
+      - STORAGE_ENDPOINT_URL=http://test-minio:9000
+      - STORAGE_BUCKET=ocr-test-bucket
+      - AWS_ACCESS_KEY_ID=testkey
+      - AWS_SECRET_ACCESS_KEY=testsecret
+      - AWS_REGION=us-east-1
+      - TESSDATA_PREFIX=/usr/share/tesseract-ocr
+      - TESSERACT_LANGUAGES=eng,deu
+      - CORS_ORIGINS=http://localhost:3000,http://localhost:8080,http://test-api:8000
+      - API_URL=http://test-api:8000
+      - EMAIL_VERIFICATION_ENABLED=false
+      - DISABLE_EMAIL_VERIFICATION=true
+      - EMAIL_TEST_MODE=true
+      - SECRET_KEY=test-secret-key-for-jwt
+      - ALGORITHM=HS256
+      - FRONTEND_URL=http://localhost:3000  # Added missing frontend URL
+
+    ports:
+      - "8001:8000"  # Different port from dev
+    networks:
+      - test-network
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # Main test runner
+  test-runner:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+      args:
+        PYTHON_VERSION: 3.11
+    container_name: ocr-test-runner
+    depends_on:
+      test-api:
+        condition: service_healthy # Now this will work!
+      test-mongodb:
+        condition: service_healthy
+      test-redis:
+        condition: service_started
+      test-minio:
+        condition: service_started
+    environment:
+      - APP_ENV=testing
+      - ENVIRONMENT=testing
+      - DEBUG=true
+      - LOG_LEVEL=INFO
+      # Database
+      - MONGODB_URI=mongodb://test-mongodb:27017/ocr_test
+      - MONGODB_DB=ocr_test
+      # Redis
+      - REDIS_URL=redis://test-redis:6379
+      # Storage
+      - STORAGE_PROVIDER=local
+      - STORAGE_ENDPOINT_URL=http://test-minio:9000
+      - STORAGE_BUCKET=ocr-test-bucket
+      - AWS_ACCESS_KEY_ID=testkey
+      - AWS_SECRET_ACCESS_KEY=testsecret
+      # OCR
+      - TESSDATA_PREFIX=/usr/share/tesseract-ocr
+      - TESSERACT_LANGUAGES=eng,deu
+      # API
+      - CORS_ORIGINS=http://localhost:3000,http://localhost:8080, http://test-api:8000
+      - API_URL=http://test-api:8000
+      - EMAIL_TEST_MODE=true
+      - EMAIL_VERIFICATION_ENABLED=false  # Disable for easier testing
+      - DISABLE_EMAIL_VERIFICATION=true   # Additional flag
+      # Test runner specific
+      - PYTEST_MARKERS=integration,unit,docker,slow
+      - MAX_WAIT=180  # 3 minutes
+      - WAIT_INTERVAL=5
+      - CHECK_MONGODB=true
+      - CHECK_REDIS=true
+      - INTEGRATION_ONLY=true  # Run integration tests by default
+      - CLEAN_TEST_DB=true
+      # Coverage reporting
+      - COVERAGE_FILE=/app/.coverage
+      - COVERAGE_HTML_DIR=/app/htmlcov
+    volumes:
+      - ./tests:/app/tests
+      - ./src:/app/src
+      - ./app:/app/app
+      - ./pyproject.toml:/app/pyproject.toml
+      - ./requirements.txt:/app/requirements.txt
+      - test-coverage:/app/htmlcov
+    networks:
+      - test-network
+    working_dir: /app
+    command: /app/scripts/run_integration_tests.sh
+
+  test-python39:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+      args:
+        PYTHON_VERSION: 3.9
+    container_name: ocr-test-python39
+    depends_on:
+#      test-api:
+#        condition: service_started  # Add this too
+      test-mongodb:
+        condition: service_started
+      test-redis:
+        condition: service_started
+      test-minio:
+        condition: service_started
+    environment:
+      - APP_ENV=testing
+      - ENVIRONMENT=testing
+      - PYTHON_VERSION=3.9
+      - EMAIL_VERIFICATION_ENABLED=false
+      - DEBUG=true
+      - LOG_LEVEL=INFO
+      # Database
+      - MONGODB_URI=mongodb://test-mongodb:27017/ocr_test
+      - MONGODB_DB=ocr_test
+      # Redis
+      - REDIS_URL=redis://test-redis:6379
+      # Storage
+      - STORAGE_PROVIDER=local
+      - STORAGE_ENDPOINT_URL=http://test-minio:9000
+      - STORAGE_BUCKET=ocr-test-bucket
+      - AWS_ACCESS_KEY_ID=testkey
+      - AWS_SECRET_ACCESS_KEY=testsecret
+      # OCR
+      - TESSDATA_PREFIX=/usr/share/tesseract-ocr
+      - TESSERACT_LANGUAGES=eng,deu
+      # API
+      - CORS_ORIGINS=http://localhost:3000,http://localhost:8080, http://test-api:8000
+      - API_URL=http://test-api:8000
+      - EMAIL_TEST_MODE=true
+      - EMAIL_VERIFICATION_ENABLED=false  # Disable for easier testing
+      - DISABLE_EMAIL_VERIFICATION=true   # Additional flag
+      # Test runner specific
+      - PYTEST_MARKERS=integration,unit,docker,slow
+      - MAX_WAIT=180  # 3 minutes
+      - WAIT_INTERVAL=5
+      - CHECK_MONGODB=true
+      - CHECK_REDIS=true
+      - INTEGRATION_ONLY=false  # Changed: Run unit tests for Python 3.9
+      - UNIT_ONLY=true         # Added: Run only unit tests
+      - CLEAN_TEST_DB=true
+      # Coverage reporting
+      - COVERAGE_FILE=/app/.coverage
+      - COVERAGE_HTML_DIR=/app/htmlcov
+    volumes:
+      - ./tests:/app/tests
+      - ./src:/app/src
+      - ./scripts:/app/scripts  # Added: Need scripts too
+    networks:
+      - test-network
+    working_dir: /app
+    command: /app/scripts/run_integration_tests.sh  # Changed: Use same script
+
+  # Test infrastructure services
+  test-mongodb:
+    image: mongo:6
+    container_name: ocr-test-mongodb
+    environment:
+      - MONGO_INITDB_DATABASE=ocr_test
+    ports:
+      - "27018:27017"  # Different port to avoid conflict with dev MongoDB
+    volumes:
+      - test-mongodb-data:/data/db
+    networks:
+      - test-network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  test-redis:
+    image: redis:7-alpine
+    container_name: ocr-test-redis
+    ports:
+      - "6380:6379"  # Different port
+    volumes:
+      - test-redis-data:/data
+    networks:
+      - test-network
+    command: redis-server --appendonly yes
+
+  test-minio:
+    image: minio/minio
+    container_name: ocr-test-minio
+    environment:
+      - MINIO_ROOT_USER=testkey
+      - MINIO_ROOT_PASSWORD=testsecret
+    ports:
+      - "9002:9000"  # Different ports
+      - "9003:9001"
+    volumes:
+      - test-minio-data:/data
+    networks:
+      - test-network
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+networks:
+  test-network:
+    driver: bridge
+    name: ocr-test-network
+
+volumes:
+  test-mongodb-data:
+  test-redis-data:
+  test-minio-data:
+  test-coverage:

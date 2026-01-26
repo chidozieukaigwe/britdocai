@@ -1,0 +1,100 @@
+# Makefile - Recommended approach
+
+# === BUILD COMMANDS ===
+.PHONY: build
+build:
+	docker-compose -f docker-compose.test.yml build
+
+# === TEST COMMANDS ===
+# Start test services in background
+.PHONY: test-up
+test-up: build
+	docker-compose -f docker-compose.test.yml up -d
+	@echo "Waiting for services to be ready..."
+	@sleep 15
+	@echo "Services started. Use 'make test-run' to run tests."
+
+# Stop test services
+.PHONY: test-down
+test-down:
+	docker-compose -f docker-compose.test.yml down
+
+# Run integration tests (assumes services are running)
+.PHONY: test-run
+test-run:
+	docker-compose -f docker-compose.test.yml run --rm test-runner
+
+# Run Python 3.9 compatibility tests
+.PHONY: test-run-39
+test-run-39:
+	docker-compose -f docker-compose.test.yml run --rm test-python39
+
+# Complete integration test workflow
+.PHONY: test-integration
+test-integration: build test-up
+	@echo "=== Running integration tests ==="
+	docker-compose -f docker-compose.test.yml run --rm test-runner
+	@echo "=== Tests complete, stopping services ==="
+	docker-compose -f docker-compose.test.yml down
+
+# Complete unit test workflow
+.PHONY: test-unit
+test-unit: build
+	@echo "=== Running unit tests with Python 3.11 ==="
+	docker-compose -f docker-compose.test.yml run --rm \
+		-e INTEGRATION_ONLY=false \
+		-e UNIT_ONLY=true \
+		test-runner
+
+# Complete Python 3.9 compatibility test workflow
+.PHONY: test-compatibility
+test-compatibility: build test-up
+	@echo "=== Running Python 3.9 compatibility tests ==="
+	docker-compose -f docker-compose.test.yml run --rm test-python39
+	docker-compose -f docker-compose.test.yml down
+
+# One command to run everything
+.PHONY: test-all
+test-all: build test-up
+	@echo "=== Running all tests ==="
+	@echo "1. Integration tests (Python 3.11)..."
+	@docker-compose -f docker-compose.test.yml run --rm test-runner || echo "Integration tests failed"
+	@echo "\n2. Unit tests (Python 3.9)..."
+	@docker-compose -f docker-compose.test.yml run --rm test-python39 || echo "Python 3.9 tests failed"
+	@docker-compose -f docker-compose.test.yml down
+
+# === TEST SPECIFIC FILE ===
+.PHONY: test-file
+test-file: build test-up
+ifndef TEST_FILE
+	$(error TEST_FILE is not set. Usage: make test-file TEST_FILE=tests/path/to/test_file.py)
+endif
+	@echo "=== Running tests from: $(TEST_FILE) ==="
+	docker-compose -f docker-compose.test.yml run --rm test-runner pytest $(TEST_FILE) -v
+
+# === DEBUG COMMANDS ===
+.PHONY: test-logs
+test-logs:
+	docker-compose -f docker-compose.test.yml logs -f
+
+.PHONY: test-shell
+test-shell:
+	docker-compose -f docker-compose.test.yml run --rm test-runner /bin/bash
+
+.PHONY: test-status
+test-status:
+	docker-compose -f docker-compose.test.yml ps
+
+# === CLEANUP COMMANDS ===
+.PHONY: clean
+clean:
+	docker-compose -f docker-compose.test.yml down -v
+	docker system prune -f --volumes
+
+# === ALIASES (for backward compatibility) ===
+docker-test-build: build
+docker-test-integration: test-integration
+docker-test-unit-compatibility: test-compatibility
+docker-test-unit: test-unit
+docker-test-all: test-all
+docker-test-clean: clean

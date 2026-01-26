@@ -1,0 +1,206 @@
+import logging
+from datetime import datetime, timedelta
+from typing import Dict, Any, Optional, List
+from decimal import Decimal
+
+
+from business_operations.models.usage_models import UsageRecord, UsageType, QuotaLimit
+
+logger = logging.getLogger("business.operations.usage")
+
+
+class UsageTrackingService:
+    """Service for tracking usage and enforcing quotas"""
+
+    def __init__(self):
+        self.unit_pricing = {
+            UsageType.PAGE_PROCESSING: Decimal('0.10'),  # $0.10 per page
+            UsageType.DOCUMENT_PROCESSING: Decimal('0.50'),  # $0.50 per document
+            UsageType.API_CALL: Decimal('0.01'),  # $0.01 per API call
+            UsageType.STORAGE: Decimal('0.02'),  # $0.02 per MB per month
+        }
+
+    async def track_usage(self,
+                          user_id: str,
+                          usage_type: UsageType,
+                          quantity: float,
+                          resource_id: Optional[str] = None,
+                          metadata: Optional[Dict[str, Any]] = None) -> Optional[UsageRecord]:
+        """Track usage and check quota limits"""
+        try:
+            from ocr_engine.config.dependencies import get_database_service
+            db = get_database_service().database
+
+
+            user = await db.users.find_one({"_id": user_id})
+            if not user:
+                logger.error(f"User {user_id} not found for usage tracking")
+                return None
+
+            # Check quota before recording usage
+            quota_check = await self._check_quota(user_id, usage_type, quantity)
+            if not quota_check["allowed"]:
+                logger.warning(f"Quota exceeded for user {user_id}, usage_type {usage_type}")
+                # Still record the usage for analytics, but mark as overage
+                metadata = metadata or {}
+                metadata["quota_exceeded"] = True
+                metadata["quota_limit"] = quota_check.get("limit")
+
+            # Calculate costs
+            unit_cost = float(self.unit_pricing[usage_type])
+            total_cost = unit_cost * quantity
+
+            # Get current billing cycle
+            billing_cycle = self._get_current_billing_cycle()
+
+            # Create usage record
+            usage_record = UsageRecord(
+                user_id=user_id,
+                usage_type=usage_type,
+                quantity=quantity,
+                unit_cost=unit_cost,
+                total_cost=total_cost,
+                resource_id=resource_id,
+                metadata=metadata or {},
+                billing_cycle=billing_cycle
+            )
+
+            # Save to database
+            result = await db.usage_records.insert_one(usage_record.model_dump(by_alias=True))
+
+            # Update quota usage
+            await self._update_quota_usage(user_id, usage_type, quantity)
+
+            logger.info(f"Usage tracked: {usage_type} for user {user_id}, quantity {quantity}", extra={
+                "user_id": user_id,
+                "usage_type": usage_type.value,
+                "quantity": quantity,
+                "total_cost": total_cost,
+                "action": "usage_tracked"
+            })
+
+            return usage_record
+
+        except Exception as e:
+            logger.error(f"Failed to track usage: {e}", extra={
+                "user_id": user_id,
+                "usage_type": usage_type.value,
+                "action": "usage_tracking_error",
+                "error": str(e)
+            })
+            return None
+
+    async def _check_quota(self, user_id: str, usage_type: UsageType, quantity: float) -> \
+    Dict[str, Any]:
+        """Check if usage would exceed quota limits"""
+        try:
+            from ocr_engine.config.dependencies import get_database_service
+            db = get_database_service().database
+
+            billing_cycle = self._get_current_billing_cycle()
+
+            # Find applicable quota limit
+            query = {
+                "user_id": user_id,
+                "usage_type": usage_type,
+                "billing_cycle": billing_cycle
+            }
+
+            quota = await db.quota_limits.find_one(query)
+
+            if not quota:
+                # No quota defined - unlimited usage
+                return {"allowed": True, "limit": None}
+
+            quota_obj = QuotaLimit(**quota)
+            projected_usage = quota_obj.current_usage + quantity
+
+            if projected_usage > quota_obj.limit_value:
+                return {
+                    "allowed": not quota_obj.is_hard_limit,
+                    "limit": quota_obj.limit_value,
+                    "current_usage": quota_obj.current_usage,
+                    "projected_usage": projected_usage
+                }
+
+            return {"allowed": True, "limit": quota_obj.limit_value}
+
+        except Exception as e:
+            logger.error(f"Quota check failed: {e}")
+            # Fail open - allow usage if quota check fails
+            return {"allowed": True, "error": str(e)}
+
+    async def _update_quota_usage(self, user_id: str, usage_type: UsageType, quantity: float):
+        """Update current usage in quota limits"""
+        try:
+            from ocr_engine.config.dependencies import get_database_service
+            db = get_database_service().database
+
+            billing_cycle = self._get_current_billing_cycle()
+
+            query = {
+                "user_id": user_id,
+                "usage_type": usage_type,
+                "billing_cycle": billing_cycle
+            }
+
+            await db.quota_limits.update_one(
+                query,
+                {"$inc": {"current_usage": quantity}},
+                upsert=True  # Create quota record if it doesn't exist
+            )
+
+        except Exception as e:
+            logger.error(f"Failed to update quota usage: {e}")
+
+    async def get_user_usage_summary(self, user_id: str, billing_cycle: Optional[str] = None) -> Dict[str, Any]:
+        """Get usage summary for a user"""
+        try:
+            from ocr_engine.config.dependencies import get_database_service
+            db = get_database_service().database
+
+            if not billing_cycle:
+                billing_cycle = self._get_current_billing_cycle()
+
+            # Aggregate usage by type
+            pipeline = [
+                {"$match": {"user_id": user_id, "billing_cycle": billing_cycle}},
+                {"$group": {
+                    "_id": "$usage_type",
+                    "total_quantity": {"$sum": "$quantity"},
+                    "total_cost": {"$sum": "$total_cost"},
+                    "record_count": {"$sum": 1}
+                }}
+            ]
+
+            cursor = await db.usage_records.aggregate(pipeline)
+            usage_by_type = await cursor.to_list(length=None)
+
+            # Get quota limits
+            quotas = await db.quota_limits.find({
+                "user_id": user_id,
+                "billing_cycle": billing_cycle
+            }).to_list(length=None)
+
+            # Calculate totals
+            total_cost = sum(item["total_cost"] for item in usage_by_type)
+            total_quantity = sum(item["total_quantity"] for item in usage_by_type)
+
+            return {
+                "billing_cycle": billing_cycle,
+                "usage_by_type": {item["_id"]: item for item in usage_by_type},
+                "quota_limits": quotas,
+                "totals": {
+                    "quantity": total_quantity,
+                    "cost": total_cost
+                }
+            }
+
+        except Exception as e:
+            logger.error(f"Failed to get user usage summary: {e}")
+            return {}
+
+    def _get_current_billing_cycle(self) -> str:
+        """Get current billing cycle in YYYY-MM format"""
+        now = datetime.now()
+        return now.strftime("%Y-%m")

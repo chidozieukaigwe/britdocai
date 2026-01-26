@@ -1,0 +1,89 @@
+# docker-compose.prod.yml
+version: '3.8'
+
+services:
+  ocr-api:
+    build:
+      context: .
+      dockerfile: Dockerfile.prod
+    container_name: ocr-api-prod
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - APP_ENV=production
+      - DEBUG=false
+      - SECRET_KEY=${SECRET_KEY}
+      - MONGODB_URI=${MONGODB_URI}
+      - REDIS_URL=${REDIS_URL}
+      - STORAGE_BUCKET=${STORAGE_BUCKET}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - AWS_REGION=${AWS_REGION}
+      - SENTRY_DSN=${SENTRY_DSN}
+      - CORS_ORIGINS=${CORS_ORIGINS}
+    secrets:
+      - secret_key
+    networks:
+      - ocr-prod-network
+    deploy:
+      replicas: 3
+      update_config:
+        parallelism: 1
+        delay: 30s
+      restart_policy:
+        condition: on-failure
+        delay: 10s
+        max_attempts: 3
+        window: 120s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Redis with persistence
+  redis:
+    image: redis:7-alpine
+    container_name: ocr-redis-prod
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    volumes:
+      - redis_data_prod:/data
+    networks:
+      - ocr-prod-network
+    deploy:
+      placement:
+        constraints:
+          - node.role == manager
+
+  # MongoDB with authentication
+  mongodb:
+    image: mongo:6.0
+    container_name: ocr-mongodb-prod
+    restart: unless-stopped
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=${MONGO_ROOT_USER}
+      - MONGO_INITDB_ROOT_PASSWORD=${MONGO_ROOT_PASSWORD}
+    volumes:
+      - mongodb_data_prod:/data/db
+      - ./mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
+    networks:
+      - ocr-prod-network
+    deploy:
+      placement:
+        constraints:
+          - node.role == manager
+
+networks:
+  ocr-prod-network:
+    driver: overlay
+    attachable: true
+
+volumes:
+  mongodb_data_prod:
+  redis_data_prod:
+
+secrets:
+  secret_key:
+    external: true

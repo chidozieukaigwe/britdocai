@@ -1,0 +1,276 @@
+# main.py
+import os
+import sys
+from datetime import datetime
+
+
+
+# Add src directory to Python path BEFORE any imports
+src_path = os.path.join(os.path.dirname(__file__), '..', 'src')
+sys.path.insert(0, os.path.abspath(src_path))
+
+from app.middleware.audit_middleware import audit_middleware
+from app.middleware.rate_limiting import rate_limit_middleware
+from app.middleware.security_headers import security_headers_middleware
+from app.middleware.performance_middleware import performance_middleware
+# routes
+from user_management.api.v1 import auth
+from ocr_engine.pdf_processor.api.v1 import pdf_processing
+
+# sys.path.append('/app/src')  # Add this at the top
+from fastapi import FastAPI, Depends, HTTPException, Response, Request
+from fastapi.middleware.cors import CORSMiddleware
+import logging
+from contextlib import asynccontextmanager
+import time
+
+# Import infrastructure bootstrap
+from ocr_engine.config.factory import get_config, AppConfig, Environment
+from ocr_engine.config.app_bootstrap import ApplicationBootstrap
+from ocr_engine.config.infrastructure.registry import infrastructure_registry
+from ocr_engine.config.dependencies import get_database_service, get_cache_service, get_storage_service
+
+
+# Import business services
+from services.database import DatabaseService
+from services.cache import CacheService
+from services.storage import StorageService
+
+# Import API routers
+# from api.routes import documents, ocr, health, admin
+
+logger = logging.getLogger('app.main')
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """
+    Lifespan context manager - ONLY handles infrastructure
+    """
+    config = get_config()
+
+    # Startup - INFRASTRUCTURE ONLY
+    logger.info(f"Starting application in {config.environment.value}")
+
+    try:
+        # Initialize INFRASTRUCTURE ONLY
+        bootstrap = ApplicationBootstrap(config)
+        bootstrap_result = await bootstrap.initialize()
+
+        if not bootstrap_result["success"]:
+            logger.error(f"Infrastructure bootstrap failed: {bootstrap_result['errors']}")
+            if config.environment == Environment.PRODUCTION:
+                raise RuntimeError("Infrastructure bootstrap failed")
+
+        # Store infrastructure bootstrap in app state
+        app.state.bootstrap = bootstrap
+        app.state.bootstrap_result = bootstrap_result
+        app.state.config = config
+        app.state.startup_time = time.time()
+
+        logger.info("Infrastructure ready. Application can now use business services.")
+        yield
+
+    except Exception as e:
+        logger.critical(f"Application startup failed: {str(e)}", exc_info=True)
+        raise
+
+    finally:
+        # Shutdown - INFRASTRUCTURE ONLY
+        logger.info("Shutting down infrastructure...")
+        if hasattr(app.state, 'bootstrap'):
+            await app.state.bootstrap.shutdown()
+        logger.info("Infrastructure shutdown complete")
+
+
+# Create FastAPI application
+app = FastAPI(
+    title=get_config().api.title,
+    version=get_config().api.version,
+    description="OCR SaaS MVP API",
+    docs_url="/docs" if not get_config().is_production() else None,
+    redoc_url="/redoc" if not get_config().is_production() else None,
+    lifespan=lifespan
+)
+
+def get_app_config() -> AppConfig:
+    """Get app config"""
+    return app.state.config
+
+# Add middleware
+config = get_config()
+
+app.add_middleware(
+    CORSMiddleware,
+    # allow_origins=config.api.cors_origins,
+    allow_origins=["*"],  # Temporary for testing
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+try:
+    app.middleware("http")(security_headers_middleware)
+    if config.api.rate_limit_per_minute > 0 and not config.is_testing():
+        app.middleware("http")(rate_limit_middleware)
+    app.middleware("http")(audit_middleware)
+    app.middleware('http')(performance_middleware)
+except Exception as e:
+    logger.error(f"Middleware loading failed {e}")
+
+# Include routers with dependencies
+# app.include_router(
+#     health.router,
+#     prefix="/health",
+#     tags=["health"]
+# )
+
+app.include_router(
+    auth.router,
+    prefix="/api/auth",
+    tags=["auth"],
+)
+
+app.include_router(
+    pdf_processing.router,
+    prefix="/api/v1/pdf_processing",
+    tags=["pdf_processing"],
+)
+
+# app.include_router(
+#     ocr.router,
+#     prefix="/api/v1/ocr",
+#     tags=["ocr"],
+#     dependencies=[
+#         Depends(get_infrastructure_health),
+#         Depends(get_database_service),
+#         Depends(get_cache_service),
+#         Depends(get_storage_service)
+#     ]
+# )
+
+
+# Root endpoint
+@app.get("/")
+async def root(config: AppConfig = Depends(get_app_config)):
+    """Root endpoint"""
+    return {
+        "message": "OCR SaaS MVP API",
+        "version": config.api.version,
+        "environment": config.environment.value,
+        "infrastructure": "ready" if infrastructure_registry.is_initialized() else "not ready"
+    }
+
+# In your main.py or wherever you define routes
+@app.get("/health")
+async def health_check():
+    """Health check endpoint for load balancers and monitoring"""
+    try:
+        # You can add database checks here if needed
+        return {
+            "status": "healthy",
+            "timestamp": datetime.now().isoformat(),
+            "service": "ocr-api",
+            "version": "1.0.0"
+        }
+    except Exception as e:
+        logger.error(f"Health check failed: {e}")
+        raise HTTPException(status_code=503, detail="Service unhealthy")
+
+# Infrastructure health endpoint
+@app.get("/infrastructure/health")
+async def infrastructure_health():
+    """Check infrastructure health"""
+    if not hasattr(app.state, 'bootstrap'):
+        return {"status": "bootstrap_not_initialized"}
+
+    health = await app.state.bootstrap.health_check()
+    return health
+
+
+# Business services health endpoint
+@app.get("/services/health")
+async def services_health(
+        db: DatabaseService = Depends(get_database_service),
+        cache: CacheService = Depends(get_cache_service),
+        storage: StorageService = Depends(get_storage_service)
+):
+    """Check business services health"""
+    results = {
+        "database": await db.health_check(),
+        "cache": await cache.health_check(),
+        "storage": await storage.health_check(),
+        "overall": "healthy"
+    }
+
+    # Determine overall health
+    unhealthy = [
+        name for name, result in results.items()
+        if name != "overall" and not result.get("healthy", False)
+    ]
+
+    if unhealthy:
+        results["overall"] = "unhealthy"
+        results["unhealthy_services"] = unhealthy
+
+    return results
+
+
+# Configuration endpoint (development only)
+@app.get("/config/info")
+async def config_info(
+        config: AppConfig = Depends(get_app_config),
+        request: Request = None
+):
+    """Get configuration info (development only)"""
+    if config.environment == Environment.PRODUCTION:
+        raise HTTPException(status_code=403, detail="Configuration info not available in production")
+
+    # Safe configuration info (without secrets)
+    return {
+        "environment": config.environment.value,
+        "debug": config.debug,
+        "api": {
+            "title": config.api.title,
+            "version": config.api.version,
+            "cors_origins": config.api.cors_origins,
+            "rate_limit": config.api.rate_limit_per_minute
+        },
+        "storage": {
+            "provider": config.storage.provider.value,
+            "bucket": config.storage.bucket_name,
+            "region": config.storage.region
+        },
+        "cache": {
+            "enabled": config.enable_cache,
+            "key_prefix": config.cache.key_prefix,
+            "default_ttl": config.cache.default_ttl
+        },
+        "ocr": {
+            "languages": config.ocr.tesseract_languages,
+            "batch_size": config.ocr.batch_size,
+            "concurrent_processes": config.ocr.max_concurrent_processes
+        },
+        "monitoring": {
+            "log_level": config.monitoring.log_level,
+            "enable_metrics": config.monitoring.enable_metrics
+        },
+        "features": {
+            "async_processing": config.enable_async_processing,
+            "webhooks": config.enable_webhook,
+            "cache": config.enable_cache
+        }
+    }
+
+
+# Metrics endpoint (if enabled)
+if config.monitoring.enable_metrics:
+    from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
+
+    @app.get("/metrics")
+    async def metrics():
+        """Prometheus metrics endpoint"""
+        return Response(
+            content=generate_latest(),
+            media_type=CONTENT_TYPE_LATEST
+        )

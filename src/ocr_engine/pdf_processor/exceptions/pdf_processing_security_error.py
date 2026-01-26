@@ -1,0 +1,2 @@
+class PDFProcessingSecurityError(Exception):
+    pass

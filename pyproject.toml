@@ -1,0 +1,135 @@
+[tool.poetry]
+name = "britdocai"
+version = "0.1.0"
+description = "OCR Engine for document processing invoice extraction"
+authors = ["Your Team <team@example.com>"]
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/your-username/ocr-engine"
+homepage = "https://github.com/your-username/ocr-engine"
+
+# Critical: Tell Poetry your package is in src/
+packages = [{ include = "ocr_engine", from = "src" }]
+
+[tool.poetry.dependencies]
+python = ">3.9.0,<3.9.1 || >3.9.1,<4.0"
+
+# ===== CORE DEPENDENCIES =====
+pandas = "^1.3"
+numpy = "^1.21"
+opencv-python = "^4.5"
+pillow = "^9.0"
+
+# ===== OCR & PDF PROCESSING =====
+pytesseract = "^0.3.10"
+pdf2image = "^1.16"
+PyPDF2 = "^3.0"
+
+# ===== API =====
+fastapi = "*"
+
+# ===== AWS =====
+boto3 = "1.42.17"
+
+# ===== CACHE =====
+redis = "7.0.1"
+
+# ===== NLP & TEXT PROCESSING =====
+spacy = "^3.5"
+fuzzywuzzy = "^0.18.0"
+python-levenshtein = "^0.12.0"
+
+# ===== UTILITIES =====
+python-multipart = "^0.0.5"
+python-dotenv = "^0.19"
+
+boto3-stubs = "~=1.42.17"
+pymongo = "^4.15.5"
+sentry-sdk = "^2.48.0"
+prometheus-client = "^0.23.1"
+tenacity = "^9.1.2"
+motor = "^3.7.1"
+python-jose = "^3.5.0"
+passlib = "^1.7.4"
+httpx = "^0.28.1"
+email-validator = "2.3.0"
+pydantic = "^2.12.5"
+[tool.poetry.group.dev.dependencies]
+pytest = "^7.0"
+pytest-cov = "^4.0"
+black = "^23.0"
+mypy = "^1.0"
+pre-commit = "^3.0"
+ipython = "^8.0"
+cryptography="46.0.3"
+celery="5.6.2"
+rtree="1.4.1"
+psutil="7.2.1"
+cachetools="6.2.4"
+
+# ===== TRAINING DEPENDENCIES =====
+[tool.poetry.group.train.dependencies]
+spacy-transformers = "^1.2"
+scikit-learn = "^1.0"
+matplotlib = "^3.5"
+seaborn = "^0.11"
+
+# ===== DOCUMENTATION DEPENDENCIES =====
+[tool.poetry.group.docs.dependencies]
+sphinx = "^7.0"
+sphinx-rtd-theme = "^1.0"
+myst-parser = "^2.0"
+
+# ===== ENTRY POINTS =====
+# Update these to match your actual structure
+[tool.poetry.scripts]
+ocr-process = "ocr_engine.main:main"      # Changed from cli:main
+ocr-train = "ocr_engine.main:main"        # Adjust based on your actual structure
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = """
+    -v
+    --tb=short
+    --strict-markers
+    --disable-warnings
+    --log-level=WARNING
+"""
+
+markers = [
+    "unit: unit tests (mocked dependencies)",
+    "integration: integration tests (real services)",
+    "performance: performance/benchmark tests",
+    "stress: mark test as stress test (run separately)",
+    "slow: slow running tests",
+    "docker: tests that require docker",
+    "skip: tests to skip",
+]
+
+[tool.coverage.run]
+source = ["ocr_engine", "services", "app", "api"]
+omit = [
+    "*/tests/*",
+    "*/migrations/*",
+    "*/__pycache__/*",
+    "*/test_*.py",
+    "*/conftest.py"
+]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "raise AssertionError",
+    "raise NotImplementedError",
+    "if 0:",
+    "if __name__ == .__main__.:",
+    "class .*\\bTestCase\\b"
+]
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"

@@ -1,0 +1,563 @@
+"""
+UK Invoice Processing Service - Core service for UK VAT invoice extraction and validation.
+Consumes outputs from OCR, Zone, and BIO layers to produce structured UK invoice data.
+"""
+import asyncio
+import logging
+from datetime import datetime
+from decimal import Decimal
+from pathlib import Path
+from typing import Dict, List, Optional, Any, Tuple
+import pandas as pd
+import re
+from cachetools import TTLCache
+
+from ocr_engine.uk_invoice_processing.models.models import (
+    UKInvoiceData, UKBusinessEntity, UKAddress, ContactInfo,
+    InvoiceLineItem, VATRate, VATRateType, HMRCComplianceResult
+)
+from ocr_engine.uk_invoice_processing.extractors.extractors import UKInvoiceExtractor
+from ocr_engine.uk_invoice_processing.validators.validators import HMRCValidator, UKAddressParser
+from ocr_engine.uk_invoice_processing.transformers.mtd_data_transformer import MTDDataTransformer
+
+logger = logging.getLogger(__name__)
+
+
+class UKInvoiceProcessingService:
+    """
+    Main service for UK VAT invoice processing.
+    """
+
+    def __init__(
+            self,
+            enable_hmrc_validation: bool = True,
+            enable_mtd_transformation: bool = True,
+            enable_address_parsing: bool = True,
+            performance_timeout: int = 30,
+            cache_ttl: int = 300  # 5 minutes cache
+    ):
+        """
+        Initialize UK Invoice Processing Service.
+
+        Args:
+            enable_hmrc_validation: Enable HMRC compliance validation
+            enable_mtd_transformation: Transform to MTD-compatible format
+            enable_address_parsing: Parse UK addresses into components
+            performance_timeout: Timeout in seconds for processing
+            cache_ttl: Cache TTL in seconds for expensive operations
+        """
+        self.enable_hmrc_validation = enable_hmrc_validation
+        self.enable_mtd_transformation = enable_mtd_transformation
+        self.enable_address_parsing = enable_address_parsing
+        self.performance_timeout = performance_timeout
+
+        # Initialize components
+        self.extractor = UKInvoiceExtractor()
+        self.address_parser = UKAddressParser() if enable_address_parsing else None
+        self.mtd_transformer = MTDDataTransformer() if enable_mtd_transformation else None
+
+        # Initialize caches
+        self.vat_number_cache = TTLCache(maxsize=1000, ttl=cache_ttl)
+        self.postcode_cache = TTLCache(maxsize=5000, ttl=cache_ttl * 2)  # Longer cache for postcodes
+        self.company_cache = TTLCache(maxsize=100, ttl=cache_ttl * 12)  # 1 hour cache
+
+        logger.info(f"UK Invoice Processing Service initialized with timeout: {performance_timeout}s")
+
+    # Update the process_uk_invoice method to handle document engine data formats
+
+    async def process_uk_invoice(
+            self,
+            ocr_dataframes: List[pd.DataFrame],
+            zone_results: List[Dict[str, Any]],
+            bio_results: List[Dict[str, Any]],
+            job_context: Dict[str, Any],
+            original_pdf_path: Optional[Path] = None
+    ) -> Dict[str, Any]:
+        """
+        Process UK invoice with data from document processing engine.
+
+        Args:
+            ocr_dataframes: List of DataFrames from OCR Engine
+            zone_results: List of dicts from Zone Processing (may contain 'dataframe' key)
+            bio_results: List of dicts from BIO Tagging (may contain 'bio_tagged_data' key)
+            job_context: Job metadata
+            original_pdf_path: Original PDF path
+
+        Returns:
+            Structured UK invoice data with validation
+        """
+        logger.debug(f"Processing UK invoice with {len(ocr_dataframes)} OCR dataframes, "
+                     f"{len(zone_results)} zone results, {len(bio_results)} bio results")
+
+        # Convert zone_results format if needed
+        zone_dataframes = []
+        for zone_result in zone_results:
+            if isinstance(zone_result, dict):
+                if 'dataframe' in zone_result and isinstance(zone_result['dataframe'], pd.DataFrame):
+                    zone_dataframes.append(zone_result['dataframe'])
+                elif 'zone_data' in zone_result:
+                    # Convert zone_data list to DataFrame
+                    try:
+                        df = pd.DataFrame(zone_result['zone_data'])
+                        zone_dataframes.append(df)
+                    except Exception as e:
+                        logger.warning(f"Failed to convert zone_data to DataFrame: {e}")
+            elif isinstance(zone_result, pd.DataFrame):
+                zone_dataframes.append(zone_result)
+
+        # Convert bio_results format if needed
+        bio_dataframes = []
+        for bio_result in bio_results:
+            if isinstance(bio_result, dict):
+                if 'bio_tagged_data' in bio_result:
+                    try:
+                        df = pd.DataFrame(bio_result['bio_tagged_data'])
+                        bio_dataframes.append(df)
+                    except Exception as e:
+                        logger.warning(f"Failed to convert bio_tagged_data to DataFrame: {e}")
+            elif isinstance(bio_result, pd.DataFrame):
+                bio_dataframes.append(bio_result)
+
+        logger.debug(f"Converted to {len(zone_dataframes)} zone DataFrames, "
+                     f"{len(bio_dataframes)} bio DataFrames")
+
+        # Process with converted data
+        try:
+            result = await self._process_invoice_internal(
+                ocr_dataframes=ocr_dataframes,
+                zone_results=zone_dataframes,
+                bio_results=bio_dataframes,
+                job_context=job_context,
+                original_pdf_path=original_pdf_path
+            )
+
+            # Add data format information for debugging
+            result['data_formats'] = {
+                'input_ocr_type': type(ocr_dataframes[0]).__name__ if ocr_dataframes else 'None',
+                'input_zone_type': type(zone_results[0]).__name__ if zone_results else 'None',
+                'input_bio_type': type(bio_results[0]).__name__ if bio_results else 'None',
+                'converted_zone_dataframes': len(zone_dataframes),
+                'converted_bio_dataframes': len(bio_dataframes)
+            }
+
+            return result
+
+        except Exception as e:
+            logger.error(f"UK invoice processing failed: {e}", exc_info=True)
+            return {
+                'status': 'error',
+                'error': str(e),
+                'data_formats': {
+                    'ocr_dataframes_count': len(ocr_dataframes),
+                    'zone_results_count': len(zone_results),
+                    'bio_results_count': len(bio_results),
+                    'converted_zone_dataframes': len(zone_dataframes),
+                    'converted_bio_dataframes': len(bio_dataframes)
+                }
+            }
+
+    async def _process_invoice_internal(
+            self,
+            ocr_dataframes: List[pd.DataFrame],
+            zone_results: List[Dict[str, Any]],
+            bio_results: List[Dict[str, Any]],
+            job_context: Dict[str, Any],
+            original_pdf_path: Optional[Path]
+    ) -> Dict[str, Any]:
+        """Internal processing with progressive enhancement."""
+        job_id = job_context.get('job_id', 'unknown')
+
+        # Combine all pages if multi-page invoice
+        combined_ocr_df = self._combine_pages(ocr_dataframes)
+        combined_zone_data = self._combine_zone_data(zone_results)
+        combined_bio_data = self._combine_bio_data(bio_results)
+
+        # Extract raw text for reference
+        raw_text = self._extract_raw_text(combined_ocr_df)
+
+        # Phase 1: Fast extraction (pattern-based)
+        logger.debug(f"Phase 1: Fast extraction for job {job_id}")
+        basic_data = await self._fast_extraction(
+            combined_ocr_df, combined_zone_data, combined_bio_data, raw_text
+        )
+
+        # Check if we have minimal data
+        if not self._has_minimal_data(basic_data):
+            logger.warning(f"Insufficient data in fast extraction for job {job_id}")
+            return self._create_minimal_result(basic_data, raw_text, job_context)
+
+        # Phase 2: Enhanced extraction (zone-aware)
+        logger.debug(f"Phase 2: Enhanced extraction for job {job_id}")
+        enhanced_data = await self._enhanced_extraction(
+            basic_data, combined_ocr_df, combined_zone_data, combined_bio_data
+        )
+
+        # Phase 3: Address parsing (if enabled)
+        if self.enable_address_parsing:
+            logger.debug(f"Phase 3: Address parsing for job {job_id}")
+            enhanced_data = await self._parse_addresses(enhanced_data)
+
+        # Phase 4: HMRC validation (if enabled)
+        if self.enable_hmrc_validation:
+            logger.debug(f"Phase 4: HMRC validation for job {job_id}")
+            enhanced_data = await self._validate_hmrc_compliance(enhanced_data)
+
+        # Phase 5: MTD transformation (if enabled)
+        if self.enable_mtd_transformation:
+            logger.debug(f"Phase 5: MTD transformation for job {job_id}")
+            enhanced_data = await self._transform_to_mtd(enhanced_data)
+
+        # Prepare final result
+        return self._prepare_final_result(
+            enhanced_data, raw_text, job_context, original_pdf_path
+        )
+
+    async def _fast_extraction(
+            self,
+            ocr_df: pd.DataFrame,
+            zone_data: Dict[str, Any],
+            bio_data: Dict[str, Any],
+            raw_text: str
+    ) -> UKInvoiceData:
+        """Fast pattern-based extraction for critical fields."""
+        # Use the extractor for fast pattern matching
+        fast_fields = self.extractor.extract_via_patterns(raw_text)
+
+        # Create minimal invoice data
+        invoice_data = UKInvoiceData(
+            invoice_number=fast_fields.get('invoice_number'),
+            invoice_date=fast_fields.get('invoice_date'),
+            vat_number=fast_fields.get('vat_number'),
+            raw_ocr_text=raw_text,
+            extraction_confidence=fast_fields.get('confidence', 0.5)
+        )
+
+        # Extract amounts
+        if 'amounts' in fast_fields:
+            invoice_data.net_amount = Decimal(str(fast_fields['amounts'].get('net', 0)))
+            invoice_data.vat_amount = Decimal(str(fast_fields['amounts'].get('vat', 0)))
+            invoice_data.total_amount = Decimal(str(fast_fields['amounts'].get('total', 0)))
+
+        return invoice_data
+
+    async def _enhanced_extraction(
+            self,
+            basic_data: UKInvoiceData,
+            ocr_df: pd.DataFrame,
+            zone_data: Dict[str, Any],
+            bio_data: Dict[str, Any]
+    ) -> UKInvoiceData:
+        """Enhanced extraction using zone and BIO data."""
+        # Use zone-aware extraction
+        zone_fields = self.extractor.extract_via_zones(ocr_df, zone_data)
+
+        # Use entity-aware extraction
+        entity_fields = self.extractor.extract_via_entities(ocr_df, bio_data)
+
+        # Merge extractions
+        merged_data = self._merge_extractions(basic_data, zone_fields, entity_fields)
+
+        # Extract line items
+        merged_data.line_items = await self._extract_line_items(ocr_df, zone_data)
+
+        # Calculate completeness
+        merged_data._calculate_completeness()
+
+        return merged_data
+
+    async def _parse_addresses(self, invoice_data: UKInvoiceData) -> UKInvoiceData:
+        """Parse UK addresses into structured components."""
+        if self.address_parser and invoice_data.supplier.name:
+            # Parse supplier address if raw address exists
+            if hasattr(invoice_data.supplier.address, 'raw_address'):
+                parsed_address = self.address_parser.parse_address(
+                    invoice_data.supplier.address.raw_address
+                )
+                invoice_data.supplier.address = parsed_address
+
+        if self.address_parser and invoice_data.customer.name:
+            # Parse customer address
+            if hasattr(invoice_data.customer.address, 'raw_address'):
+                parsed_address = self.address_parser.parse_address(
+                    invoice_data.customer.address.raw_address
+                )
+                invoice_data.customer.address = parsed_address
+
+        return invoice_data
+
+    async def _validate_hmrc_compliance(self, invoice_data: UKInvoiceData) -> UKInvoiceData:
+        """Validate HMRC compliance."""
+        validator = HMRCValidator()
+
+        compliance_result = validator.validate_invoice(invoice_data)
+        invoice_data.hmrc_compliance = compliance_result
+
+        # Update validation score
+        invoice_data.validation_score = compliance_result._calculate_score()
+
+        # Cache VAT number validation if valid
+        if invoice_data.vat_number and compliance_result.vat_number_valid:
+            self.vat_number_cache[invoice_data.vat_number] = True
+
+        return invoice_data
+
+    async def _transform_to_mtd(self, invoice_data: UKInvoiceData) -> UKInvoiceData:
+        """Transform to MTD-compatible format."""
+        if self.mtd_transformer:
+            mtd_data = self.mtd_transformer.transform(invoice_data)
+            invoice_data.mtd_compatible_data = mtd_data
+
+        return invoice_data
+
+    def _combine_pages(self, ocr_dataframes: List[pd.DataFrame]) -> pd.DataFrame:
+        """Combine multiple page DataFrames into one."""
+        if not ocr_dataframes:
+            return pd.DataFrame()
+
+        if len(ocr_dataframes) == 1:
+            return ocr_dataframes[0]
+
+        # Add page number to each DataFrame
+        for i, df in enumerate(ocr_dataframes):
+            if not df.empty:
+                df['page_num'] = i + 1
+
+        # Concatenate all DataFrames
+        return pd.concat(ocr_dataframes, ignore_index=True)
+
+    def _combine_zone_data(self, zone_results: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Combine zone assignment results."""
+        if not zone_results:
+            return {}
+
+        combined = {
+            'zones': [],
+            'zone_statistics': {},
+            'total_rows': 0
+        }
+
+        for result in zone_results:
+            if 'dataframe' in result and not result['dataframe'].empty:
+                combined['zones'].append(result['dataframe'])
+                combined['total_rows'] += len(result['dataframe'])
+
+            if 'metadata' in result:
+                stats = result['metadata'].get('metrics', {})
+                for key, value in stats.items():
+                    if key not in combined['zone_statistics']:
+                        combined['zone_statistics'][key] = []
+                    combined['zone_statistics'][key].append(value)
+
+        return combined
+
+    def _combine_bio_data(self, bio_results: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Combine BIO tagging results."""
+        if not bio_results:
+            return {}
+
+        combined = {
+            'tagged_data': [],
+            'statistics': {},
+            'entity_types': set()
+        }
+
+        for result in bio_results:
+            if 'bio_tagged_data' in result:
+                combined['tagged_data'].extend(result['bio_tagged_data'])
+
+            if 'stats' in result:
+                stats = result['stats']
+                for key, value in stats.items():
+                    if key == 'entity_types' and isinstance(value, list):
+                        combined['entity_types'].update(value)
+                    elif key not in combined['statistics']:
+                        combined['statistics'][key] = value
+
+        combined['entity_types'] = list(combined['entity_types'])
+        return combined
+
+    def _extract_raw_text(self, df: pd.DataFrame) -> str:
+        """Extract raw text from OCR DataFrame."""
+        if df.empty or 'text' not in df.columns:
+            return ""
+
+        # Filter out low confidence text
+        if 'conf' in df.columns:
+            high_conf_df = df[df['conf'] >= 50]
+            if not high_conf_df.empty:
+                text_parts = high_conf_df['text'].astype(str).tolist()
+            else:
+                text_parts = df['text'].astype(str).tolist()
+        else:
+            text_parts = df['text'].astype(str).tolist()
+
+        return ' '.join(text_parts)
+
+    def _merge_extractions(
+            self,
+            basic_data: UKInvoiceData,
+            zone_fields: Dict[str, Any],
+            entity_fields: Dict[str, Any]
+    ) -> UKInvoiceData:
+        """Merge extractions from different sources."""
+        merged_data = basic_data
+
+        # Merge zone fields
+        if 'supplier' in zone_fields:
+            if not merged_data.supplier.name and zone_fields['supplier'].get('name'):
+                merged_data.supplier.name = zone_fields['supplier']['name']
+            if not merged_data.supplier.address.raw_address and zone_fields['supplier'].get('address'):
+                merged_data.supplier.address.raw_address = zone_fields['supplier']['address']
+
+        if 'customer' in zone_fields:
+            if not merged_data.customer.name and zone_fields['customer'].get('name'):
+                merged_data.customer.name = zone_fields['customer']['name']
+            if not merged_data.customer.address.raw_address and zone_fields['customer'].get('address'):
+                merged_data.customer.address.raw_address = zone_fields['customer']['address']
+
+        # Merge entity fields
+        if 'dates' in entity_fields:
+            if not merged_data.invoice_date and entity_fields['dates'].get('invoice_date'):
+                merged_data.invoice_date = entity_fields['dates']['invoice_date']
+            if not merged_data.tax_point_date and entity_fields['dates'].get('tax_point_date'):
+                merged_data.tax_point_date = entity_fields['dates']['tax_point_date']
+
+        # Update confidence
+        if zone_fields.get('confidence', 0) > 0 or entity_fields.get('confidence', 0) > 0:
+            confidences = [
+                merged_data.extraction_confidence,
+                zone_fields.get('confidence', 0),
+                entity_fields.get('confidence', 0)
+            ]
+            merged_data.extraction_confidence = sum(confidences) / len(confidences)
+
+        return merged_data
+
+    async def _extract_line_items(
+            self,
+            ocr_df: pd.DataFrame,
+            zone_data: Dict[str, Any]
+    ) -> List[InvoiceLineItem]:
+        """Extract line items from zone data."""
+        line_items = []
+
+        if 'zones' not in zone_data or not zone_data['zones']:
+            return line_items
+
+        # Look for line_items zone
+        for zone_df in zone_data['zones']:
+            if 'zone' in zone_df.columns:
+                line_items_df = zone_df[zone_df['zone'] == 'line_items']
+                if not line_items_df.empty:
+                    # Group by likely line items (based on vertical position)
+                    line_items_df = line_items_df.sort_values('top')
+
+                    for i, (_, row) in enumerate(line_items_df.iterrows(), 1):
+                        try:
+                            line_item = self._parse_line_item(row, i)
+                            if line_item:
+                                line_items.append(line_item)
+                        except Exception as e:
+                            logger.warning(f"Failed to parse line item {i}: {e}")
+
+        return line_items
+
+    def _parse_line_item(self, row: pd.Series, line_number: int) -> Optional[InvoiceLineItem]:
+        """Parse individual line item from row."""
+        text = str(row.get('text', ''))
+
+        # Simple parsing - in production this would be more sophisticated
+        # Look for patterns like: "Description Qty Unit Price Amount"
+        # or "Item 1 2 £10.00 £20.00"
+
+        # For MVP, create a placeholder line item
+        return InvoiceLineItem(
+            line_number=line_number,
+            description=text[:50],  # First 50 chars as description
+            quantity=Decimal('1'),
+            unit_price=Decimal('0'),
+            net_amount=Decimal('0'),
+            vat_rate=VATRate(
+                rate_type=VATRateType.STANDARD,
+                percentage=Decimal('20.0'),
+                description="Standard rate"
+            ),
+            vat_amount=Decimal('0'),
+            line_total=Decimal('0')
+        )
+
+    def _has_minimal_data(self, invoice_data: UKInvoiceData) -> bool:
+        """Check if we have minimal required data."""
+        required = [
+            invoice_data.invoice_number,
+            invoice_data.total_amount,
+            invoice_data.supplier.name
+        ]
+
+        return sum(1 for field in required if field is not None) >= 2
+
+    def _create_minimal_result(
+            self,
+            invoice_data: UKInvoiceData,
+            raw_text: str,
+            job_context: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Create minimal result when data extraction fails."""
+        return {
+            'status': 'minimal',
+            'data': invoice_data.to_dict(),
+            'raw_text': raw_text[:1000],  # First 1000 chars
+            'processing_metrics': {
+                'minimal_data_only': True,
+                'extraction_confidence': invoice_data.extraction_confidence,
+                'data_completeness': invoice_data.data_completeness_score
+            },
+            'warnings': ['Only minimal data could be extracted']
+        }
+
+    def _prepare_final_result(
+            self,
+            invoice_data: UKInvoiceData,
+            raw_text: str,
+            job_context: Dict[str, Any],
+            original_pdf_path: Optional[Path]
+    ) -> Dict[str, Any]:
+        """Prepare final result dictionary."""
+        result = {
+            'status': 'success',
+            'job_id': job_context.get('job_id'),
+            'user_id': job_context.get('user_id'),
+            'data': invoice_data.to_dict(),
+            'hmrc_compliance': invoice_data.hmrc_compliance.to_dict() if invoice_data.hmrc_compliance else {},
+            'quality_metrics': {
+                'extraction_confidence': invoice_data.extraction_confidence,
+                'data_completeness': invoice_data.data_completeness_score,
+                'validation_score': invoice_data.validation_score
+            },
+            'mtd_compatible': invoice_data.mtd_compatible_data if invoice_data.mtd_compatible_data else {},
+            'metadata': {
+                'source_file': str(original_pdf_path) if original_pdf_path else None,
+                'processing_timestamp': datetime.now().isoformat(),
+                'service_version': '1.0.0'
+            }
+        }
+
+        # Add raw data references for debugging (optional)
+        if job_context.get('debug', False):
+            result['raw_data_references'] = {
+                'text_sample': raw_text[:500],
+                'zone_count': len(invoice_data.raw_zone_assignments) if invoice_data.raw_zone_assignments else 0,
+                'entity_types': invoice_data.raw_entity_tags.get('entity_types',
+                                                                 []) if invoice_data.raw_entity_tags else []
+            }
+
+        return result
+
+    async def _get_partial_results(self) -> Dict[str, Any]:
+        """Get partial results for timeout cases."""
+        # In a real implementation, this would track partial extraction results
+        return {
+            'status': 'partial',
+            'message': 'Processing timed out',
+            'data_available': False
+        }

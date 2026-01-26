@@ -1,0 +1,123 @@
+# docker-compose.yml
+version: '3.8'
+
+services:
+  ocr-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        PYTHON_VERSION: 3.9
+    container_name: ocr-api
+    ports:
+      - "${API_PORT:-8000}:8000"
+    env_file:
+      - .env
+    environment:
+      # Docker-specific networking overrides
+      - MONGODB_URI=mongodb://mongodb:27017/${MONGODB_DB:-ocr_mvp}
+      - REDIS_URL=redis://redis:6379/${REDIS_DB:-0}
+      - TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/5.3.4/tessdata
+      - RELOAD=true
+      - STORAGE_ENDPOINT_URL=http://minio:9000
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - .:/app
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      minio:
+        condition: service_started
+    networks:
+      - ocr-network
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload --reload-dir /app
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; import requests; r = requests.get('http://localhost:8000/health', timeout=5); sys.exit(0 if r.status_code == 200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # MongoDB with health check
+  mongodb:
+    image: mongo:latest
+    container_name: ocr-mongodb
+    ports:
+      - "${MONGODB_PORT:-27017}:27017"
+    environment:
+      - MONGO_INITDB_DATABASE=${MONGODB_DB:-ocr_mvp}
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - ocr-network
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    container_name: ocr-redis
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    networks:
+      - ocr-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  maildev:
+    image: maildev/maildev:2.1.0
+    container_name: ocr-mvp-maildev
+    ports:
+      - "${MAILDEV_WEB_PORT:-1080}:1080"    # Web UI
+      - "${MAILDEV_SMTP_PORT:-1025}:1025"  # SMTP server
+    environment:
+      - MAILDEV_WEB_PORT=1080
+      - MAILDEV_SMTP_PORT=1025
+    networks:
+      - ocr-network
+    restart: unless-stopped
+
+  # MinIO
+  minio:
+    image: minio/minio
+    container_name: ocr-minio
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER:-minioadmin}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:-minioadmin}
+    volumes:
+      - minio_data:/data
+    networks:
+      - ocr-network
+    command: server /data --console-address ":${MINIO_CONSOLE_PORT:-9001}"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+networks:
+  ocr-network:
+    driver: bridge
+
+volumes:
+  mongodb_data:
+  redis_data:
+  minio_data:

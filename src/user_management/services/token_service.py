@@ -1,0 +1,437 @@
+# user_management/services/token_service.py
+import uuid
+from datetime import datetime, timedelta
+from typing import Tuple, Dict, Any
+import logging
+
+from fastapi import HTTPException, status
+
+from ocr_engine.config.factory import get_config
+from user_management.auth.auth import create_jwt_token, decode_jwt_token
+from user_management.models.tokens import EmailVerificationToken, PasswordResetToken
+from user_management.models.user_models import UserDB, UserResponse
+
+logger = logging.getLogger("user_management.services.token")
+
+
+class TokenService:
+    """Service for generating and validating various types of tokens"""
+
+    def __init__(self, db_service=None):
+        """
+        Initialize TokenService.
+
+        Args:
+            db_service: Optional database service
+        """
+        self.db_service = db_service
+        self.config = get_config()
+
+    async def _get_db(self):
+        """Get database instance"""
+        from ocr_engine.config.dependencies import get_database_service
+        if self.db_service:
+            return self.db_service
+        return get_database_service()
+
+    async def create_email_verification_token(self, user: UserResponse) -> Tuple[str, EmailVerificationToken]:
+        """
+        Create email verification JWT token and store metadata.
+
+        Args:
+            user: UserDB object
+
+        Returns:
+            Tuple of (jwt_token, token_model)
+        """
+        db = await self._get_db()
+
+        try:
+            # Generate unique token ID
+            token_id = str(uuid.uuid4())
+
+            # Set expiry (24 hours)
+            expires_delta = timedelta(hours=24)
+            expires_at = datetime.now() + expires_delta
+
+            # Create JWT token with specific claims
+            jwt_token = create_jwt_token(
+                data={
+                    "sub": user.id,
+                    "email": user.email,
+                    "type": "email_verification",
+                    "jti": token_id,
+                    "purpose": "email_verification"
+                },
+                expires_delta=expires_delta,
+                token_type="email_verification"
+            )
+
+            # Create token model
+            token_model = EmailVerificationToken(
+                email=user.email,
+                token=jwt_token,
+                expires_at=expires_at,
+                user_id=user.id
+            )
+
+            # Store in database (optional - for tracking)
+            await db.email_verification_tokens.insert_one(
+                token_model.model_dump(by_alias=True)
+            )
+
+            logger.info("Email verification token created", extra={
+                "user_id": user.id,
+                "user_email": user.email,
+                "token_id": token_id,
+                "expires_at": expires_at.isoformat(),
+                "action": "email_verification_token_created"
+            })
+
+            return jwt_token, token_model
+
+        except Exception as e:
+            logger.error(f"Failed to create email verification token: {e}", exc_info=True)
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to create verification token"
+            )
+
+    async def create_password_reset_token(self, user: UserResponse) -> Tuple[str, PasswordResetToken]:
+        """
+        Create password reset JWT token and store metadata.
+
+        Args:
+            user: UserDB object
+
+        Returns:
+            Tuple of (jwt_token, token_model)
+        """
+        db = await self._get_db()
+
+        try:
+            # Generate unique token ID
+            token_id = str(uuid.uuid4())
+
+            # Set expiry (1 hour)
+            expires_delta = timedelta(hours=1)
+            expires_at = datetime.now() + expires_delta
+
+            # Create JWT token with specific claims
+            jwt_token = create_jwt_token(
+                data={
+                    "sub": user.id,
+                    "email": user.email,
+                    "type": "password_reset",
+                    "jti": token_id,
+                    "purpose": "password_reset"
+                },
+                expires_delta=expires_delta,
+                token_type="password_reset"
+            )
+
+            # Create token model
+            token_model = PasswordResetToken(
+                email=user.email,
+                token=jwt_token,
+                expires_at=expires_at,
+                user_id=user.id
+            )
+
+            # Store in database
+            await db.password_reset_tokens.insert_one(
+                token_model.model_dump(by_alias=True)
+            )
+
+            logger.info("Password reset token created", extra={
+                "user_id": user.id,
+                "user_email": user.email,
+                "token_id": token_id,
+                "expires_at": expires_at.isoformat(),
+                "action": "password_reset_token_created"
+            })
+
+            return jwt_token, token_model
+
+        except Exception as e:
+            logger.error(f"Failed to create password reset token: {e}", exc_info=True)
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to create password reset token"
+            )
+
+    async def validate_email_verification_token(self, token: str) -> Dict[str, Any]:
+        """
+        Validate email verification JWT token.
+
+        Args:
+            token: JWT token string
+
+        Returns:
+            Decoded token payload if valid
+
+        Raises:
+            HTTPException if token is invalid
+        """
+        db = await self._get_db()
+
+        try:
+            # Decode JWT token
+            payload = decode_jwt_token(token)
+
+            # Check token type
+            if payload.get("type") != "email_verification":
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid token type"
+                )
+
+            # Check if token exists in database (optional validation)
+            token_record = await db.email_verification_tokens.find_one({
+                "token": token,
+                "used_at": {"$exists": False}
+            })
+
+            if not token_record:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Token not found or already used"
+                )
+
+            # Check if token is expired (additional check beyond JWT expiry)
+            expires_at = token_record.get("expires_at")
+            if expires_at and expires_at < datetime.now():
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Token has expired"
+                )
+
+            logger.debug("Email verification token validated", extra={
+                "user_id": payload.get("sub"),
+                "token_id": payload.get("jti"),
+                "action": "email_verification_token_validated"
+            })
+
+            return payload
+
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error(f"Failed to validate email verification token: {e}")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid verification token"
+            )
+
+    async def validate_password_reset_token(self, token: str) -> Dict[str, Any]:
+        """
+        Validate password reset JWT token.
+
+        Args:
+            token: JWT token string
+
+        Returns:
+            Decoded token payload if valid
+
+        Raises:
+            HTTPException if token is invalid
+        """
+        db = await self._get_db()
+
+        try:
+            # Decode JWT token
+            payload = decode_jwt_token(token)
+
+            # Check token type
+            if payload.get("type") != "password_reset":
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid token type"
+                )
+
+            # Check if token exists in database
+            token_record = await db.password_reset_tokens.find_one({
+                "token": token,
+                "used_at": {"$exists": False}
+            })
+
+            if not token_record:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Token not found or already used"
+                )
+
+            # Check if token is expired
+            expires_at = token_record.get("expires_at")
+            if expires_at and expires_at < datetime.now():
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Token has expired"
+                )
+
+            logger.debug("Password reset token validated", extra={
+                "user_id": payload.get("sub"),
+                "token_id": payload.get("jti"),
+                "action": "password_reset_token_validated"
+            })
+
+            return payload
+
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error(f"Failed to validate password reset token: {e}")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid password reset token"
+            )
+
+    async def mark_email_verification_token_used(self, token: str) -> bool:
+        """
+        Mark email verification token as used.
+
+        Args:
+            token: JWT token string
+
+        Returns:
+            True if marked successfully
+        """
+        db = await self._get_db()
+
+        try:
+            result = await db.email_verification_tokens.update_one(
+                {"token": token},
+                {"$set": {"used_at": datetime.now()}}
+            )
+
+            if result.modified_count > 0:
+                logger.info("Email verification token marked as used", extra={
+                    "token": token[:20] + "...",
+                    "action": "email_verification_token_used"
+                })
+                return True
+
+            return False
+
+        except Exception as e:
+            logger.error(f"Failed to mark verification token as used: {e}")
+            return False
+
+    async def mark_password_reset_token_used(self, token: str) -> bool:
+        """
+        Mark password reset token as used.
+
+        Args:
+            token: JWT token string
+
+        Returns:
+            True if marked successfully
+        """
+        db = await self._get_db()
+
+        try:
+            result = await db.password_reset_tokens.update_one(
+                {"token": token},
+                {"$set": {"used_at": datetime.now()}}
+            )
+
+            if result.modified_count > 0:
+                logger.info("Password reset token marked as used", extra={
+                    "token": token[:20] + "...",
+                    "action": "password_reset_token_used"
+                })
+                return True
+
+            return False
+
+        except Exception as e:
+            logger.error(f"Failed to mark reset token as used: {e}")
+            return False
+
+    async def revoke_all_user_tokens(self, user_id: str) -> Tuple[int, int]:
+        """
+        Revoke all active tokens for a user.
+
+        Args:
+            user_id: User ID
+
+        Returns:
+            Tuple of (verification_tokens_revoked, reset_tokens_revoked)
+        """
+        db = await self._get_db()
+
+        try:
+            now = datetime.now()
+
+            # Revoke email verification tokens
+            verification_result = await db.email_verification_tokens.update_many(
+                {
+                    "user_id": user_id,
+                    "used_at": {"$exists": False},
+                    "expires_at": {"$gt": now}
+                },
+                {"$set": {"used_at": now}}
+            )
+
+            # Revoke password reset tokens
+            reset_result = await db.password_reset_tokens.update_many(
+                {
+                    "user_id": user_id,
+                    "used_at": {"$exists": False},
+                    "expires_at": {"$gt": now}
+                },
+                {"$set": {"used_at": now}}
+            )
+
+            logger.info("All user tokens revoked", extra={
+                "user_id": user_id,
+                "verification_tokens": verification_result.modified_count,
+                "reset_tokens": reset_result.modified_count,
+                "action": "user_tokens_revoked"
+            })
+
+            return verification_result.modified_count, reset_result.modified_count
+
+        except Exception as e:
+            logger.error(f"Failed to revoke user tokens: {e}")
+            return 0, 0
+
+    async def cleanup_expired_tokens(self) -> Tuple[int, int]:
+        """
+        Clean up expired tokens from database.
+
+        Returns:
+            Tuple of (verification_tokens_deleted, reset_tokens_deleted)
+        """
+        db = await self._get_db()
+
+        try:
+            now = datetime.now()
+
+            # Delete expired email verification tokens
+            verification_result = await db.email_verification_tokens.delete_many({
+                "expires_at": {"$lt": now}
+            })
+
+            # Delete expired password reset tokens
+            reset_result = await db.password_reset_tokens.delete_many({
+                "expires_at": {"$lt": now}
+            })
+
+            logger.debug("Expired tokens cleaned up", extra={
+                "verification_tokens": verification_result.deleted_count,
+                "reset_tokens": reset_result.deleted_count,
+                "action": "expired_tokens_cleanup"
+            })
+
+            return verification_result.deleted_count, reset_result.deleted_count
+
+        except Exception as e:
+            logger.error(f"Failed to cleanup expired tokens: {e}")
+            return 0, 0
+
+
+# FastAPI Dependency
+def get_token_service() -> TokenService:
+    """Dependency injection for TokenService"""
+    return TokenService()

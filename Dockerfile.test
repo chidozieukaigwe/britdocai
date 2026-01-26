@@ -1,0 +1,46 @@
+# Dockerfile.test - Install network tools
+FROM python:3.11-slim-bookworm
+
+WORKDIR /app
+
+# Install system dependencies including network tools
+RUN apt-get update && apt-get install -y \
+    tesseract-ocr \
+    tesseract-ocr-eng \
+    tesseract-ocr-deu \
+    poppler-utils \
+    ghostscript \
+    curl \
+    netcat-openbsd \
+    iputils-ping \
+    dnsutils \
+    net-tools \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy requirements
+COPY requirements.txt requirements-dev.txt requirements-test.txt ./
+
+# Install Python dependencies
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir -r requirements.txt && \
+    pip install --no-cache-dir -r requirements-dev.txt && \
+    pip install --no-cache-dir -r requirements-test.txt
+
+# Copy application
+COPY . .
+
+# Create scripts directory
+RUN mkdir -p /app/scripts
+
+# Copy scripts first (for better caching)
+COPY scripts/ /app/scripts/
+
+# Make scripts executable
+RUN chmod +x /app/scripts/*.sh
+
+# Create test directories if they don't exist
+RUN mkdir -p tests/unit tests/integration
+
+# Default command - run integration tests
+CMD ["/app/scripts/run_integration_tests.sh"]

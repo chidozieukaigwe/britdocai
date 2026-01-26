@@ -1,0 +1,175 @@
+"""
+MVP Pipeline Orchestrator - connects everything together simply.
+"""
+import asyncio
+import logging
+from pathlib import Path
+from typing import Dict, Any
+import pandas as pd
+
+from orchestrator.job_manager import JobManager
+from orchestrator.pdf_extractor import PDFExtractor
+from orchestrator.dependency_factory import get_pipeline_dep_factory
+
+logger = logging.getLogger("mvp.pipeline")
+
+
+class PipelineOrchestrator:
+    """
+    Minimal pipeline that connects PDF→text→UK processing.
+    """
+
+    def __init__(self, config: Dict[str, Any]):
+        """
+        Initialize with direct dependencies.
+
+        Args:
+            config: Simple config dict with:
+                - mongo_collection: For job tracking
+                - ocr_cleaner: Existing UKVATInvoiceCleaner
+                - uk_invoice_service: Existing UKInvoiceProcessingService
+        """
+        pipeline_jobs_collection = get_pipeline_dep_factory().get_pipeline_orchestrator_mongo_collection()
+
+        self.job_manager = JobManager(
+            mongo_collection=pipeline_jobs_collection
+        )
+
+        # Simple PDF extractor (reuses existing OCR cleaner)
+        ocr_cleaner = get_pipeline_dep_factory().get_ocr_cleaner()
+        self.pdf_extractor = PDFExtractor(
+            ocr_cleaner=ocr_cleaner
+        )
+
+        # Full UK Invoice Processing System (keep as-is - 100% MVP value)
+        self.uk_invoice_service = get_pipeline_dep_factory().get_uk_invoice_processing_service()
+
+        logger.info("MVP Pipeline initialized")
+
+    async def process_invoice(
+        self,
+        pdf_file_path: str,
+        user_id: str,
+        original_filename: str = None
+    ) -> str:
+        """
+        Process invoice - returns job ID immediately.
+        """
+        try:
+            # 1. Create job
+            job_id = await self.job_manager.create_job(user_id, original_filename)
+
+            # 2. Start background processing
+            asyncio.create_task(
+                self._process_background(
+                    job_id=job_id,
+                    pdf_file_path=pdf_file_path,
+                    user_id=user_id,
+                    original_filename=original_filename
+                )
+            )
+
+            logger.info(f"Started processing: {job_id}")
+            return job_id
+
+        except Exception as e:
+            logger.error(f"Failed to start pipeline: {e}")
+            raise
+
+    async def _process_background(
+        self,
+        job_id: str,
+        pdf_file_path: str,
+        user_id: str,
+        original_filename: str
+    ):
+        """
+        Background processing pipeline.
+        """
+        try:
+            await self.job_manager.update_status(job_id, "processing")
+            logger.info(f"Processing job {job_id}")
+
+            # ========== STEP 1: PDF → TEXT ==========
+            logger.debug(f"Step 1: PDF extraction for {job_id}")
+
+            pdf_path = Path(pdf_file_path)
+
+            # Extract OCR dataframes (reusing existing logic)
+            ocr_dataframes = await self.pdf_extractor.extract_text_from_pdf(pdf_path)
+
+            if not ocr_dataframes:
+                raise ValueError("No text extracted from PDF")
+
+            logger.info(f"Extracted {len(ocr_dataframes)} pages from PDF")
+
+            # ========== STEP 2: UK INVOICE PROCESSING ==========
+            logger.debug(f"Step 2: UK invoice processing for {job_id}")
+
+            # Create simple job context
+            job_context = {
+                "job_id": job_id,
+                "user_id": user_id,
+                "filename": original_filename
+            }
+
+            # Call UK Invoice Processing Service with minimal data
+            # Note: UK system expects specific formats - provide empty zones/bio for now
+            uk_result = await self.uk_invoice_service.process_uk_invoice(
+                ocr_dataframes=ocr_dataframes,  # The actual data it needs
+                zone_results=[],  # Empty - UK system will use pattern extraction
+                bio_results=[],   # Empty - UK system will use pattern extraction
+                job_context=job_context,
+                original_pdf_path=pdf_path
+            )
+
+            if uk_result.get('status') != 'success':
+                error_msg = uk_result.get('error', 'UK processing failed')
+                raise ValueError(error_msg)
+
+            # ========== STEP 3: STORE RESULT ==========
+            logger.debug(f"Step 3: Store result for {job_id}")
+
+            await self.job_manager.update_status(
+                job_id=job_id,
+                status="complete",
+                result=uk_result
+            )
+
+            logger.info(f"Job {job_id} completed successfully")
+
+        except asyncio.TimeoutError as e:
+            error_msg = f"Processing timeout for job {job_id}"
+            logger.error(error_msg)
+            await self.job_manager.update_status(job_id, "failed", error=error_msg)
+
+        except Exception as e:
+            error_msg = f"Processing failed for job {job_id}: {str(e)}"
+            logger.error(error_msg)
+            await self.job_manager.update_status(job_id, "failed", error=error_msg)
+
+    async def get_job_status(self, job_id: str) -> Dict[str, Any]:
+        """Get job status."""
+        job = await self.job_manager.get_job(job_id)
+        if not job:
+            return {"error": "Job not found"}
+
+        # Remove MongoDB ID for clean response
+        job.pop("_id", None)
+        return job
+
+    async def get_job_result(self, job_id: str) -> Dict[str, Any]:
+        """Get job result if complete."""
+        job = await self.job_manager.get_job(job_id)
+
+        if not job:
+            return {"error": "Job not found"}
+
+        if job.get("status") != "complete":
+            return {
+                "status": job.get("status"),
+                "message": "Job still processing" if job.get("status") == "processing" else "Job failed",
+                "error": job.get("error")
+            }
+
+        return job.get("result", {})
