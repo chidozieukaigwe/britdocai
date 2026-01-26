@@ -232,13 +232,14 @@ class PDFProcessingService:
         except Exception as processing_error:
             logger.error(f"PDF processing failed: {processing_error}", extra={
                 "job_id": job_id,
-                "filename": original_filename,
+                "original_filename": original_filename,
                 "error_type": type(processing_error).__name__
             })
             raise ValueError(f"PDF processing failed: {str(processing_error)}") from processing_error
 
         if not self.mvp_mode:
             # Track document usage
+            # @todo need to connect this pipeline correct post mvp
             await self._track_document_usage(user_id, job_id, processing_stats["total_pages"])
 
             # Log memory usage summary
@@ -374,16 +375,23 @@ class PDFProcessingService:
                 sha256_hash.update(byte_block)
         return sha256_hash.hexdigest()
 
+    # In the original pdf_processing_service.py, update _sanitize_filename:
     def _sanitize_filename(self, filename: str) -> str:
         """Sanitize filename to prevent path traversal attacks."""
         if not filename or not isinstance(filename, str):
             raise ValueError("Filename must be a non-empty string")
 
         basename = os.path.basename(filename)
+        # Remove control characters (except newline, tab, etc. which are also problematic)
         basename = ''.join(char for char in basename if ord(char) >= 32 and ord(char) != 127)
         basename = basename.strip(' \t\n\r\f\v.-')
         basename = re.sub(r'\.\.+', '_', basename)
-        basename = re.sub(r'[^\w\s.\-]', '_', basename)
+
+        # Replace ALL non-word characters (including spaces) with underscores
+        # Word characters are: a-z, A-Z, 0-9, _
+        basename = re.sub(r'[^\w.\-]', '_', basename)  # Removed \s from the pattern
+
+        # Collapse multiple underscores
         basename = re.sub(r'_+', '_', basename)
         basename = basename.strip('_.-')
 
