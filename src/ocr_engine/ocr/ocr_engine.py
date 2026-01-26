@@ -253,6 +253,15 @@ class TesseractOCREngine(OCREngine):
                 }
             }
 
+        finally:
+            # Clean up image resources
+            if 'img' in locals():
+                try:
+                    if hasattr(img, 'close'):
+                        img.close()
+                except:
+                    pass
+
     def _extract_with_character_truth(self, img, language: str, config: str, timeout: int) -> Optional[Dict[str, Any]]:
         """
         Extract OCR with character-level boxes for maximum truth.
@@ -269,6 +278,10 @@ class TesseractOCREngine(OCREngine):
                 timeout=timeout
             )
 
+            if not char_boxes_str or not char_boxes_str.strip():
+                logger.debug("No character boxes detected")
+                return None
+
             # Get word data for context
             word_dict = self.pytesseract.image_to_data(
                 img,
@@ -277,6 +290,11 @@ class TesseractOCREngine(OCREngine):
                 output_type=Output.DICT,
                 timeout=timeout
             )
+
+            if not word_dict or 'text' not in word_dict:
+                logger.debug("No word data available for alignment")
+                return None
+
             word_df = pd.DataFrame(word_dict)
 
             if word_df.empty:
@@ -297,6 +315,10 @@ class TesseractOCREngine(OCREngine):
                             'page': int(parts[5]) if len(parts) > 5 else 0
                         })
 
+            if not char_data:
+                logger.debug("No valid character boxes parsed")
+                return None
+
             char_df = pd.DataFrame(char_data)
 
             if char_df.empty:
@@ -306,12 +328,20 @@ class TesseractOCREngine(OCREngine):
             # Align characters to words to create truthful offsets
             truthful_df = self._align_characters_to_words_truthful(word_df, char_df)
 
+            if truthful_df.empty or 'start_char' not in truthful_df.columns:
+                logger.debug("Character-word alignment failed")
+                return None
+
             # Calculate character-level metrics
             char_metrics = {
                 'total_characters': len(char_df),
                 'unique_characters': char_df['character'].nunique(),
                 'character_coverage': len(char_df) / max(len(''.join(word_df['text'].astype(str).tolist())), 1)
             }
+
+            if not word_df.empty and 'text' in word_df.columns:
+                total_text = ''.join(word_df['text'].astype(str).tolist())
+                char_metrics['character_coverage'] = len(char_data) / max(len(total_text),1)
 
             return {
                 'data': truthful_df,
@@ -415,26 +445,52 @@ class TesseractOCREngine(OCREngine):
         return word_df
 
     def _extract_word_data(self, img, language: str, config: str, timeout: int) -> pd.DataFrame:
-        """Extract basic word-level OCR data."""
+        """Extract basic word-level OCR data with MVP validation."""
         from pytesseract import Output
 
-        word_dict = self.pytesseract.image_to_data(
-            img,
-            lang=language,
-            config=config,
-            output_type=Output.DICT,
-            timeout=timeout
-        )
+        try:
+            word_dict = self.pytesseract.image_to_data(
+                img,
+                lang=language,
+                config=config,
+                output_type=Output.DICT,
+                timeout=timeout
+            )
 
-        return pd.DataFrame(word_dict)
+            # MVP validation: Check if result is usable
+            if not word_dict:
+                logger.warning("Tesseract returned empty word_dict")
+                return pd.DataFrame()
+
+            # Check if we have the expected structure
+            if 'text' not in word_dict:
+                logger.warning(f"Missing 'text' in word_dict. Keys: {list(word_dict.keys())}")
+                return pd.DataFrame()
+
+            # Basic length validation
+            if len(word_dict.get('text', [])) == 0:
+                logger.info("No text detected in image")
+                return pd.DataFrame()
+
+            return pd.DataFrame(word_dict)
+
+        except Exception as e:
+            logger.error(f"Word extraction failed: {e}")
+            return pd.DataFrame()
 
     def _calculate_truthful_offsets(self, word_df: pd.DataFrame) -> pd.DataFrame:
         """
         Calculate character offsets with maximum truthfulness when character boxes aren't available.
         Explicit about assumptions made.
         """
-        if word_df.empty or 'text' not in word_df.columns:
-            return word_df
+
+        if word_df is None or word_df.empty:
+            logger.debug("Empty word_df for offset calculation")
+            return pd.DataFrame()
+
+        if 'text' not in word_df.columns:
+            logger.warning("Missing 'text' column for offset calculation")
+            return word_df.copy() if not word_df.empty else word_df
 
         word_df = word_df.copy()
 
@@ -448,6 +504,7 @@ class TesseractOCREngine(OCREngine):
         words = word_df[word_mask].copy()
 
         if words.empty:
+            logger.debug("No valid words for offset calculation")
             return word_df
 
         # Detect document structure for better offset calculation
@@ -650,6 +707,13 @@ class TesseractOCREngine(OCREngine):
         try:
             version = self.pytesseract.get_tesseract_version()
             langs = self.pytesseract.get_languages(config='')
+
+            if not version or str(version).strip() == "":
+                logger.error("Tesseract returned empty version")
+                return {
+                    "status": "unhealthy",
+                    "reason": "Tesseract returned empty version"
+                }
 
             return {
                 'status': 'healthy',
