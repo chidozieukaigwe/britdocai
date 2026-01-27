@@ -137,12 +137,15 @@ class OCRCleaner:
         start_time = datetime.now()
 
         try:
+            # FIX: Allow language to be overridden from kwargs
+            language = kwargs.pop('language', self.default_lang)
+
             # Delegate to OCR engine
             result = self.ocr_engine.extract_data(
                 image_path=Path(image_path),
-                language=self.default_lang,
+                language=language,  # Use the language (either from kwargs or default)
                 config=self.ocr_config,
-                **kwargs
+                **kwargs  # kwargs no longer contains 'language'
             )
 
             # Store extraction metrics
@@ -170,7 +173,7 @@ class OCRCleaner:
                 }
             }
 
-    def clean_ocr_data(self, extraction_result: Dict[str, Any],  min_confidence: int = 50) -> Dict[str, Any]:
+    def clean_ocr_data(self, extraction_result: Dict[str, Any], min_confidence: int = 50) -> Dict[str, Any]:
         """
         Basic cleaning of raw OCR data with character offset preservation
         """
@@ -244,6 +247,9 @@ class OCRCleaner:
 
         # Add preservation warning if needed
         if not preservation_validation['offsets_fully_preserved']:
+            # FIX: Check if offset_truth exists before trying to add warning
+            if 'offset_truth' not in updated_metadata:
+                updated_metadata['offset_truth'] = {}
             updated_metadata['offset_truth']['preservation_warning'] = 'Offsets may have been modified during cleaning'
 
         logger.info(

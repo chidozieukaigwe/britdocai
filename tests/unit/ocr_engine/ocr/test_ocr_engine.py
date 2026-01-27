@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../src'))
 
 from ocr_engine.ocr.ocr_engine import OCREngine, TesseractOCREngine
 
+pytestmark = pytest.mark.unit
 
 class TestOCREngineAbstract:
     """Tests for the abstract base class"""
