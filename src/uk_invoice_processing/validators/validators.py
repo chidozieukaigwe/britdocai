@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Dict, List, Any, Optional, Tuple
 import logging
 
-from .models import UKInvoiceData, HMRCComplianceResult, UKAddress
+from uk_invoice_processing.models.models import UKInvoiceData, HMRCComplianceResult, UKAddress
 
 logger = logging.getLogger(__name__)
 
@@ -210,12 +210,14 @@ class HMRCValidator:
             return False
 
         if self.TAX_POINT_RULES['must_be_before_or_equal_to_invoice_date']:
-            return tax_point_date <= invoice_date
+            return tax_point_date.date() <= invoice_date.date()
 
         return True
 
-    def _validate_currency(self, currency: str) -> bool:
+    def _validate_currency(self, currency: Optional[str]) -> bool:
         """Validate currency."""
+        if not currency:
+            return False
         return currency.upper() in self.CURRENCY_RULES['allowed_currencies']
 
     def _validate_amounts(self, invoice_data: UKInvoiceData) -> List[Dict[str, Any]]:
@@ -285,7 +287,7 @@ class UKAddressParser:
         'building_number_street': r'^(\d+[A-Z]?)\s+(.+)$',
         'po_box': r'^(P\.?O\.?\s+Box\s+\d+|POBOX\d+)$',
         'flat_number': r'^(Flat\s+\d+[A-Z]?|Apartment\s+\d+[A-Z]?)$',
-        'house_name': r'^(.+?)\s+(House|Cottage|Lodge|Farm|Manor|Hall)$'
+        'house_name': r'^(.+?)\s+(House|Cottage|Lodge|Farm|Manor|Hall|Rectory|Villa|Bungalow|Court|Mews)$'
     }
 
     def parse_address(self, address_text: str) -> UKAddress:
@@ -301,14 +303,17 @@ class UKAddressParser:
         if not address_text:
             return UKAddress(raw_address=address_text)
 
-        # Clean address text
-        address_text = self._clean_address_text(address_text)
+        # Store original text
+        original_text = address_text
+
+        # Clean address text for parsing
+        cleaned_text = self._clean_address_text(address_text)
 
         # Extract postcode first
-        postcode = self._extract_postcode(address_text)
+        postcode = self._extract_postcode(cleaned_text)
 
         # Remove postcode from address for further parsing
-        address_without_postcode = address_text
+        address_without_postcode = cleaned_text
         if postcode:
             address_without_postcode = address_without_postcode.replace(postcode, '').strip()
 
@@ -318,7 +323,7 @@ class UKAddressParser:
         # Parse address components
         components = self._parse_address_lines(lines)
 
-        # Create UKAddress object
+        # Create UKAddress object with ORIGINAL text
         address = UKAddress(
             building_number=components.get('building_number'),
             building_name=components.get('building_name'),
@@ -327,26 +332,40 @@ class UKAddressParser:
             town_city=components.get('town_city'),
             county=components.get('county'),
             postcode=postcode,
-            raw_address=address_text
+            country=components.get('country'),  # Add country field if model has it
+            raw_address=original_text  # Store ORIGINAL, not cleaned
         )
 
         return address
 
     def _clean_address_text(self, text: str) -> str:
         """Clean address text."""
-        # Replace multiple spaces with single space
-        text = re.sub(r'\s+', ' ', text)
+        if not text:
+            return text
 
-        # Remove common prefixes
-        prefixes = ['Address:', 'Addr:', 'Location:']
-        for prefix in prefixes:
-            if text.startswith(prefix):
-                text = text[len(prefix):].strip()
-
-        # Normalize line breaks
+        # First, normalize line separators
         text = re.sub(r'[,\|]', '\n', text)
 
-        return text.strip()
+        # Split into lines and clean each one
+        lines = []
+        for line in text.split('\n'):
+            line = line.strip()
+            if not line:
+                continue
+
+            # Remove common prefixes
+            prefixes = ['Address:', 'Addr:', 'Location:']
+            for prefix in prefixes:
+                if line.startswith(prefix):
+                    line = line[len(prefix):].strip()
+
+            # Collapse multiple spaces within the line
+            line = re.sub(r'\s+', ' ', line)
+
+            if line:
+                lines.append(line)
+
+        return '\n'.join(lines)
 
     def _extract_postcode(self, text: str) -> Optional[str]:
         """Extract UK postcode from text."""
@@ -367,18 +386,34 @@ class UKAddressParser:
 
         return None
 
-    def _format_postcode(self, postcode: str) -> str:
+    def _format_postcode(self, postcode: Optional[str]) -> Optional[str]:
         """Format postcode with proper spacing."""
-        postcode = postcode.replace(' ', '').upper()
+        if postcode is None:
+            return None
 
-        # Insert space before inward code (last 3 chars)
-        if len(postcode) > 3:
-            inward_code_start = -3
-            if postcode[-4].isdigit():  # Handle A9A format
-                inward_code_start = -4
-            return f"{postcode[:inward_code_start]} {postcode[inward_code_start:]}"
+        postcode = postcode.upper().strip()
 
-        return postcode
+        if not postcode:  # Handle empty string
+            return ""
+
+        # Special handling for BFPO codes
+        if postcode.startswith('BFPO'):
+            # BFPO codes: "BFPO 1234" or "BFPO1234"
+            # Remove all spaces, then add space after "BFPO"
+            postcode = postcode.replace(' ', '')
+            if len(postcode) > 4:
+                return f"BFPO {postcode[4:]}"
+            return "BFPO"
+
+        # For standard postcodes, remove spaces and reformat
+        postcode = postcode.replace(' ', '')
+
+        if len(postcode) < 5:
+            return postcode
+
+        # Always insert space before last 3 characters
+        # UK postcode inward code is always 3 chars starting with digit
+        return f"{postcode[:-3]} {postcode[-3:]}"
 
     def _parse_address_lines(self, lines: List[str]) -> Dict[str, str]:
         """Parse address lines into components."""
@@ -387,39 +422,75 @@ class UKAddressParser:
         if not lines:
             return components
 
-        # Last line is usually town/city and possibly county
-        if len(lines) >= 1:
-            last_line = lines[-1]
-            town_county = self._parse_town_county(last_line)
-            components.update(town_county)
+        # Check if last line is a country
+        common_countries = ['UNITED KINGDOM', 'UK', 'ENGLAND', 'SCOTLAND',
+                            'WALES', 'NORTHERN IRELAND']
+        if lines and lines[-1].upper() in common_countries:
+            components['country'] = lines[-1]
+            lines = lines[:-1]
 
-        # Second last line might be locality or street continuation
-        if len(lines) >= 2:
-            second_last = lines[-2]
-            if not components.get('town_city'):
-                # Might be town/city if not found in last line
-                town_match = re.search(r'^([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)$', second_last)
-                if town_match:
-                    components['town_city'] = town_match.group(1)
-                elif not components.get('locality'):
-                    components['locality'] = second_last
+        if not lines:
+            return components
 
-        # First line usually contains building number/name and street
-        if len(lines) >= 1:
-            first_line = lines[0]
-            building_street = self._parse_building_street(first_line)
-            components.update(building_street)
+        # Handle minimal addresses (e.g., "London SW1A 1AA")
+        if len(lines) == 1:
+            single_line = lines[0]
+            # Check if it looks like a town/city
+            if self._looks_like_town_city(single_line):
+                components['town_city'] = single_line
+            else:
+                # Try parsing as building/street
+                first_line_components = self._parse_building_street(single_line)
+                components.update(first_line_components)
+                # If we got a street but it looks like a town, swap
+                if components.get('street') and self._looks_like_town_city(components['street']):
+                    components['town_city'] = components.pop('street')
+            return components
 
-        # Remaining lines might be additional address info
-        if len(lines) > 2:
-            remaining = lines[1:-2] if len(lines) > 3 else lines[1:-1]
-            if remaining:
-                if not components.get('locality'):
-                    components['locality'] = ' '.join(remaining)
-                elif not components.get('building_name') and len(remaining) == 1:
-                    components['building_name'] = remaining[0]
+        # Parse first line for building/street (original logic for longer addresses)
+        first_line_components = self._parse_building_street(lines[0])
+        components.update(first_line_components)
+
+        # SPECIAL CASE: If first line gave us a building name but no street,
+        # and we have at least 2 lines, then second line is likely the street
+        if (components.get('building_name') and
+                not components.get('street') and
+                len(lines) > 1):
+            components['street'] = lines[1]
+            # Remove the street line from further processing
+            lines = [lines[0]] + lines[2:] if len(lines) > 2 else [lines[0]]
+
+        # Now handle remaining lines for town/city/county
+        if len(lines) > 1:
+            remaining = lines[1:]  # Everything after first line (and possibly street)
+
+            if len(remaining) == 1:
+                # Single line - treat as town/city
+                town_info = self._parse_town_county(remaining[0])
+                components.update(town_info)
+            elif len(remaining) >= 2:
+                # Multiple lines - last is likely town/city
+                last_line = remaining[-1]
+                town_info = self._parse_town_county(last_line)
+                components.update(town_info)
+
+                # Anything before the last line is locality (or county if detected)
+                if len(remaining) > 1:
+                    before_last = remaining[:-1]
+                    if before_last:
+                        # Join all lines before the last as locality
+                        components['locality'] = ' '.join(before_last)
 
         return components
+
+    def _looks_like_town_city(self, text: str) -> bool:
+        """Check if text looks like a town or city name."""
+        # Simple check - town/city names are usually 1-3 capitalized words
+        if not re.match(r'^[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*$', text):
+            return False
+
+        words = text.split()
+        return 1 <= len(words) <= 3
 
     def _parse_building_street(self, text: str) -> Dict[str, str]:
         """Parse building number/name and street from text."""
@@ -478,6 +549,14 @@ class UKAddressParser:
         for region, areas in self.POSTCODE_AREAS.items():
             for area in areas:
                 if area_code.startswith(area):
+                    # Check if this is a proper match
+                    # If area is single letter and area_code has more than 1 char,
+                    # the next character must be a digit, not a letter
+                    if len(area) == 1 and len(area_code) > 1:
+                        next_char = area_code[1]
+                        if next_char.isalpha():
+                            # This is a different area (like "EH" vs "E")
+                            continue
                     return True, region
 
         return False, None
