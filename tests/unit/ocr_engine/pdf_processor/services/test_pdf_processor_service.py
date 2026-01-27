@@ -27,6 +27,7 @@ from ocr_engine.pdf_processor.services.pdf_processing_service import (
 )
 from business_operations.models.usage_models import UsageType
 
+pytestmark = pytest.mark.unit
 
 class TestPDFProcessingService:
     """Main test class for PDFProcessingService"""

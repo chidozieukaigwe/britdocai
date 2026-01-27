@@ -6,8 +6,6 @@ import pandas as pd
 import logging
 from datetime import datetime
 
-from pandas import DataFrame
-
 from ocr_engine.utils.image_preprocessor import ImagePreprocessor
 
 logger = logging.getLogger(__name__)
@@ -120,7 +118,17 @@ class TesseractOCREngine(OCREngine):
 
         logger.info(f"Tesseract OCR extracting: {image_path.name}, language: {language}")
 
-        extraction_metadata = {}
+        start_time = datetime.now()
+
+        extraction_metadata = {
+            'image': image_path.name,
+            'language': language,
+            'start_time': start_time.isoformat(),
+            'character_box_enabled': self.enable_character_boxes,
+            'character_box_supported': self._character_box_support,
+            'preprocessing_enabled': self.enable_preprocessing,
+            'preprocessing_applied': False,  # Default value
+        }
 
         # Load image with optional preprocessing
         if self.enable_preprocessing:
@@ -141,24 +149,6 @@ class TesseractOCREngine(OCREngine):
             error_msg = f"Could not load image: {image_path}"
             logger.error(error_msg)
             raise ValueError(error_msg)
-
-        start_time = datetime.now()
-
-        if img is None:
-            error_msg = f"Could not load image: {image_path}"
-            logger.error(error_msg)
-            raise ValueError(error_msg)
-
-        start_time = datetime.now()
-
-        extraction_metadata = {
-            'image': image_path.name,
-            'language': language,
-            'start_time': start_time.isoformat(),
-            'character_box_enabled': self.enable_character_boxes,
-            'character_box_supported': self._character_box_support,
-            'preprocessing_enabled': self.enable_preprocessing,  # NEW
-        }
 
         try:
             # STEP 1: Attempt to get character-level truth if enabled and supported
@@ -360,10 +350,30 @@ class TesseractOCREngine(OCREngine):
         """
         Align character boxes to words to create TRUTHFUL character offsets.
         """
+        if word_df.empty or char_df.empty:
+            # Return empty DataFrame with expected columns
+            return pd.DataFrame(columns=['start_char', 'end_char', 'character_count', 'character_alignment_confidence'])
+
+        # Validate required columns
+        required_word_cols = ['level', 'text', 'left', 'top', 'width', 'height']
+        required_char_cols = ['character', 'left', 'right', 'top', 'bottom']
+
+        if not all(col in word_df.columns for col in required_word_cols) or \
+                not all(col in char_df.columns for col in required_char_cols):
+            logger.warning("Missing required columns for character alignment")
+            # Return word_df with offset columns if possible
+            word_df = word_df.copy()
+            if not word_df.empty:
+                word_df['start_char'] = -1
+                word_df['end_char'] = -1
+                word_df['character_count'] = 0
+                word_df['character_alignment_confidence'] = 0.0
+            return word_df
+
         word_df = word_df.copy()
 
         # Initialize offset columns
-        word_df['start_char'] = -1  # -1 indicates uninitialized
+        word_df['start_char'] = -1
         word_df['end_char'] = -1
         word_df['character_count'] = 0
         word_df['character_alignment_confidence'] = 0.0
@@ -372,10 +382,10 @@ class TesseractOCREngine(OCREngine):
         word_mask = (word_df['level'] == 5) & word_df['text'].notna() & (word_df['text'].astype(str).str.strip() != '')
         words = word_df[word_mask]
 
-        if words.empty or char_df.empty:
+        if words.empty:
             return word_df
 
-        # Sort characters by position (left to right, top to bottom)
+        # Sort characters by position
         char_df = char_df.sort_values(['page', 'top', 'left']).reset_index(drop=True)
 
         # Build global character index
@@ -394,30 +404,31 @@ class TesseractOCREngine(OCREngine):
             })
             current_offset += 1
 
-        # Match words to character sequences
+        # Match words to character sequences with FIXED boundary logic
         for idx, word_row in words.iterrows():
             word_text = str(word_row['text']).strip()
             if not word_text:
                 continue
 
-            # Find characters within word's bounding box with tolerance
+            # Word boundaries with tolerance
             word_left = word_row['left']
             word_right = word_row['left'] + word_row['width']
             word_top = word_row['top']
             word_bottom = word_row['top'] + word_row['height']
 
-            # Tolerance for character alignment (10% of word dimensions)
-            tolerance_x = word_row['width'] * 0.1
-            tolerance_y = word_row['height'] * 0.1
+            # More reasonable tolerance (20% instead of 10%)
+            tolerance_x = word_row['width'] * 0.2
+            tolerance_y = word_row['height'] * 0.2
 
             # Find characters in this word region
+            # FIXED: Check if character is INSIDE word bounds, not aligned to edges
             matching_chars = []
             for char_info in global_char_index:
                 char_in_word = (
                         char_info['char_left'] >= (word_left - tolerance_x) and
                         char_info['char_right'] <= (word_right + tolerance_x) and
-                        abs(char_info['char_top'] - word_top) <= tolerance_y and
-                        abs(char_info['char_bottom'] - word_bottom) <= tolerance_y
+                        char_info['char_top'] >= (word_top - tolerance_y) and  # FIXED
+                        char_info['char_bottom'] <= (word_bottom + tolerance_y)  # FIXED
                 )
 
                 if char_in_word:
@@ -436,7 +447,7 @@ class TesseractOCREngine(OCREngine):
                 expected_chars = list(word_text)
                 actual_chars = [c['character'] for c in matching_chars]
 
-                # Simple character matching (could be improved with edit distance)
+                # Simple character matching
                 match_count = sum(1 for i, (exp, act) in enumerate(zip(expected_chars, actual_chars))
                                   if i < len(actual_chars) and exp == act)
                 confidence = match_count / max(len(expected_chars), 1)
@@ -488,16 +499,16 @@ class TesseractOCREngine(OCREngine):
             logger.debug("Empty word_df for offset calculation")
             return pd.DataFrame()
 
-        if 'text' not in word_df.columns:
-            logger.warning("Missing 'text' column for offset calculation")
-            return word_df.copy() if not word_df.empty else word_df
-
         word_df = word_df.copy()
 
-        # Initialize with sentinel values
+        # Initialize offset columns
         word_df['start_char'] = -1
         word_df['end_char'] = -1
         word_df['offset_calculation_assumptions'] = ''
+
+        if 'text' not in word_df.columns:
+            logger.warning("Missing 'text' column for offset calculation")
+            return word_df
 
         # Filter to word-level entries
         word_mask = (word_df['level'] == 5) & word_df['text'].notna() & (word_df['text'].astype(str).str.strip() != '')
@@ -523,35 +534,80 @@ class TesseractOCREngine(OCREngine):
             text_length = len(text)
 
             # Check for structure breaks
-            current_line = (row['page_num'], row['block_num'], row['par_num'], row['line_num'])
-            current_block = (row['page_num'], row['block_num'])
+            current_line = None
+            current_block = None
+            has_structure_cols = all(col in row.index for col in ['page_num', 'block_num', 'par_num', 'line_num'])
 
-            # Add separators for structure breaks
-            if previous_line is not None and current_line != previous_line:
-                # New line - add newline or space based on vertical distance
-                if previous_block is not None and current_block != previous_block:
-                    cumulative_offset += len('\n\n')  # Block separator
-                else:
-                    cumulative_offset += len('\n')  # Line separator
+            if has_structure_cols:
+                current_line = (row['page_num'], row['block_num'], row['par_num'], row['line_num'])
+                current_block = (row['page_num'], row['block_num'])
+
+                # Add separators for structure breaks
+                if previous_line is not None and current_line != previous_line:
+                    # New line - add newline or space based on vertical distance
+                    if previous_block is not None and current_block != previous_block:
+                        cumulative_offset += len('\n\n')  # Block separator
+                        # When we have a block break, we should NOT add space after previous word
+                        # Update assumption for previous word if it had 'added_space_after'
+                        prev_idx = words.index[words.index.get_loc(idx) - 1] if words.index.get_loc(idx) > 0 else None
+                        if prev_idx is not None and 'added_space_after' in word_df.loc[
+                            prev_idx, 'offset_calculation_assumptions']:
+                            word_df.loc[prev_idx, 'offset_calculation_assumptions'] = word_df.loc[
+                                prev_idx, 'offset_calculation_assumptions'].replace('added_space_after',
+                                                                                    'block_break_after')
+                    else:
+                        cumulative_offset += len('\n')  # Line separator
+                        # When we have a line break, we should NOT add space after previous word
+                        # Update assumption for previous word if it had 'added_space_after'
+                        prev_idx = words.index[words.index.get_loc(idx) - 1] if words.index.get_loc(idx) > 0 else None
+                        if prev_idx is not None and 'added_space_after' in word_df.loc[
+                            prev_idx, 'offset_calculation_assumptions']:
+                            word_df.loc[prev_idx, 'offset_calculation_assumptions'] = word_df.loc[
+                                prev_idx, 'offset_calculation_assumptions'].replace('added_space_after',
+                                                                                    'line_break_after')
 
             # Set offsets
             word_df.loc[idx, 'start_char'] = cumulative_offset
             word_df.loc[idx, 'end_char'] = cumulative_offset + text_length
 
             # Add space between words (but not after punctuation that likely connects)
+            # Also don't add space if the next word will be on a different line/block
+            needs_space = False
             if text_length > 0:
                 last_char = text[-1]
-                needs_space = last_char not in ',.!?;:)-'
+                ends_with_punctuation = last_char in ',.!?;:)-'
 
-                if needs_space:
-                    cumulative_offset += text_length + 1  # Word + space
-                    word_df.loc[idx, 'offset_calculation_assumptions'] = 'added_space_after'
-                else:
-                    cumulative_offset += text_length  # Word only
+                # Check if there's a next word and if it's on the same line
+                next_word_same_line = True  # Default to True for backward compatibility
+
+                if has_structure_cols:
+                    # Find next word index
+                    current_idx_pos = words.index.get_loc(idx)
+                    if current_idx_pos + 1 < len(words):
+                        next_row = words.iloc[current_idx_pos + 1]
+                        next_line = (next_row['page_num'], next_row['block_num'],
+                                     next_row['par_num'], next_row['line_num'])
+                        next_word_same_line = (next_line == current_line)
+                    else:
+                        # Last word - no next word
+                        next_word_same_line = False
+
+                # Add space if:
+                # 1. Word doesn't end with connecting punctuation
+                # 2. Next word is on the same line (or we don't know)
+                needs_space = (not ends_with_punctuation and next_word_same_line)
+
+            if needs_space:
+                cumulative_offset += text_length + 1  # Word + space
+                word_df.loc[idx, 'offset_calculation_assumptions'] = 'added_space_after'
+            else:
+                cumulative_offset += text_length  # Word only
+                if text_length > 0 and last_char in ',.!?;:)-':
                     word_df.loc[idx, 'offset_calculation_assumptions'] = 'no_space_after_punctuation'
 
-            previous_line = current_line
-            previous_block = current_block
+            if has_structure_cols:
+                previous_line = current_line
+                previous_block = current_block
 
         # Document the assumptions made
         assumptions = [
@@ -563,7 +619,12 @@ class TesseractOCREngine(OCREngine):
         if 'offset_calculation_assumptions' in word_df.columns:
             for idx in words.index:
                 current = word_df.loc[idx, 'offset_calculation_assumptions']
-                word_df.loc[idx, 'offset_calculation_assumptions'] = f"{current};{';'.join(assumptions)}"
+                # Only append general assumptions if we have a specific assumption
+                if current:
+                    word_df.loc[idx, 'offset_calculation_assumptions'] = f"{current};{';'.join(assumptions)}"
+                else:
+                    # If no specific assumption, just set the general ones
+                    word_df.loc[idx, 'offset_calculation_assumptions'] = ';'.join(assumptions)
 
         return word_df
 
@@ -572,14 +633,26 @@ class TesseractOCREngine(OCREngine):
         if words_df.empty:
             return {}
 
-        structure = {
-            'page_count': words_df['page_num'].nunique(),
-            'block_count': words_df['block_num'].nunique(),
-            'paragraph_count': words_df['par_num'].nunique(),
-            'line_count': words_df['line_num'].nunique(),
-            'avg_line_height': words_df['height'].mean() if 'height' in words_df.columns else 0,
-            'avg_word_width': words_df['width'].mean() if 'width' in words_df.columns else 0
-        }
+        structure = {}
+
+        # Only include metrics for columns that exist
+        if 'page_num' in words_df.columns:
+            structure['page_count'] = words_df['page_num'].nunique()
+
+        if 'block_num' in words_df.columns:
+            structure['block_count'] = words_df['block_num'].nunique()
+
+        if 'par_num' in words_df.columns:
+            structure['paragraph_count'] = words_df['par_num'].nunique()
+
+        if 'line_num' in words_df.columns:
+            structure['line_count'] = words_df['line_num'].nunique()
+
+        if 'height' in words_df.columns:
+            structure['avg_line_height'] = words_df['height'].mean()
+
+        if 'width' in words_df.columns:
+            structure['avg_word_width'] = words_df['width'].mean()
 
         # Detect multi-column layout
         if 'left' in words_df.columns:
@@ -598,15 +671,21 @@ class TesseractOCREngine(OCREngine):
 
         words_df = words_df.copy()
 
-        # Basic sort by document structure
-        sort_columns = ['page_num', 'block_num', 'par_num', 'line_num']
+        # Build sort columns dynamically based on what exists
+        sort_columns = []
+
+        # Add structure columns if they exist
+        for col in ['page_num', 'block_num', 'par_num', 'line_num']:
+            if col in words_df.columns:
+                sort_columns.append(col)
 
         # If we have coordinates, use them for finer sorting
         if all(col in words_df.columns for col in ['top', 'left']):
-            # Sort by vertical position first, then horizontal
-            words_df = words_df.sort_values(['page_num', 'block_num', 'par_num', 'top', 'left'])
-        else:
-            # Fallback to basic sort
+            # Add coordinates to sort
+            sort_columns.extend(['top', 'left'])
+
+        # Sort if we have any columns to sort by
+        if sort_columns:
             words_df = words_df.sort_values(sort_columns)
 
         return words_df
