@@ -5,6 +5,7 @@ import re
 from datetime import datetime
 from decimal import Decimal
 from typing import Dict, List, Any, Optional, Tuple
+import numpy as np
 import pandas as pd
 import logging
 
@@ -42,7 +43,6 @@ class UKInvoiceExtractor:
 class PatternBasedExtractor:
     """Extract UK invoice data using regex patterns."""
 
-    # UK VAT number patterns
     VAT_PATTERNS = [
         r'GB\s?\d{3}\s?\d{4}\s?\d{2}(?:\s?\d{3})?',  # GB123456789 or GB123456789123
         r'VAT\s*(?:No\.?|Number|Reg(?:istration)?)\s*[:]?\s*(GB\s?\d{3}\s?\d{4}\s?\d{2})',
@@ -50,39 +50,62 @@ class PatternBasedExtractor:
         r'\b\d{3}\s?\d{4}\s?\d{2}\b'  # Without GB prefix
     ]
 
-    # Invoice number patterns
+    # Invoice number patterns - UPDATED to handle Unicode/accented characters
     INVOICE_PATTERNS = [
-        r'Invoice\s*(?:No\.?|Number|#)\s*[:]?\s*([A-Z0-9\-_/]+)',
-        r'Inv\.?\s*[:]?\s*([A-Z0-9\-_/]+)',
-        r'INV[-_]?(\d+)',
-        r'\bINV\d{6,}\b'  # INV followed by numbers
+        # Pattern for "Invoice" or "Inv" with various separators
+        r'(?:Invoice|Inv\.?)\s*(?:No\.?|Number|#)?\s*[:]?\s*([A-Za-z0-9À-ÿ][A-Za-z0-9À-ÿ\-_/]*)',
+        # Pattern for INV prefix with separator
+        r'(?<!\w)INV[-_]([A-Za-z0-9À-ÿ]+)(?!\w)',
+        # Pattern for INV directly with alphanumeric
+        r'(?<!\w)(INV[A-Za-z0-9À-ÿ]+)(?!\w)',
+        # Pattern for any reasonable looking invoice number
+        r'\b([A-Z][A-Za-z0-9À-ÿ]*[-_/][A-Za-z0-9À-ÿ]+(?:[-_/][A-Za-z0-9À-ÿ]+)*)\b',
     ]
 
     # Date patterns (UK format preferred)
     DATE_PATTERNS = [
         r'\d{1,2}[/-]\d{1,2}[/-]\d{2,4}',  # DD/MM/YYYY or DD-MM-YYYY
         r'\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{4}',  # 15 Jan 2023
-        r'(?:Invoice\s+)?Date\s*[:]?\s*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})'
+        r'(?:Invoice\s+)?Date\s*[:]?\s*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})'  # Date: 15/01/2023
     ]
 
-    # Amount patterns (GBP)
+    # Amount patterns with categories
     AMOUNT_PATTERNS = [
-        r'£\s*([\d,]+\.?\d*)',  # £1,234.56
-        r'([\d,]+\.?\d*)\s*GBP',  # 1,234.56 GBP
-        r'Total\s*(?:Amount|Due)?\s*[:]?\s*£?\s*([\d,]+\.?\d*)',  # Total: £1,234.56
-        r'Net\s*(?:Amount|Total)?\s*[:]?\s*£?\s*([\d,]+\.?\d*)',  # Net: £1,000.00
-        r'VAT\s*(?:Amount|Total)?\s*[:]?\s*£?\s*([\d,]+\.?\d*)'  # VAT: £234.56
+        # (pattern, category)
+        (r'Total\s*(?:Amount|Due)?\s*:?\s*[£\xA3]?\s*([\d,]+\.?\d*)', 'total'),
+        (r'Net\s*(?:Amount|Total)?\s*:?\s*[£\xA3]?\s*([\d,]+\.?\d*)', 'net'),
+        # More robust VAT pattern to handle VAT (20%): £35.10
+        (r'VAT[^£\d]*[£\xA3]?\s*([\d,]+\.?\d*)', 'vat'),
+        (r'Subtotal\s*:?\s*[£\xA3]?\s*([\d,]+\.?\d*)', 'subtotal'),
+        (r'Gross\s*(?:Amount|Total)?\s*:?\s*[£\xA3]?\s*([\d,]+\.?\d*)', 'gross'),
+        # Generic patterns (processed last)
+        (r'[£\xA3]\s*([\d,]+\.?\d*)', 'unknown'),
+        (r'([\d,]+\.?\d*)\s*GBP', 'unknown'),
     ]
 
-    # Business name patterns
-    BUSINESS_PATTERNS = [
-        r'(?:Company|Business|Supplier|Vendor)\s*[:]?\s*(.+?)(?:\n|$|Tel|Phone|VAT)',
-        r'Trading\s+as\s*[:]?\s*(.+)',
-        r'©\s*(.+?)\s+\d{4}'  # Copyright notice
-    ]
+    # Common invoice prefixes
+    INVOICE_PREFIXES = {'INV', 'ORD', 'REF', 'BIL', 'PO', 'SO', 'QUO', 'CR', 'DR'}
+
+    # Common words that are NOT invoice numbers
+    INVOICE_BLACKLIST = {
+        'no', 'number', 'here', 'date', 'total', 'invoice', 'inv',
+        'net', 'vat', 'amount', 'due', 'gross', 'subtotal',
+        'there', 'where', 'when', 'what', 'which', 'invalid',
+        'valid', 'multiline', 'text', 'sample', 'test', 'example'
+    }
 
     def extract(self, text: str) -> Dict[str, Any]:
         """Extract fields using regex patterns."""
+
+        if not text or not isinstance(text, str):
+            return {
+                'invoice_number': None,
+                'invoice_date': None,
+                'vat_number': None,
+                'amounts': {},
+                'confidence': 0.0
+            }
+
         text_lower = text.lower()
         results = {
             'invoice_number': None,
@@ -143,59 +166,154 @@ class PatternBasedExtractor:
 
     def _extract_invoice_number(self, text: str) -> Optional[str]:
         """Extract invoice number."""
+        candidates = []
+
         for pattern in self.INVOICE_PATTERNS:
-            matches = re.findall(pattern, text, re.IGNORECASE)
-            if matches:
-                inv_number = matches[0]
-                if isinstance(inv_number, tuple):
-                    inv_number = inv_number[0]
-                return inv_number.strip()
+            matches = re.finditer(pattern, text, re.IGNORECASE)
+            for match in matches:
+                inv_number = match.group(1).strip()
+
+                # Validate the candidate
+                if self._is_valid_invoice_number(inv_number):
+                    candidates.append(inv_number)
+
+        # Return the best candidate (prefer longer, more complex matches)
+        if candidates:
+            # Sort by: 1. Has invoice prefix, 2. Length, 3. Has separators
+            def candidate_score(candidate):
+                score = 0
+                if candidate[:3].upper() in self.INVOICE_PREFIXES:
+                    score += 100
+                score += len(candidate)  # Prefer longer
+                if any(c in '-_/' for c in candidate):
+                    score += 50  # Prefer those with separators
+                return score
+
+            return max(candidates, key=candidate_score)
         return None
+
+    def _is_valid_invoice_number(self, candidate: str) -> bool:
+        """Validate if a candidate looks like a real invoice number."""
+        candidate_lower = candidate.lower()
+
+        # Basic checks
+        if len(candidate) < 3:
+            return False
+
+        if candidate_lower in self.INVOICE_BLACKLIST:
+            return False
+
+        # Should contain at least one alphanumeric character
+        if not any(c.isalnum() for c in candidate):
+            return False
+
+        # Check for common invoice-like patterns
+        has_numbers = any(c.isdigit() for c in candidate)
+        has_separators = any(c in '-_/' for c in candidate)
+        starts_with_prefix = candidate[:3].upper() in self.INVOICE_PREFIXES
+
+        # Accept if it has numbers, separators, or starts with invoice prefix
+        if has_numbers or has_separators or starts_with_prefix:
+            return True
+
+        # For pure letters, require at least 4 characters for codes
+        # Check if string contains only letters (including accented)
+        if candidate.replace(' ', '').isalpha() and candidate.isupper() and len(candidate) >= 4:
+            return True
+
+        # Just numbers is also valid (e.g., "123", "1001")
+        if candidate.isdigit() and len(candidate) >= 3:
+            return True
+
+        return False
 
     def _extract_dates(self, text: str) -> List[datetime]:
         """Extract dates from text."""
         dates = []
+        seen_date_strings = set()  # Track seen date strings to avoid duplicates
+
         for pattern in self.DATE_PATTERNS:
             matches = re.findall(pattern, text, re.IGNORECASE)
             for match in matches:
                 if isinstance(match, tuple):
                     match = match[0]
+
+                date_str = match.strip()
+
+                # Skip if we've already seen this exact date string
+                if not date_str or date_str in seen_date_strings:
+                    continue
+
+                seen_date_strings.add(date_str)
+
                 try:
                     # Try different date formats
-                    for fmt in ['%d/%m/%Y', '%d-%m-%Y', '%d %b %Y', '%d %B %Y']:
+                    for fmt in ['%d/%m/%Y', '%d-%m-%Y', '%d %b %Y', '%d %B %Y', '%d/%m/%y', '%d-%m-%y']:
                         try:
-                            date_obj = datetime.strptime(match, fmt)
+                            date_obj = datetime.strptime(date_str, fmt)
                             dates.append(date_obj)
                             break
                         except ValueError:
                             continue
                 except Exception:
                     continue
+
         return dates
 
     def _extract_amounts(self, text: str) -> Dict[str, float]:
         """Extract monetary amounts."""
         amounts = {}
-        text_lower = text.lower()
+        seen_amounts = set()  # Track exact amounts we've already categorized
 
-        for pattern in self.AMOUNT_PATTERNS:
+        # First, extract all specific categorized amounts
+        for pattern, category in self.AMOUNT_PATTERNS:
+            if category == 'unknown':
+                continue  # Skip generic patterns for now
+
             matches = re.findall(pattern, text, re.IGNORECASE)
             for match in matches:
                 try:
-                    amount_str = match.replace(',', '')
+                    # Handle both simple matches and group matches
+                    if isinstance(match, tuple):
+                        amount_str = match[0]  # Get the captured group
+                    else:
+                        amount_str = match
+
+                    amount_str = amount_str.replace(',', '')
                     amount = float(amount_str)
 
-                    # Categorize amount based on context
-                    if 'total' in pattern.lower() or 'due' in pattern.lower():
+                    amounts[category] = amount
+                    seen_amounts.add(amount)  # Mark this amount as already categorized
+
+                except (ValueError, IndexError):
+                    continue
+
+        # Now handle generic amounts
+        for pattern, category in self.AMOUNT_PATTERNS:
+            if category != 'unknown':
+                continue  # Only process generic patterns
+
+            matches = re.findall(pattern, text, re.IGNORECASE)
+            for match in matches:
+                try:
+                    if isinstance(match, tuple):
+                        amount_str = match[0]
+                    else:
+                        amount_str = match
+
+                    amount_str = amount_str.replace(',', '')
+                    amount = float(amount_str)
+
+                    # Skip if this amount is already categorized
+                    if amount in seen_amounts:
+                        continue
+
+                    # Only create 'total' if we don't already have one
+                    # and this is the largest uncategorized amount
+                    if 'total' not in amounts and amount > amounts.get('total', 0):
                         amounts['total'] = amount
-                    elif 'net' in pattern.lower():
-                        amounts['net'] = amount
-                    elif 'vat' in pattern.lower():
-                        amounts['vat'] = amount
-                    elif amount > (amounts.get('total', 0)):
-                        # Assume largest amount is total
-                        amounts['total'] = amount
-                except ValueError:
+
+                except (ValueError, IndexError):
                     continue
 
         return amounts
@@ -248,7 +366,8 @@ class ZoneAwareExtractor:
         if 'top' in zone_df.columns and 'left' in zone_df.columns:
             zone_df = zone_df.sort_values(['top', 'left'])
 
-        return ' '.join(zone_df['text'].astype(str).tolist())
+        # Join with newlines to preserve line structure
+        return '\n'.join(zone_df['text'].astype(str).tolist())
 
     def _parse_business_entity(self, text: str) -> Dict[str, Any]:
         """Parse business entity from text."""
@@ -259,19 +378,23 @@ class ZoneAwareExtractor:
             'contact': {}
         }
 
-        # First non-empty line is likely the name
+        # First non-empty line that doesn't look like contact info is likely the name
         for line in lines:
             line = line.strip()
-            if line and not any(keyword in line.lower() for keyword in ['ltd', 'limited', 'plc', 'address', 'tel']):
-                entity['name'] = line
-                break
+            if line:
+                # Skip lines that look like contact information
+                # (not company suffixes like 'ltd', 'limited', 'plc')
+                contact_keywords = ['tel', 'phone', 'email', '@', 'www', 'http']
+                if not any(keyword in line.lower() for keyword in contact_keywords):
+                    entity['name'] = line
+                    break
 
         # Rest is address/contact
         address_lines = []
         for line in lines:
             line = line.strip()
             if line and line != entity.get('name'):
-                if any(keyword in line.lower() for keyword in ['tel', 'phone', 'email', 'www', 'http']):
+                if any(keyword in line.lower() for keyword in ['tel', 'phone', 'email', '@', 'www', 'http']):
                     # Contact info
                     if 'tel' in line.lower() or 'phone' in line.lower():
                         entity['contact']['phone'] = line
@@ -357,18 +480,50 @@ class EntityTagExtractor:
         """Extract dates from text."""
         dates = {}
 
-        # Look for various date patterns
-        patterns = [
-            (r'(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})', 'any_date'),
-            (r'Date\s*[:]?\s*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})', 'invoice_date'),
-            (r'Tax\s+Point\s*[:]?\s*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})', 'tax_point_date'),
-            (r'Due\s+Date\s*[:]?\s*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})', 'due_date')
-        ]
+        # First, try to find specific date types
+        # Look for Due Date
+        due_match = re.search(r'Due\s+Date\s*:?\s*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})', text, re.IGNORECASE)
+        if due_match:
+            dates['due_date'] = due_match.group(1)
 
-        for pattern, date_type in patterns:
-            match = re.search(pattern, text, re.IGNORECASE)
-            if match:
-                dates[date_type] = match.group(1)
+        # Look for Tax Point Date
+        tax_match = re.search(r'Tax\s+Point\s*:?\s*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})', text, re.IGNORECASE)
+        if tax_match:
+            dates['tax_point_date'] = tax_match.group(1)
+
+        # Look for Invoice Date
+        # We need to find "Date:" that's not part of "Due Date:"
+        # Simple approach: find all "Date:" patterns and check if they're invoice dates
+        date_pattern = r'Date\s*:?\s*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})'
+        date_matches = list(re.finditer(date_pattern, text, re.IGNORECASE))
+
+        for match in date_matches:
+            date_value = match.group(1)
+            # Check if this date is already captured as due_date or tax_point_date
+            if date_value in dates.values():
+                continue
+
+            # Check if this "Date:" is part of "Due Date:" or "Tax Point Date:"
+            match_start = match.start()
+            # Get the text before this match
+            before_text = text[:match_start]
+
+            # If "Due" or "Tax Point" appears right before "Date:", then it's not an invoice date
+            is_due_date = re.search(r'Due\s+$', before_text, re.IGNORECASE)
+            is_tax_point_date = re.search(r'Tax\s+Point\s+$', before_text, re.IGNORECASE)
+
+            if not (is_due_date or is_tax_point_date):
+                dates['invoice_date'] = date_value
+                break  # Only take the first invoice date
+
+        # If we found specific dates, return them
+        if dates:
+            return dates
+
+        # Otherwise, look for any date
+        any_match = re.search(r'(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})', text)
+        if any_match:
+            dates['any_date'] = any_match.group(1)
 
         return dates
 
@@ -400,7 +555,7 @@ class LayoutBasedExtractor:
             'confidence': 0.0
         }
 
-        if df.empty or image_dimensions[0] == 0 or image_dimensions[1] == 0:
+        if df.empty or image_dimensions[0] <= 0 or image_dimensions[1] <= 0:
             return results
 
         img_height, img_width = image_dimensions
@@ -432,7 +587,7 @@ class LayoutBasedExtractor:
         x_positions = df['left_norm'].values
 
         # Simple clustering: if positions are bimodal, likely 2 columns
-        import numpy as np
+
         if len(x_positions) > 10:
             hist, bin_edges = np.histogram(x_positions, bins=10)
             peaks = np.where(hist > len(x_positions) * 0.1)[0]
