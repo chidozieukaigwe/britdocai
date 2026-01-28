@@ -28,6 +28,8 @@ logging.basicConfig(level=logging.WARNING)
 logger = logging.getLogger(__name__)
 
 
+pytestmark = pytest.mark.unit
+
 class TestUKInvoiceProcessingServiceInitialization:
     """Test service initialization and configuration."""
 

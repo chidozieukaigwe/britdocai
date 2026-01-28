@@ -25,6 +25,8 @@ logging.basicConfig(level=logging.WARNING)
 logger = logging.getLogger(__name__)
 
 
+pytestmark = pytest.mark.unit
+
 class TestPatternBasedExtractor:
     """Test suite for PatternBasedExtractor."""
 

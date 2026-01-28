@@ -15,6 +15,8 @@ from uk_invoice_processing.models.models import (
     InvoiceLineItem, VATRate, VATRateType, HMRCComplianceResult
 )
 
+pytestmark = pytest.mark.unit
+
 class TestMTDDataTransformer:
     """Main test class for MTD Data Transformer."""
 

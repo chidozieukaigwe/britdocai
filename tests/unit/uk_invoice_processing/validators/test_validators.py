@@ -26,6 +26,8 @@ from uk_invoice_processing.models.models import (
 from uk_invoice_processing.validators.validators import HMRCValidator, UKAddressParser
 
 
+pytestmark = pytest.mark.unit
+
 class TestHMRCValidator:
     """Test suite for HMRC compliance validation."""
 
