@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Dict, List, Any, Optional
 import logging
 
-from ocr_engine.uk_invoice_processing.models.models import UKInvoiceData
+from uk_invoice_processing.models.models import UKInvoiceData
 
 logger = logging.getLogger(__name__)
 

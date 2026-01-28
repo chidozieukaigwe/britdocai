@@ -12,13 +12,10 @@ import pandas as pd
 import re
 from cachetools import TTLCache
 
-from ocr_engine.uk_invoice_processing.models.models import (
-    UKInvoiceData, UKBusinessEntity, UKAddress, ContactInfo,
-    InvoiceLineItem, VATRate, VATRateType, HMRCComplianceResult
-)
-from ocr_engine.uk_invoice_processing.extractors.extractors import UKInvoiceExtractor
-from ocr_engine.uk_invoice_processing.validators.validators import HMRCValidator, UKAddressParser
-from ocr_engine.uk_invoice_processing.transformers.mtd_data_transformer import MTDDataTransformer
+from uk_invoice_processing.extractors.extractors import UKInvoiceExtractor
+from uk_invoice_processing.models.models import UKInvoiceData, InvoiceLineItem, VATRate, VATRateType
+from uk_invoice_processing.transformers.mtd_data_transformer import MTDDataTransformer
+from uk_invoice_processing.validators.validators import HMRCValidator, UKAddressParser
 
 logger = logging.getLogger(__name__)
 
