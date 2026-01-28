@@ -9,6 +9,10 @@ from services.database import DatabaseService
 from services.cache import CacheService
 from services.storage import StorageService
 
+from ocr_engine.utils.virus_scanner import FileVirusScanner
+from ocr_engine.pdf_processor.services.pdf_processing_service import PDFProcessingService
+
+
 logger = logging.getLogger("config.dependencies")
 
 # Dependency for infrastructure health
@@ -70,6 +74,8 @@ def get_storage_service() -> StorageService:
 def get_ocr_engine():
     return TesseractOCREngine()
 
+def get_pdf_processing_service() -> PDFProcessingService:
+    return PDFProcessingService()
 
 async def get_pipeline_orchestrator() -> PipelineOrchestrator:
     """
@@ -87,4 +93,11 @@ async def get_pipeline_orchestrator() -> PipelineOrchestrator:
         logger.error(f"Failed to create PipelineOrchestrator: {e}")
         raise
 
+def get_file_virus_scanner() -> FileVirusScanner:
+    try:
+        virus_scanner = FileVirusScanner()
+        return virus_scanner
+    except Exception as e:
+        logger.error(f"Failed to create VirusScanner: {e}")
+        raise
 

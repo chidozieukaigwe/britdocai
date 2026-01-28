@@ -4,7 +4,7 @@ MVP Pipeline Orchestrator - connects everything together simply.
 import asyncio
 import logging
 from pathlib import Path
-from typing import Dict, Any
+from typing import Dict, Any, Optional, Union
 import pandas as pd
 
 from orchestrator.job_manager import JobManager
@@ -48,7 +48,7 @@ class PipelineOrchestrator:
 
     async def process_invoice(
         self,
-        pdf_file_path: str,
+        pdf_file_path: Optional[str, Path],
         user_id: str,
         original_filename: str = None
     ) -> str:
@@ -148,22 +148,23 @@ class PipelineOrchestrator:
             logger.error(error_msg)
             await self.job_manager.update_status(job_id, "failed", error=error_msg)
 
-    async def get_job_status(self, job_id: str) -> Dict[str, Any]:
+    async def get_job_status(self, job_id: str) -> Optional[dict[str, Any]]:
         """Get job status."""
         job = await self.job_manager.get_job(job_id)
+
         if not job:
-            return {"error": "Job not found"}
+            return None
 
         # Remove MongoDB ID for clean response
         job.pop("_id", None)
         return job
 
-    async def get_job_result(self, job_id: str) -> Dict[str, Any]:
+    async def get_job_result(self, job_id: str) -> Union[Optional[dict[str, Union[Optional[str], Any]]], Any]:
         """Get job result if complete."""
         job = await self.job_manager.get_job(job_id)
 
         if not job:
-            return {"error": "Job not found"}
+            return None
 
         if job.get("status") != "complete":
             return {
