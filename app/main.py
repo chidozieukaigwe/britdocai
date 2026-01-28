@@ -4,7 +4,6 @@ import sys
 from datetime import datetime
 
 
-
 # Add src directory to Python path BEFORE any imports
 src_path = os.path.join(os.path.dirname(__file__), '..', 'src')
 sys.path.insert(0, os.path.abspath(src_path))
@@ -12,10 +11,11 @@ sys.path.insert(0, os.path.abspath(src_path))
 from app.middleware.audit_middleware import audit_middleware
 from app.middleware.rate_limiting import rate_limit_middleware
 from app.middleware.security_headers import security_headers_middleware
+
 # routes
 from user_management.api.v1 import auth
+from orchestrator.api.v1 import pipeline_orchestrator_api
 
-# sys.path.append('/app/src')  # Add this at the top
 from fastapi import FastAPI, Depends, HTTPException, Response, Request
 from fastapi.middleware.cors import CORSMiddleware
 import logging
@@ -128,17 +128,11 @@ app.include_router(
     tags=["auth"],
 )
 
-# app.include_router(
-#     ocr.router,
-#     prefix="/api/v1/ocr",
-#     tags=["ocr"],
-#     dependencies=[
-#         Depends(get_infrastructure_health),
-#         Depends(get_database_service),
-#         Depends(get_cache_service),
-#         Depends(get_storage_service)
-#     ]
-# )
+app.include_router(
+    pipeline_orchestrator_api.router,
+    prefix="/api/pipeline_orchestrator",
+    tags=["pipeline_orchestrator"],
+)
 
 
 # Root endpoint

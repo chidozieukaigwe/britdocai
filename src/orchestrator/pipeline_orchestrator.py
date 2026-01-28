@@ -48,7 +48,7 @@ class PipelineOrchestrator:
 
     async def process_invoice(
         self,
-        pdf_file_path: Optional[str, Path],
+        pdf_file_path: Optional[Union[str, Path]],
         user_id: str,
         original_filename: str = None
     ) -> str:

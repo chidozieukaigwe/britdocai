@@ -1,3 +1,8 @@
+from pathlib import Path
+import subprocess
+import logging
+logger = logging.getLogger(__name__)
+
 class FileVirusScanner:
     """Production-grade virus scanner for uploaded files"""
 

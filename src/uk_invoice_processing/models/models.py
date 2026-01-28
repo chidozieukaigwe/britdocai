@@ -499,6 +499,7 @@ class UKInvoiceData:
                     "phone": self.customer.contact.phone
                 }
             },
+            "line_items": self.line_items,
             "amounts": {
                 "net": float(self.net_amount) if self.net_amount else None,
                 "vat": float(self.vat_amount) if self.vat_amount else None,

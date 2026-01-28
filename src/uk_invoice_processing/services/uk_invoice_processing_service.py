@@ -525,7 +525,7 @@ class UKInvoiceProcessingService:
             'status': 'success',
             'job_id': job_context.get('job_id'),
             'user_id': job_context.get('user_id'),
-            'data': invoice_data.to_dict(),
+            'extracted_data': invoice_data.to_dict(),
             'hmrc_compliance': invoice_data.hmrc_compliance.to_dict() if invoice_data.hmrc_compliance else {},
             'quality_metrics': {
                 'extraction_confidence': invoice_data.extraction_confidence,

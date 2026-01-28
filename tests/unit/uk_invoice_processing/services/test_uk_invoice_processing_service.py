@@ -131,9 +131,11 @@ class TestDataFormatHandling:
             job_context={'job_id': 'test-1', 'user_id': 'user-1'}
         )
 
+        print(json.dumps(result, indent=2))
+
         assert result['status'] in ['success', 'minimal', 'partial']
         assert 'job_id' in result
-        assert 'data' in result
+        assert 'extracted_data' in result
         assert 'quality_metrics' in result
 
     @pytest.mark.asyncio
@@ -699,7 +701,7 @@ class TestResultPreparation:
 
             assert result['status'] == 'success'
             assert result['job_id'] == 'test-1'
-            assert 'data' in result
+            assert 'extracted_data' in result
             assert 'hmrc_compliance' in result
             assert 'quality_metrics' in result
             assert 'mtd_compatible' in result
@@ -910,11 +912,11 @@ class TestIntegrationScenarios:
         # 2. Some data was extracted
         # 3. The response has the expected structure
 
-        assert 'data' in result
+        assert 'extracted_data' in result
         assert 'quality_metrics' in result
         assert 'hmrc_compliance' in result
 
-        data = result['data']
+        data = result['extracted_data']
 
         # Log what we actually got for debugging
         logger.info(f"Extracted invoice number: {data.get('invoice_number')}")
