@@ -176,7 +176,12 @@ async def process_invoice(
         )
     finally:
         # Clean up temp file
-        temp_path.unlink(missing_ok=True)
+        logger.info(f"Cleaning up temp file: {temp_path}")
+        try:
+            temp_path.unlink(missing_ok=True)
+            logger.info("Temp file cleaned up successfully")
+        except Exception as e:
+            logger.error(f"Failed to clean up temp file: {e}")
 
 
 

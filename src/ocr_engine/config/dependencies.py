@@ -82,7 +82,6 @@ async def get_pipeline_orchestrator() -> PipelineOrchestrator:
     Dependency injection for Pipeline Orchestrator.
     Creates and returns a configured orchestrator instance.
     """
-    # @todo this needs to be modified
     try:
         # Create orchestrator
         orchestrator = PipelineOrchestrator()

@@ -26,7 +26,7 @@ class PipelineDependencyFactory:
         self._initialized_services: Dict[str, Any] = {}
         self._initialization_errors: Dict[str, str] = {}
 
-        logger.info(f"PipelineDependencyFactory initialized with config keys: {list(self.config.keys())}")
+        logger.info(f"PipelineDependencyFactory initialized")
 
     # ==================== CORE SERVICE FACTORIES ====================
 
@@ -216,11 +216,11 @@ class PipelineDependencyFactory:
 
                 # Create UK invoice processing service with configuration
                 self._initialized_services["uk_invoice_service"] = UKInvoiceProcessingService(
-                    enable_hmrc_validation=self.config.get("enable_hmrc_validation", True),
-                    enable_mtd_transformation=self.config.get("enable_mtd_transformation", True),
-                    enable_address_parsing=self.config.get("enable_address_parsing", True),
-                    performance_timeout=self.config.get("uk_invoice_timeout", 30),
-                    cache_ttl=self.config.get("uk_invoice_cache_ttl", 300)
+                    enable_hmrc_validation= True,
+                    enable_mtd_transformation=True,
+                    enable_address_parsing= True,
+                    performance_timeout=30,
+                    cache_ttl= 300
                 )
                 logger.info("UKInvoiceProcessingService initialized")
             except ImportError as e:

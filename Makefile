@@ -70,7 +70,7 @@ ifndef TEST_FILE
 	$(error TEST_FILE is not set. Usage: make test-file TEST_FILE=tests/path/to/test_file.py)
 endif
 	@echo "=== Running tests from: $(TEST_FILE) ==="
-	docker-compose -f docker-compose.test.yml run --rm test-runner pytest $(TEST_FILE) -v -s
+	docker-compose -f docker-compose.test.yml run --rm test-runner pytest $(TEST_FILE) -v -s --tb=short --capture=no
 
 # === DEBUG COMMANDS ===
 .PHONY: test-logs
