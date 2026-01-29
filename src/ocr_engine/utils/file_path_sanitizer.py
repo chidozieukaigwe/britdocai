@@ -1,5 +1,8 @@
 from pathlib import Path
 from typing import Union
+import re
+
+from ocr_engine.config.dependencies import get_pdf_processing_service
 
 
 class FilePathSanitizer:
@@ -11,18 +14,17 @@ class FilePathSanitizer:
         r'\|\|', r'&&', r';', r'`', r'\$\(',
     ]
 
+
+
     @staticmethod
     def sanitize_filename(filename: str) -> str:
         if not filename:
             return "unknown.pdf"
 
-        filename = filename.replace('\0', '')
-        sanitized = re.sub(r'[^\w\-_. ()\[\]]', '_', filename)
+        pdf_processor_service = get_pdf_processing_service()
 
-        if not sanitized.lower().endswith('.pdf'):
-            sanitized = sanitized + '.pdf'
+        return pdf_processor_service.sanitize_filename(filename)
 
-        return sanitized[:255]
 
     @staticmethod
     def validate_file_path(file_path: Union[str, Path]) -> bool:

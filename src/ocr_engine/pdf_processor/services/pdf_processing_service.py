@@ -375,6 +375,10 @@ class PDFProcessingService:
                 sha256_hash.update(byte_block)
         return sha256_hash.hexdigest()
 
+    def sanitize_filename(self, filename: str) -> str:
+        """Sanitize filename."""
+        return self._sanitize_filename(filename)
+
     # In the original pdf_processing_service.py, update _sanitize_filename:
     def _sanitize_filename(self, filename: str) -> str:
         """Sanitize filename to prevent path traversal attacks."""

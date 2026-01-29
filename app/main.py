@@ -130,7 +130,7 @@ app.include_router(
 
 app.include_router(
     pipeline_orchestrator_api.router,
-    prefix="/api/pipeline_orchestrator",
+    prefix="/api/v1/pipeline",
     tags=["pipeline_orchestrator"],
 )
 

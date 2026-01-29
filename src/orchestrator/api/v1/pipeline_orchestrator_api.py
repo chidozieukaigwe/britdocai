@@ -16,7 +16,7 @@ from user_management.auth.auth import get_current_user, get_current_active_user
 from user_management.models.user_models import UserDB, UserRole
 from user_management.models.permissions import Permission
 
-logger = logging.getLogger("orchestrator.api.pipeline.api.v1.pipeline_api")
+logger = logging.getLogger("orchestrator.api.v1.pipeline_orchestrator_api")
 
 router = APIRouter()
 
@@ -115,13 +115,14 @@ async def process_invoice(
             detail="File is empty"
         )
 
-    # Sanitize filename
-    sanitized_filename = FilePathSanitizer.sanitize_filename(file.filename)
-
-    # Create secure temp path
-    temp_path = FilePathSanitizer.create_secure_temp_path(sanitized_filename)
-
     try:
+
+        # Sanitize filename
+        sanitized_filename = FilePathSanitizer.sanitize_filename(file.filename)
+
+        # Create secure temp path
+        temp_path = FilePathSanitizer.create_secure_temp_path(sanitized_filename)
+
         # Save uploaded file to secure location
         content = await file.read()
         temp_path.write_bytes(content)
@@ -168,7 +169,7 @@ async def process_invoice(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Failed to start invoice processing: {e}")
+        logger.error(f"Failed to start invoice processing: {str(e)}")
         raise HTTPException(
             status_code=500,
             detail=f"Failed to start processing: {str(e)}"
@@ -200,22 +201,26 @@ async def get_job_status(
                 detail=f"Job {job_id} not found"
             )
 
-        if job_status['user_id'] != current_user.id:
+        # Only check user_id for non-admin/internal users
+        if (job_status['user_id'] != current_user.id and
+                current_user.role not in [UserRole.ADMIN, UserRole.INTERNAL]):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Access denied to job {job_id}"
             )
 
         # Check if user has permission to view this job
-        job_user_id = job_status.user_id if hasattr(job_status, 'user_id') else None
+        job_user_id = job_status.get('user_id')  # Use .get() for dict
         if not PipelinePermissionChecker.check_read_permission(current_user, job_user_id):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You don't have permission to view this job"
             )
 
-        return JSONResponse(status)
+        return JSONResponse(job_status)
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to get job status: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -273,6 +278,8 @@ async def get_job_result(
 
         return JSONResponse(result)
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to get job result: {e}")
         raise HTTPException(status_code=500, detail=str(e))
