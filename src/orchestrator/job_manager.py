@@ -33,7 +33,7 @@ class JobManager:
             mongo_collection: MongoDB collection for job storage
         """
         self.collection = mongo_collection
-        logger.info("SimpleJobManager initialized")
+        logger.info(f"SimpleJobManager initialized with collection: {mongo_collection is not None}")
 
     async def create_job(self, user_id: str, filename: str = None) -> str:
         """
@@ -57,8 +57,12 @@ class JobManager:
             "error": None
         }
 
-        if self.collection:
+        # FIX: Explicitly check for None instead of truthy test
+        if self.collection is not None:
             await self.collection.insert_one(job_data.copy())
+            logger.debug(f"Job inserted into MongoDB: {job_id}")
+        else:
+            logger.warning(f"No MongoDB collection available, job {job_id} not persisted")
 
         logger.info(f"Created job: {job_id} for user {user_id}")
         return job_id
@@ -75,21 +79,28 @@ class JobManager:
         if error:
             update_data["error"] = error
 
-        if self.collection:
+        # FIX: Explicitly check for None
+        if self.collection is not None:
             await self.collection.update_one(
                 {"job_id": job_id},
                 {"$set": update_data}
             )
+            logger.debug(f"Job {job_id} status updated in MongoDB: {status}")
+        else:
+            logger.warning(f"No MongoDB collection available, job {job_id} status not updated")
 
         logger.debug(f"Job {job_id} -> {status}")
 
     async def get_job(self, job_id: str) -> Optional[Dict[str, Any]]:
         """Get job status/result."""
-        if not self.collection:
+        # FIX: Explicitly check for None
+        if self.collection is None:
+            logger.warning(f"No MongoDB collection available, cannot get job {job_id}")
             return None
 
         job = await self.collection.find_one({"job_id": job_id})
         if job:
+            # Convert ObjectId to string
             job["_id"] = str(job["_id"])
             return job
 

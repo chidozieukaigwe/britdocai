@@ -199,6 +199,7 @@ class UserResponse(BaseModel):
     last_login: Optional[datetime] = None
     quota_limit: int
     current_usage: int
+    permissions: List[str] = Field(default_factory=list)  # Add permissions field
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -209,6 +210,9 @@ class UserResponse(BaseModel):
     @classmethod
     def from_user_db(cls, user_db: UserDB) -> 'UserResponse':
         """create UserResponse from UserDB, excluding sensitive fields"""
+
+        permissions_list = [perm.value for perm in user_db.permissions]
+
         return cls(
             id=user_db.id,
             email=user_db.email,
@@ -222,6 +226,7 @@ class UserResponse(BaseModel):
             last_login=user_db.last_login,
             quota_limit=user_db.quota_limit,
             current_usage=user_db.current_usage,
+            permissions=permissions_list  # Include permissions as strings
         )
 
 

@@ -1,23 +1,44 @@
 from pathlib import Path
 from typing import Union
 import re
+import logging
+import tempfile
+import uuid
+from datetime import datetime
 
-from ocr_engine.config.dependencies import get_pdf_processing_service
+logger = logging.getLogger(__name__)
 
 
 class FilePathSanitizer:
     """Sanitize and validate file paths for security"""
 
     ALLOWED_FILENAME_CHARS = r'^[a-zA-Z0-9\-_\.\s\(\)\[\]]+$'
+
+    # Updated: More specific blacklist patterns
+    # Don't blacklist all forward slashes, only suspicious patterns
+    # Updated: Remove r'^/' from blacklist since /tmp is allowed
     BLACKLISTED_PATTERNS = [
-        r'\.\./', r'\.\.\\', r'/', r'\\', r':',
-        r'\|\|', r'&&', r';', r'`', r'\$\(',
+        r'\.\./',  # Directory traversal up
+        r'\.\.\\',  # Directory traversal up (Windows)
+        r'^[A-Za-z]:\\',  # Absolute path (Windows) - C:\ etc.
+        r'\|\|',  # Command separator
+        r'&&',  # Command separator
+        r';',  # Command separator
+        r'`',  # Command substitution
+        r'\$\(',  # Command substitution
+        r'<',  # Redirection
+        r'>',  # Redirection
+        r'\|',  # Pipe
+        r'\*',  # Wildcard (in path context)
+        r'\?',  # Wildcard
+        r'\[',  # Character class (could be wildcard)
+        r'\]',  # Character class
     ]
-
-
 
     @staticmethod
     def sanitize_filename(filename: str) -> str:
+        from ocr_engine.config.dependencies import get_pdf_processing_service
+
         if not filename:
             return "unknown.pdf"
 
@@ -25,21 +46,22 @@ class FilePathSanitizer:
 
         return pdf_processor_service.sanitize_filename(filename)
 
-
     @staticmethod
     def validate_file_path(file_path: Union[str, Path]) -> bool:
         try:
             path = Path(file_path).resolve()
             path_str = str(path)
 
+            # Check for blacklisted patterns
             for pattern in FilePathSanitizer.BLACKLISTED_PATTERNS:
                 if re.search(pattern, path_str, re.IGNORECASE):
-                    logger.warning(f"Blacklisted pattern in path: {pattern}")
+                    logger.warning(f"Blacklisted pattern in path: {pattern} in {path_str}")
                     return False
 
-            temp_dir = Path("/tmp").resolve()
-            if not str(path).startswith(str(temp_dir)):
-                logger.warning(f"Path outside temp directory: {path}")
+            # Ensure path is within temp directory
+            temp_dir = Path(tempfile.gettempdir()).resolve()
+            if not path_str.startswith(str(temp_dir)):
+                logger.warning(f"Path outside temp directory: {path} (temp dir is {temp_dir})")
                 return False
 
             return True

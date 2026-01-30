@@ -408,6 +408,19 @@ class SpaCyModelConfig(BaseModel):
         return len(self.required_models) > 0
 
 
+class VirusScannerConfig(BaseModel):
+    """Virus scanner configuration"""
+    enabled: bool = Field(
+        default_factory=lambda: os.getenv("VIRUS_SCANNER_ENABLED", "true").lower() in ("true", "1", "yes", "on")
+    )
+    scanner_path: str = Field(
+        default_factory=lambda: os.getenv("CLAMAV_PATH", "/usr/bin/clamscan")
+    )
+
+    timeout: int = Field(
+        default_factory=lambda: int(os.getenv("VIRUS_SCAN_TIMEOUT", "30"))
+    )
+
 class PipelineOrchestratorConfig(BaseModel):
     """
     Pipeline Orchestrator Configuration
@@ -487,6 +500,8 @@ class AppConfig(BaseModel):
     monitoring: MonitoringConfig = Field(default_factory=MonitoringConfig)
     email: EmailConfig = Field(default_factory=EmailConfig)
     spacy_model: SpaCyModelConfig = Field(default_factory=SpaCyModelConfig)
+    virus_scanner: VirusScannerConfig = Field(default_factory=VirusScannerConfig)
+
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True)
 

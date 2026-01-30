@@ -3,7 +3,6 @@ from typing import Optional
 
 from fastapi import Request
 
-from audit_compliance.models.audit_models import AuditAction
 from audit_compliance.services.audit_service import AuditService
 
 # @todo generate logging middleware - check what type of logging should be used within middleware files

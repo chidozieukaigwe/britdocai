@@ -31,18 +31,30 @@ class PipelineOrchestrator:
         """
         pipeline_jobs_collection = get_pipeline_dep_factory().get_pipeline_orchestrator_mongo_collection()
 
+        # Ensure collection is properly initialized
+        if pipeline_jobs_collection is None:
+            logger.warning("No MongoDB collection available for job tracking")
+
         self.job_manager = JobManager(
             mongo_collection=pipeline_jobs_collection
         )
 
         # Simple PDF extractor (reuses existing OCR cleaner)
         ocr_cleaner = get_pipeline_dep_factory().get_ocr_cleaner()
+
+        if ocr_cleaner is None:
+            logger.error("OCR cleaner not available")
+            raise RuntimeError("OCR cleaner not available")
+
         self.pdf_extractor = PDFExtractor(
             ocr_cleaner=ocr_cleaner
         )
 
         # Full UK Invoice Processing System (keep as-is - 100% MVP value)
         self.uk_invoice_service = get_pipeline_dep_factory().get_uk_invoice_processing_service()
+
+        if self.uk_invoice_service is None:
+            logger.warning("UK invoice service not available")
 
         logger.info("MVP Pipeline initialized")
 

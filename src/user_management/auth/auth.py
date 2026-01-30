@@ -215,6 +215,8 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db = Depends(get
     try:
         from user_management.services.user_service import UserService
 
+        user_service = UserService()
+
         # Check if token is blacklisted
         if await is_token_blacklisted(token, db=db):
             logger.warning("Blacklisted token used", extra={
@@ -242,7 +244,7 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db = Depends(get
         })
 
         # Fetch user from database
-        user = await UserService.get_user_by_id(user_id)
+        user = await user_service.get_user_by_id(user_id)
 
         if user is None or user.status != UserStatus.ACTIVE:
             logger.warning("user not found or inactive", extra={

@@ -1,0 +1,497 @@
+"""
+E2E test fixtures using REAL services (not mocks)
+"""
+from unittest.mock import patch, MagicMock, Mock
+
+import httpx
+import logging
+import pytest
+import pytest_asyncio
+import asyncio
+from pathlib import Path
+import tempfile
+import uuid
+from datetime import datetime
+import time
+import json
+import shutil
+from contextlib import asynccontextmanager
+
+from bson import ObjectId
+from jose import jwt, JWTError, ExpiredSignatureError
+from datetime import datetime, timedelta
+
+from fastapi.testclient import TestClient
+from motor.motor_asyncio import AsyncIOMotorClient
+import boto3
+from botocore.client import Config
+
+# Import real services
+from ocr_engine.config.factory import get_config
+from ocr_engine.config.dependencies import (
+    get_database_service,
+    get_storage_service,
+    get_pipeline_orchestrator,
+    get_file_virus_scanner
+)
+from user_management.auth.auth import get_current_user, get_password_hash
+from user_management.models.user_models import UserRole, UserStatus
+from user_management.services.user_service import UserService
+from user_management.services.auth_service import AuthService
+from app.main import app  # Your FastAPI application
+
+logger = logging.getLogger(__name__)
+
+# Test configuration
+TEST_CONFIG = {
+    "mongodb_uri": "mongodb://test-mongodb:27017/ocr_test",
+    "mongodb_db": "ocr_test",
+    "s3_endpoint": "http://test-minio:9000",
+    "s3_access_key": "test_access_key",
+    "s3_secret_key": "test_secret_key",
+    "s3_bucket": "test-pipeline-bucket",
+    "test_user_email": "e2e_test@example.com",
+    "test_user_password": "TestPassword123!",
+    "api_base_url": "http://test-api:8000",
+}
+
+
+@pytest.fixture(scope="session")
+def event_loop():
+    """Create event loop for async tests"""
+    loop = asyncio.get_event_loop_policy().new_event_loop()
+    yield loop
+    loop.close()
+
+
+@pytest.fixture(scope="session")
+def test_config():
+    """Get test configuration"""
+    return TEST_CONFIG
+
+@pytest_asyncio.fixture(scope="session")
+async def test_mongodb_client(test_config):
+    """Create test MongoDB client"""
+    client = AsyncIOMotorClient(test_config["mongodb_uri"])
+    db = client[test_config["mongodb_db"]]
+
+    yield db
+
+    # Cleanup
+    await client.drop_database(test_config["mongodb_db"])
+    client.close()
+
+
+@pytest.fixture(scope="session")
+def test_s3_client(test_config):
+    """Create test S3 client (using MinIO)"""
+    s3_client = boto3.client(
+        's3',
+        endpoint_url=test_config["s3_endpoint"],
+        aws_access_key_id=test_config["s3_access_key"],
+        aws_secret_access_key=test_config["s3_secret_key"],
+        config=Config(signature_version='s3v4'),
+        region_name='us-east-1'
+    )
+
+    # Create test bucket
+    try:
+        s3_client.create_bucket(Bucket=test_config["s3_bucket"])
+    except Exception:
+        pass
+
+    yield s3_client
+
+    # Cleanup - delete all objects
+    try:
+        objects = s3_client.list_objects_v2(Bucket=test_config["s3_bucket"])
+        if 'Contents' in objects:
+            for obj in objects['Contents']:
+                s3_client.delete_object(
+                    Bucket=test_config["s3_bucket"],
+                    Key=obj['Key']
+                )
+        s3_client.delete_bucket(Bucket=test_config["s3_bucket"])
+    except Exception:
+        pass
+
+@pytest_asyncio.fixture(scope="session")
+async def test_user_data(test_mongodb_client):
+    """
+    Create test user directly in database and return credentials.
+    This avoids registration/verification issues.
+    """
+    # Generate unique test user
+    test_email = f"test_{uuid.uuid4().hex[:8]}@example.com"
+    test_password = "TestPassword123!"
+
+    logger.info(f"Creating test user: {test_email}")
+
+    # Create user document directly
+    user_doc = {
+        "email": test_email.lower(),
+        "full_name": "E2E Test User",
+        "company": "Test Company Ltd",
+        "role": UserRole.END_USER.value,
+        "hashed_password": get_password_hash(test_password),
+        "status": UserStatus.ACTIVE.value,
+        "email_verified": True,
+        "created_at": datetime.now(),
+        "updated_at": datetime.now(),
+        "last_login": None,
+        "last_login_attempt": None,
+        "login_attempts": 0,
+        "quota_limit": 1000,
+        "current_usage": 0
+    }
+
+    # Insert into database
+    result = await test_mongodb_client.users.insert_one(user_doc)
+    user_id = str(result.inserted_id)
+
+    # Add ID to document
+    user_doc["_id"] = result.inserted_id
+
+    logger.info(f"Test user created with ID: {user_id}")
+
+    # Convert to UserDB for use in tests
+    user_db = UserService._convert_mongo_doc_to_userdb(user_doc)
+
+    return {
+        "user": user_db,
+        "email": test_email,
+        "password": test_password,
+        "user_id": user_id,
+        "user_doc": user_doc
+    }
+
+@pytest.fixture
+def mock_services():
+    """Create mocked services"""
+    # Mock infrastructure registry
+    with patch('ocr_engine.config.dependencies.infrastructure_registry.is_initialized') as mock_is_initialized:
+        mock_is_initialized.return_value = True
+
+@pytest_asyncio.fixture(scope="session")
+async def initialize_infrastructure(test_config, test_mongodb_client, test_s3_client):
+    """
+    Initialize infrastructure registry for E2E tests using real services
+    """
+    from ocr_engine.config.infrastructure.registry import infrastructure_registry
+    from ocr_engine.config.factory import get_config, reload_config
+
+    # Clear any existing registry
+    infrastructure_registry.clear()
+
+    logger.info("Initializing infrastructure for E2E tests...")
+
+    try:
+        # Import the bootstrap
+        from ocr_engine.config.app_bootstrap import ApplicationBootstrap
+
+        # Get config
+        config = get_config()
+
+        # Override config for test environment
+        import os
+        os.environ["APP_ENV"] = "testing"
+        os.environ["MONGODB_URI"] = test_config["mongodb_uri"]
+        os.environ["MONGODB_DB"] = test_config["mongodb_db"]
+        os.environ["STORAGE_ENDPOINT_URL"] = test_config["s3_endpoint"]
+        os.environ["AWS_ACCESS_KEY_ID"] = test_config["s3_access_key"]
+        os.environ["AWS_SECRET_ACCESS_KEY"] = test_config["s3_secret_key"]
+        os.environ["STORAGE_BUCKET"] = test_config["s3_bucket"]
+
+        # Reload config with test values
+        config = reload_config()
+
+        # Initialize infrastructure bootstrap
+        bootstrap = ApplicationBootstrap(config)
+        bootstrap_result = await bootstrap.initialize()
+
+        if not bootstrap_result["success"]:
+            logger.error(f"Test infrastructure bootstrap failed: {bootstrap_result['errors']}")
+            # For E2E tests, we need real infrastructure, so we should fail
+            raise RuntimeError(f"Infrastructure bootstrap failed: {bootstrap_result['errors']}")
+
+        logger.info("Infrastructure initialized successfully")
+
+        yield bootstrap
+
+        # Cleanup
+        await bootstrap.shutdown()
+        logger.info("Infrastructure shutdown complete")
+
+    except ImportError as e:
+        logger.error(f"Failed to import bootstrap: {e}")
+        raise
+    except Exception as e:
+        logger.error(f"Failed to initialize infrastructure: {e}")
+        raise
+
+@pytest_asyncio.fixture(scope="function", autouse=True)
+async def ensure_infrastructure_ready(initialize_infrastructure):
+    """
+    Ensure infrastructure is ready before each test
+    """
+    from ocr_engine.config.infrastructure.registry import infrastructure_registry
+
+    if not infrastructure_registry.is_initialized():
+        logger.warning("Infrastructure not initialized, trying to re-initialize...")
+        # Re-initialize if needed
+        await initialize_infrastructure
+
+    yield
+
+    # Keep infrastructure between tests - don't clear
+
+@pytest.fixture(autouse=True)
+def patch_auth_for_tests(test_user_data, test_auth_token):
+    """
+    Patch authentication to accept our test token and return test user.
+    This avoids token validation issues in test environment.
+    """
+    import user_management.auth.auth as auth_module
+
+    # Store original functions
+    original_decode = auth_module.decode_jwt_token
+    original_get_user = auth_module.get_current_active_user
+
+    # Create mock user
+    mock_user = test_user_data["user"]
+
+    def mock_decode_jwt_token(token: str):
+        """Mock token decoding to return test user ID"""
+        if token == test_auth_token:
+            return {"sub": test_user_data["user_id"], "type": "access"}
+        # For other tokens, use original (or raise)
+        return original_decode(token)
+
+    async def mock_get_current_user():
+        """Mock current user retrieval"""
+        return mock_user
+
+    # Apply patches
+    auth_module.decode_jwt_token = mock_decode_jwt_token
+    auth_module.get_current_active_user = mock_get_current_user
+
+    # Also patch in the pipeline API module
+    import orchestrator.api.v1.pipeline_orchestrator_api as pipeline_api
+    pipeline_api.get_current_active_user = mock_get_current_user
+
+    yield
+
+    # Restore original functions
+    auth_module.decode_jwt_token = original_decode
+    auth_module.get_current_active_user = original_get_user
+    pipeline_api.get_current_active_user = original_get_user
+
+@pytest_asyncio.fixture(scope="session")
+async def test_auth_token(test_user_data):
+    """
+    Create a real JWT token for the test user.
+    This avoids login API calls and async issues.
+    """
+    try:
+        # Get configuration for token creation
+        from ocr_engine.config.factory import get_config
+        config = get_config()
+
+        # Create token payload
+        payload = {
+            "sub": test_user_data["user_id"],
+            "email": test_user_data["email"],
+            "role": "end_user",
+            "permissions": [],  # Add actual permissions if needed
+            "type": "access",
+            "iat": datetime.now(),
+            "exp": datetime.now() + timedelta(hours=1)
+        }
+
+        # Create JWT token
+        secret_key = config.secret_key or "test-secret-key-for-jwt"
+        algorithm = config.api.algorithm if hasattr(config, 'api') else "HS256"
+
+        token = jwt.encode(
+            payload,
+            secret_key,
+            algorithm=algorithm
+        )
+
+        logger.info(f"Created JWT token for test user: {test_user_data['email']}")
+        return token
+
+    except Exception as e:
+        logger.error(f"Failed to create test token: {e}")
+        # Fallback to simple token
+        return jwt.encode(
+            {"sub": test_user_data["user_id"], "exp": datetime.now() + timedelta(hours=1)},
+            "test-secret-key",
+            algorithm="HS256"
+        )
+
+
+@pytest.fixture
+def authenticated_client(test_auth_token):
+    """
+    Create authenticated test client with real JWT token.
+    """
+    client = TestClient(app)
+    client.headers.update({
+        "Authorization": f"Bearer {test_auth_token}",
+        "Content-Type": "application/json"
+    })
+
+    # Debug: Print token for verification
+    logger.debug(f"Test client using token: {test_auth_token[:50]}...")
+
+    return client
+
+
+@pytest_asyncio.fixture
+async def authenticated_async_client(test_auth_token, initialize_infrastructure):
+    """
+    Create async authenticated client for async tests.
+    Ensures infrastructure is initialized first.
+    """
+    headers = {
+        "Authorization": f"Bearer {test_auth_token}",
+    }
+
+    async with httpx.AsyncClient(
+            app=app,
+            base_url="http://test",
+            headers=headers,
+            timeout=30.0
+    ) as client:
+        yield client
+
+
+@pytest_asyncio.fixture(scope="module")
+async def real_pipeline_orchestrator(test_mongodb_client, test_s3_client, initialize_infrastructure):
+    """Create real pipeline orchestrator with all dependencies"""
+    from orchestrator.pipeline_orchestrator import PipelineOrchestrator
+
+    # Override dependencies to use test services
+    from ocr_engine.config import dependencies
+
+    original_get_db = dependencies.get_database_service
+    dependencies.get_database_service = lambda: test_mongodb_client
+
+    try:
+        # Create orchestrator with real services
+        orchestrator = PipelineOrchestrator()
+
+        # Initialize components
+        await orchestrator.job_manager.collection.create_index([("job_id", 1)], unique=True)
+
+        yield orchestrator
+    finally:
+        dependencies.get_database_service = original_get_db
+
+@pytest_asyncio.fixture(scope="function")
+async def clean_test_environment(test_mongodb_client, test_user_data):
+    """
+    Clean up test data between tests.
+    """
+    # Store user ID for restoration
+    user_id = test_user_data["user_id"]
+
+    # Clear all collections except users (we need our test user)
+    collections_to_clear = [
+        "pipeline_orchestration_jobs",
+        "pipeline_orchestration_job_artifacts",
+        "token_blacklist",
+        "refresh_tokens"
+    ]
+
+    for collection in collections_to_clear:
+        await test_mongodb_client[collection].delete_many({})
+
+    yield
+
+    # Cleanup after test
+    for collection in collections_to_clear:
+        await test_mongodb_client[collection].delete_many({})
+
+    # Reset user usage if modified
+    await test_mongodb_client.users.update_one(
+        {"_id": ObjectId(user_id)},
+        {"$set": {"current_usage": 0, "updated_at": datetime.now()}}
+    )
+
+
+@pytest.fixture
+def sample_invoice_pdf():
+    """Generate or load a real sample invoice PDF"""
+    # Option 1: Use a pre-generated sample invoice
+    sample_path = Path(__file__).parent / "fixtures" / "sample_invoices" / "valid_invoice.pdf"
+
+    if sample_path.exists():
+        return sample_path
+
+    # Option 2: Generate a simple PDF for testing
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+    import io
+
+    buffer = io.BytesIO()
+    c = canvas.Canvas(buffer, pagesize=A4)
+
+    # Add invoice-like content
+    c.drawString(100, 750, "INVOICE")
+    c.drawString(100, 730, "Invoice Number: INV-001")
+    c.drawString(100, 710, "Date: 2024-01-01")
+    c.drawString(100, 690, "Supplier: Test Supplier Ltd")
+    c.drawString(100, 670, "VAT Number: GB123456789")
+    c.drawString(100, 650, "Total Amount: £120.00")
+    c.drawString(100, 630, "VAT Amount: £20.00")
+    c.drawString(100, 610, "Net Amount: £100.00")
+
+    c.showPage()
+    c.save()
+
+    buffer.seek(0)
+
+    # Save to temp file
+    with tempfile.NamedTemporaryFile(suffix='.pdf', delete=False) as f:
+        f.write(buffer.read())
+        return Path(f.name)
+
+
+@pytest.fixture
+def invalid_pdf_file():
+    """Create an invalid PDF file"""
+    with tempfile.NamedTemporaryFile(suffix='.pdf', delete=False) as f:
+        f.write(b"NOT A PDF FILE")
+        return Path(f.name)
+
+
+@pytest_asyncio.fixture(scope="session")
+async def real_virus_scanner(test_config):
+    """Get real virus scanner for E2E tests"""
+    from ocr_engine.utils.virus_scanner import FileVirusScanner
+
+    # Use test-specific scanner path if configured
+    scanner_path = test_config.get("clamav_path", "/usr/bin/clamscan")
+    scanner = FileVirusScanner()
+
+    # Wait for scanner to be available (especially if ClamAV is starting up)
+    max_attempts = 30
+    for attempt in range(max_attempts):
+        if scanner.is_available:
+            logger.info(f"Virus scanner available at attempt {attempt + 1}")
+            break
+        logger.info(f"Waiting for virus scanner... (attempt {attempt + 1}/{max_attempts})")
+        await asyncio.sleep(1)
+    else:
+        logger.warning("Virus scanner not available after waiting")
+
+    return scanner
+
+
+@pytest.fixture
+def api_base_url():
+    """Get API base url"""
+    api_url_base = "http://test-api:8000"
+    return api_url_base

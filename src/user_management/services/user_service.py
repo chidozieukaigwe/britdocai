@@ -35,7 +35,7 @@ class UserService:
 
     async def _get_db(self) -> Any:
         """Get database instance, using injected service or dependency"""
-        if self.db_service:
+        if self.db_service is not None:
             return self.db_service
         return get_database_service()
 
@@ -74,20 +74,47 @@ class UserService:
                         # Keep as string if conversion fails
                         logger.debug(f"Could not parse datetime field: {field}")
 
-            # Convert enum fields
             if 'role' in doc_copy and isinstance(doc_copy['role'], str):
                 try:
-                    doc_copy['role'] = UserRole(doc_copy['role'].upper())
+                    # Convert to uppercase for enum matching (e.g., 'end_user' -> 'END_USER')
+                    role_upper = doc_copy['role'].upper()
+                    doc_copy['role'] = UserRole(role_upper).value
                 except ValueError:
                     logger.warning(f"Invalid role value: {doc_copy['role']}")
-                    doc_copy['role'] = UserRole.END_USER
+                    # Try to map common variations
+                    role_lower = doc_copy['role'].lower()
+                    if role_lower in ['admin', 'administrator']:
+                        doc_copy['role'] = UserRole.ADMIN
+                    elif role_lower in ['internal', 'staff', 'employee']:
+                        doc_copy['role'] = UserRole.INTERNAL
+                    elif role_lower in ['end_user', 'enduser', 'user', 'client', 'customer']:
+                        doc_copy['role'] = UserRole.END_USER
+                    else:
+                        doc_copy['role'] = UserRole.END_USER  # Default fallback
 
             if 'status' in doc_copy and isinstance(doc_copy['status'], str):
                 try:
-                    doc_copy['status'] = UserStatus(doc_copy['status'].upper())
+                    # Convert to uppercase for enum matching (e.g., 'active' -> 'ACTIVE')
+                    status_upper = doc_copy['status'].upper()
+                    doc_copy['status'] = UserStatus(status_upper)
                 except ValueError:
                     logger.warning(f"Invalid status value: {doc_copy['status']}")
-                    doc_copy['status'] = UserStatus.PENDING
+                    # Try to map common variations
+                    status_lower = doc_copy['status'].lower()
+                    if status_lower in ['active', 'activated', 'verified']:
+                        doc_copy['status'] = UserStatus.ACTIVE
+                    elif status_lower in ['pending', 'unverified', 'waiting']:
+                        doc_copy['status'] = UserStatus.PENDING
+                    elif status_lower in ['suspended', 'banned', 'locked']:
+                        doc_copy['status'] = UserStatus.SUSPENDED
+                    elif status_lower in ['deleted', 'removed', 'archived']:
+                        doc_copy['status'] = UserStatus.DELETED
+                    else:
+                        doc_copy['status'] = UserStatus.PENDING  # Default fallback
+
+                # Also ensure email_verified is boolean if it's a string
+            if 'email_verified' in doc_copy and isinstance(doc_copy['email_verified'], str):
+                doc_copy['email_verified'] = doc_copy['email_verified'].lower() in ['true', '1', 'yes', 't']
 
             # Create UserDB instance
             return UserDB(**doc_copy)

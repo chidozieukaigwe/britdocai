@@ -56,7 +56,11 @@ def get_database_service() -> DatabaseService:
 async def get_cache_service() -> CacheService:
     """Create CacheService instance - business logic only"""
     try:
+        if not infrastructure_registry.is_initialized():
+            raise RuntimeError("Infrastructure not initialized. Run bootstrap first.")
+
         return CacheService()
+
     except RuntimeError as e:
         logger.error(f"CacheService creation failed: {e}")
         raise HTTPException(
@@ -67,9 +71,12 @@ async def get_cache_service() -> CacheService:
 def get_storage_service() -> StorageService:
     """Create StorageService instance - business logic only"""
     try:
+        if not infrastructure_registry.is_initialized():
+            raise RuntimeError("Infrastructure not initialized. Run bootstrap first.")
         return StorageService()
     except RuntimeError as e:
-        raise HTTPException(status_code=503, detail=str(e))
+        logger.error(f"StorageService creation failed: {e}")
+        raise HTTPException(status_code=503, detail="Storage service temporarily unavailable")
 
 def get_ocr_engine():
     return TesseractOCREngine()

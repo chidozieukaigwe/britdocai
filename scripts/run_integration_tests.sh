@@ -36,16 +36,16 @@ echo "  Container hostname: $(hostname)"
 # Determine test type
 if [ "$INTEGRATION_ONLY" = "true" ]; then
     echo "📋 Running INTEGRATION tests only"
-    PYTEST_ARGS="tests/integration/ -v -m integration --tb=short"
+    PYTEST_ARGS="tests/integration/ -v -s -m integration --tb=short"
 elif [ "$UNIT_ONLY" = "true" ]; then
     echo "📋 Running UNIT tests only"
-    PYTEST_ARGS="tests/unit/ -v -m unit --tb=short"
+    PYTEST_ARGS="tests/unit/ -v -s -m unit --tb=short"
     # Skip service checks for unit tests
     CHECK_MONGODB=false
     CHECK_REDIS=false
 else
     echo "📋 Running ALL tests"
-    PYTEST_ARGS="tests/ -v --tb=short"
+    PYTEST_ARGS="tests/ -v -s --tb=short"
 fi
 
 echo "Environment:"

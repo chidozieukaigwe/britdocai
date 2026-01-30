@@ -10,13 +10,18 @@ logger = logging.getLogger(__name__)
 class DatabaseInitializer(ComponentInitializer):
     """MongoDB infrastructure initializer - ONLY sets up connection"""
 
+    def __init__(self, config):
+        super().__init__(config)
+        self._client = None  # Store client instance locally with underscore
+        self._database = None  # Store database instance locally with underscore
+
     async def initialize(self) -> Dict[str, Any]:
         """Initialize MongoDB connection ONLY"""
         try:
             logger.info(f"Initializing MongoDB connection to {self.config.database_name}")
 
             # Create async MongoDB client
-            client = AsyncMongoClient(
+            self._client = AsyncMongoClient(
                 self.config.uri,
                 maxPoolSize=self.config.max_pool_size,
                 minPoolSize=self.config.min_pool_size,
@@ -24,17 +29,17 @@ class DatabaseInitializer(ComponentInitializer):
             )
 
             # Test connection - use await with async client
-            await client.admin.command('ping')
+            await self._client.admin.command('ping')
 
             # Get database reference
-            database = client[self.config.database_name]
+            self._database = self._client[self.config.database_name]
 
             # Create indexes
-            await self._create_indexes(database)
+            await self._create_indexes(self._database)
 
             # Store in registry
-            infrastructure_registry.register("mongodb_client", client)
-            infrastructure_registry.register("mongodb_database", database)
+            infrastructure_registry.register("mongodb_client", self._client)
+            infrastructure_registry.register("mongodb_database", self._database)
 
             self.initialized = True
             logger.info(f"MongoDB connection established to '{self.config.database_name}'")
@@ -70,23 +75,66 @@ class DatabaseInitializer(ComponentInitializer):
         except Exception as e:
             logger.warning(f"Failed to create database indexes: {str(e)}")
 
+    # In database.py, update the shutdown method:
     async def shutdown(self):
-        """Close MongoDB connection"""
+        """Close MongoDB connection safely"""
         try:
-            client = infrastructure_registry.get("mongodb_client")
-            if client:
-                await client.close()
-                logger.info("MongoDB connection closed")
+            # Get client from any available source
+            client_to_close = None
+
+            # 1. Try registry first
+            registry_client = infrastructure_registry.get("mongodb_client")
+            if registry_client:
+                client_to_close = registry_client
+
+            # 2. If not in registry, try local reference
+            if not client_to_close and self._client:
+                client_to_close = self._client
+
+            # 3. Only close if we have a valid client that's not None
+            if client_to_close is not None:
+                # Check if it has a close method
+                if hasattr(client_to_close, 'close') and callable(client_to_close.close):
+                    try:
+                        await client_to_close.close()
+                        logger.info("MongoDB connection closed")
+                    except Exception as close_error:
+                        logger.warning(f"Error during MongoDB close: {close_error}")
+                else:
+                    logger.warning(f"MongoDB client doesn't have a close method: {type(client_to_close)}")
+            else:
+                logger.debug("No MongoDB client found to close - already closed or never initialized")
+
+        except AttributeError as e:
+            logger.debug(f"MongoDB client already closed or invalid: {e}")
         except Exception as e:
-            logger.error(f"Error closing MongoDB connection: {str(e)}")
+            # Log but don't crash during shutdown
+            logger.debug(f"Non-critical error during MongoDB shutdown: {str(e)}")
+        finally:
+            # Always clear references
+            self._client = None
+            self._database = None
+            self.initialized = False
 
     async def health_check(self) -> Dict[str, Any]:
         """Check MongoDB infrastructure health"""
         try:
-            client = infrastructure_registry.get("mongodb_client")
+            # Try multiple ways to get the client
+            client = None
+
+            # 1. Try registry
+            registry_client = infrastructure_registry.get("mongodb_client")
+            if registry_client:
+                client = registry_client
+
+            # 2. Try local reference
+            if not client and self._client:
+                client = self._client
+
             if not client:
                 return {"healthy": False, "message": "MongoDB client not initialized"}
 
+            # Test connection
             await client.admin.command('ping')
 
             return {

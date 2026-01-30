@@ -3,6 +3,26 @@ FROM python:3.11-slim-bookworm
 
 WORKDIR /app
 
+ARG TARGETARCH
+RUN echo "Building for architecture: ${TARGETARCH}"
+
+# Install ClamAV based on architecture
+RUN if [ "${TARGETARCH}" = "arm64" ]; then \
+      apt-get update && apt-get install -y \
+      clamav \
+      clamav-daemon \
+      clamav-freshclam \
+      && freshclam || echo "Freshclam may need retry" \
+      && rm -rf /var/lib/apt/lists/*; \
+    else \
+      apt-get update && apt-get install -y \
+      clamav \
+      clamav-daemon \
+      clamav-freshclam \
+      && freshclam || echo "Freshclam may need retry" \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
+
 # Install system dependencies including network tools
 RUN apt-get update && apt-get install -y \
     tesseract-ocr \

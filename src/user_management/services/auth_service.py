@@ -32,7 +32,7 @@ class AuthService:
     async def _get_db(self) -> Any:
         """Get database instance"""
         from ocr_engine.config.dependencies import get_database_service
-        if self.db_service:
+        if self.db_service is not None:
             return self.db_service
         return get_database_service()
 
@@ -59,18 +59,14 @@ class AuthService:
                 "action": "authentication"
             })
 
-            # Get user by email
-            user = await UserService().get_user_by_email(email)
-            if not isinstance(user, UserDB):
-                user_doc = await db.users.find_one({"email": email.lower()})
-                if user_doc:
-                    user = UserService._convert_mongo_doc_to_userdb(user_doc)
+            user_doc = await db.users.find_one({"email": email.lower()})
+            if not user_doc:
+                logger.warning("Authentication failed - user not found")
+                return None
 
+            # Convert to UserDB
+            user = UserService._convert_mongo_doc_to_userdb(user_doc)
             if not user:
-                logger.warning("Authentication failed - user not found", extra={
-                    "user_email": email,
-                    "security_level": "medium"
-                })
                 return None
 
             # Check user status
@@ -168,8 +164,21 @@ class AuthService:
         """
         try:
             # Get user permissions
-            user = await UserService().get_user_by_id(user_id)
-            permissions = user.permissions if user else []
+            db = await self._get_db()
+
+            # Get user directly from database
+            user_doc = await db.users.find_one({"_id": ObjectId(user_id)})
+            if not user_doc:
+                logger.error(f"User not found for token creation: {user_id}")
+                return None
+
+            # Convert to UserDB to get permissions
+            user_db = UserService._convert_mongo_doc_to_userdb(user_doc)
+            if not user_db:
+                return None
+
+            # Get permissions
+            permissions = user_db.permissions
 
             access_token_expires = timedelta(
                 minutes=config_app_settings.api.token_expire_minutes

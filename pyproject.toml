@@ -43,7 +43,7 @@ python-levenshtein = "^0.12.0"
 python-multipart = "^0.0.5"
 python-dotenv = "^0.19"
 
-boto3-stubs = "~=1.34.162"
+boto3-stubs = "~=1.42.17"
 pymongo = "^4.15.5"
 sentry-sdk = "^2.48.0"
 prometheus-client = "^0.23.1"
@@ -102,6 +102,8 @@ addopts = """
 markers = [
     "unit: unit tests (mocked dependencies)",
     "integration: integration tests (real services)",
+    "e2e: End-to-end tests (require real services)",
+    "uk_vat: UK VAT specific tests",
     "performance: performance/benchmark tests",
     "stress: mark test as stress test (run separately)",
     "slow: slow running tests",

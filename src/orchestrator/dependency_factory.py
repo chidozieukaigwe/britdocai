@@ -89,7 +89,8 @@ class PipelineDependencyFactory:
         """Get pipeline orchestrator MongoDB collection"""
         if "pipeline_orchestrator_mongo_collection" not in self._initialized_services:
             db_service = self.get_database_service()
-            if db_service and hasattr(db_service, 'database'):
+            # FIX: Compare with None explicitly
+            if db_service is not None and hasattr(db_service, 'database'):
                 if hasattr(db_service.database, 'pipeline_orchestration_jobs'):
                     self._initialized_services["pipeline_orchestrator_mongo_collection"] = (
                         db_service.database.pipeline_orchestration_jobs
@@ -212,7 +213,7 @@ class PipelineDependencyFactory:
         """Get UK Invoice Processing Service."""
         if "uk_invoice_service" not in self._initialized_services:
             try:
-                from uk_invoice_processing.service import UKInvoiceProcessingService
+                from uk_invoice_processing.services.uk_invoice_processing_service import UKInvoiceProcessingService
 
                 # Create UK invoice processing service with configuration
                 self._initialized_services["uk_invoice_service"] = UKInvoiceProcessingService(
