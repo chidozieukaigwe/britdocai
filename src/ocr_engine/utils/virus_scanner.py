@@ -1,27 +1,56 @@
+# In virus_scanner.py
 import asyncio
 import logging
 from pathlib import Path
 import subprocess
 import shutil
+from typing import Dict, Optional
 
 logger = logging.getLogger(__name__)
 
 
 class FileVirusScanner:
-    """Production-grade virus scanner for uploaded files"""
+    """Production-grade virus scanner for uploaded files with lazy initialization"""
 
     def __init__(self, scanner_path: str = "/usr/bin/clamscan"):
         self.scanner_path = scanner_path
-        self.is_available = self._check_scanner_availability()
+        self._is_available: Optional[bool] = None  # None = not checked yet
+        self._initialized = False
 
-        if not self.is_available:
-            logger.warning(f"Virus scanner not available at {self.scanner_path}")
-            # Check if we can find clamscan elsewhere
+        # Check for alternative scanner path immediately (sync)
+        if not Path(self.scanner_path).exists():
             alternative_path = shutil.which("clamscan")
             if alternative_path:
-                logger.info(f"Found alternative scanner path: {alternative_path}")
+                logger.info(f"Using alternative scanner path: {alternative_path}")
                 self.scanner_path = alternative_path
-                self.is_available = self._check_scanner_availability()
+
+    async def _ensure_initialized(self):
+        """Ensure scanner is initialized (lazy initialization)"""
+        if not self._initialized:
+            await self._initialize()
+
+    async def _initialize(self):
+        """Initialize the scanner (async)"""
+        try:
+            self._is_available = await self._check_scanner_availability()
+            self._initialized = True
+
+            if self._is_available:
+                logger.info(f"Virus scanner initialized and available at {self.scanner_path}")
+            else:
+                logger.warning(f"Virus scanner not available at {self.scanner_path}")
+
+        except Exception as e:
+            logger.error(f"Failed to initialize virus scanner: {e}")
+            self._is_available = False
+            self._initialized = True
+
+    @property
+    async def is_available(self) -> bool:
+        """Async property to check if scanner is available"""
+        if not self._initialized:
+            await self._ensure_initialized()
+        return self._is_available or False
 
     async def _check_scanner_availability(self) -> bool:
         """Check if virus scanner executable exists and works"""
@@ -37,7 +66,7 @@ class FileVirusScanner:
                 logger.debug(f"Scanner path not executable: {self.scanner_path}")
                 return False
 
-            # Test with --version
+            # Test with --version (async)
             proc = await asyncio.create_subprocess_exec(
                 self.scanner_path, "--version",
                 stdout=asyncio.subprocess.PIPE,
@@ -64,8 +93,11 @@ class FileVirusScanner:
             logger.warning(f"Scanner check error: {e}")
             return False
 
-    async def scan_file(self, file_path: Path) -> dict:
-        """Scan a file for viruses"""
+    async def scan_file(self, file_path: Path) -> Dict:
+        """Scan a file for viruses with proper initialization"""
+        # Ensure scanner is initialized
+        await self._ensure_initialized()
+
         # Validate input
         if not file_path or not file_path.exists():
             logger.error(f"File does not exist: {file_path}")
@@ -76,7 +108,7 @@ class FileVirusScanner:
                 "scanner": "clamav"
             }
 
-        if not self.is_available:
+        if not self._is_available:
             logger.warning("Virus scanner not available, skipping scan")
             return {
                 "scanned": False,
@@ -86,7 +118,7 @@ class FileVirusScanner:
             }
 
         try:
-            logger.debug(f"Scanning file: {file_path}")
+            logger.info(f"Scanning file for viruses: {file_path}")
 
             # Build command
             cmd = [self.scanner_path, "--stdout", "--no-summary", str(file_path)]
@@ -108,7 +140,8 @@ class FileVirusScanner:
                     "infected": False,
                     "message": "Clean",
                     "scanner": "clamav",
-                    "details": stdout.decode().strip() if stdout else ""
+                    "details": stdout.decode().strip() if stdout else "",
+                    "file_path": str(file_path)
                 }
             elif proc.returncode == 1:
                 # Infected file
@@ -119,7 +152,8 @@ class FileVirusScanner:
                     "infected": True,
                     "message": scan_output,
                     "scanner": "clamav",
-                    "details": "Malicious content detected"
+                    "details": "Malicious content detected",
+                    "file_path": str(file_path)
                 }
             else:
                 # Scan failed (but not necessarily infected)
@@ -127,32 +161,36 @@ class FileVirusScanner:
                 logger.error(f"Virus scan failed: {scan_error}")
                 return {
                     "scanned": False,
-                    "infected": False,  # Changed from True to False
+                    "infected": False,
                     "reason": f"scan_failed: {scan_error}",
-                    "scanner": "clamav"
+                    "scanner": "clamav",
+                    "file_path": str(file_path)
                 }
 
         except FileNotFoundError:
             logger.error(f"Virus scanner not found at {self.scanner_path}")
             return {
                 "scanned": False,
-                "infected": False,  # Changed from True to False
+                "infected": False,
                 "reason": "scanner_not_found",
-                "scanner": "clamav"
+                "scanner": "clamav",
+                "file_path": str(file_path)
             }
         except asyncio.TimeoutError:
             logger.error(f"Virus scan timeout for {file_path}")
             return {
                 "scanned": False,
-                "infected": False,  # Changed from True to False
+                "infected": False,
                 "reason": "timeout",
-                "scanner": "clamav"
+                "scanner": "clamav",
+                "file_path": str(file_path)
             }
         except Exception as e:
             logger.error(f"Virus scan error: {e}")
             return {
                 "scanned": False,
-                "infected": False,  # Changed from True to False
+                "infected": False,
                 "reason": str(e),
-                "scanner": "clamav"
+                "scanner": "clamav",
+                "file_path": str(file_path)
             }

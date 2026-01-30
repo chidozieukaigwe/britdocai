@@ -67,13 +67,15 @@ class JobManager:
         logger.info(f"Created job: {job_id} for user {user_id}")
         return job_id
 
-    async def update_status(self, job_id: str, status: str, result: Dict = None, error: str = None):
+    async def update_status(self, job_id: str, status: str, current_step: str = None, result: Dict = None, error: str = None):
         """Update job status."""
         update_data = {
             "status": status,
             "updated_at": datetime.now()
         }
 
+        if current_step:
+            update_data["current_step"] = current_step
         if result:
             update_data["result"] = result
         if error:
@@ -85,11 +87,11 @@ class JobManager:
                 {"job_id": job_id},
                 {"$set": update_data}
             )
-            logger.debug(f"Job {job_id} status updated in MongoDB: {status}")
+            logger.debug(f"Job {job_id} status updated in MongoDB: {status}, step: {current_step}")
         else:
             logger.warning(f"No MongoDB collection available, job {job_id} status not updated")
 
-        logger.debug(f"Job {job_id} -> {status}")
+        logger.debug(f"Job {job_id} -> {status} ({current_step})")
 
     async def get_job(self, job_id: str) -> Optional[Dict[str, Any]]:
         """Get job status/result."""

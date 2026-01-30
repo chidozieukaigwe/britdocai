@@ -3,6 +3,7 @@ MVP Pipeline Orchestrator - connects everything together simply.
 """
 import asyncio
 import logging
+import shutil
 from pathlib import Path
 from typing import Dict, Any, Optional, Union
 import pandas as pd
@@ -89,34 +90,70 @@ class PipelineOrchestrator:
             raise
 
     async def _process_background(
-        self,
-        job_id: str,
-        pdf_file_path: str,
-        user_id: str,
-        original_filename: str
+            self,
+            job_id: str,
+            pdf_file_path: str,
+            user_id: str,
+            original_filename: str
     ):
         """
         Background processing pipeline.
         """
+        # Track resources to clean up
+        job_images_dir = None
+
         try:
-            await self.job_manager.update_status(job_id, "processing")
+            await self.job_manager.update_status(job_id, "processing", current_step="validating_file")
             logger.info(f"Processing job {job_id}")
 
-            # ========== STEP 1: PDF → TEXT ==========
-            logger.debug(f"Step 1: PDF extraction for {job_id}")
-
+            # ========== STEP 1: VALIDATE FILE EXISTS ==========
             pdf_path = Path(pdf_file_path)
 
-            # Extract OCR dataframes (reusing existing logic)
-            ocr_dataframes = await self.pdf_extractor.extract_text_from_pdf(pdf_path)
+            if not pdf_path.exists():
+                error_msg = f"File not found at {pdf_file_path}"
+                logger.error(error_msg)
+                await self.job_manager.update_status(job_id, "failed", error=error_msg)
+                return
 
-            if not ocr_dataframes:
-                raise ValueError("No text extracted from PDF")
+            if not pdf_path.is_file():
+                error_msg = f"Path is not a file: {pdf_file_path}"
+                logger.error(error_msg)
+                await self.job_manager.update_status(job_id, "failed", error=error_msg)
+                return
 
-            logger.info(f"Extracted {len(ocr_dataframes)} pages from PDF")
+            # Create job-specific directory for images (next to the PDF)
+            job_images_dir = pdf_path.parent / f"images_{job_id}"
+            job_images_dir.mkdir(exist_ok=True)
+            logger.debug(f"Created images directory for job {job_id}: {job_images_dir}")
 
-            # ========== STEP 2: UK INVOICE PROCESSING ==========
+            # ========== STEP 2: PDF → TEXT ==========
+            logger.debug(f"Step 1: PDF extraction for {job_id}")
+            await self.job_manager.update_status(job_id, "processing", current_step="extracting_pdf")
+
+            try:
+                # Extract OCR dataframes with job-specific output directory
+                ocr_dataframes = await self.pdf_extractor.extract_text_from_pdf(
+                    pdf_path,
+                    output_dir=job_images_dir
+                )
+
+                if not ocr_dataframes:
+                    error_msg = "No text extracted from PDF"
+                    logger.error(f"{error_msg} for job {job_id}")
+                    await self.job_manager.update_status(job_id, "failed", error=error_msg)
+                    return
+
+                logger.info(f"Extracted {len(ocr_dataframes)} pages from PDF")
+
+            except Exception as e:
+                error_msg = f"PDF extraction failed: {str(e)}"
+                logger.error(f"{error_msg} for job {job_id}", exc_info=True)
+                await self.job_manager.update_status(job_id, "failed", error=error_msg)
+                return
+
+            # ========== STEP 3: UK INVOICE PROCESSING ==========
             logger.debug(f"Step 2: UK invoice processing for {job_id}")
+            await self.job_manager.update_status(job_id, "processing", current_step="processing_invoice")
 
             # Create simple job context
             job_context = {
@@ -126,29 +163,35 @@ class PipelineOrchestrator:
             }
 
             # Call UK Invoice Processing Service with minimal data
-            # Note: UK system expects specific formats - provide empty zones/bio for now
-            uk_result = await self.uk_invoice_service.process_uk_invoice(
-                ocr_dataframes=ocr_dataframes,  # The actual data it needs
-                zone_results=[],  # Empty - UK system will use pattern extraction
-                bio_results=[],   # Empty - UK system will use pattern extraction
-                job_context=job_context,
-                original_pdf_path=pdf_path
-            )
+            try:
+                uk_result = await self.uk_invoice_service.process_uk_invoice(
+                    ocr_dataframes=ocr_dataframes,  # The actual data it needs
+                    zone_results=[],  # Empty - UK system will use pattern extraction
+                    bio_results=[],  # Empty - UK system will use pattern extraction
+                    job_context=job_context,
+                    original_pdf_path=pdf_path
+                )
 
-            if uk_result.get('status') != 'success':
-                error_msg = uk_result.get('error', 'UK processing failed')
-                raise ValueError(error_msg)
+                if uk_result.get('status') != 'success':
+                    error_msg = uk_result.get('error', 'UK processing failed')
+                    raise ValueError(error_msg)
 
-            # ========== STEP 3: STORE RESULT ==========
-            logger.debug(f"Step 3: Store result for {job_id}")
+                # ========== STEP 4: STORE RESULT ==========
+                logger.debug(f"Step 3: Store result for {job_id}")
+                await self.job_manager.update_status(job_id, "processing", current_step="storing_results")
 
-            await self.job_manager.update_status(
-                job_id=job_id,
-                status="complete",
-                result=uk_result
-            )
+                await self.job_manager.update_status(
+                    job_id=job_id,
+                    status="complete",
+                    result=uk_result
+                )
 
-            logger.info(f"Job {job_id} completed successfully")
+                logger.info(f"Job {job_id} completed successfully")
+
+            except Exception as e:
+                error_msg = f"UK invoice processing failed: {str(e)}"
+                logger.error(error_msg, exc_info=True)
+                await self.job_manager.update_status(job_id, "failed", error=error_msg)
 
         except asyncio.TimeoutError as e:
             error_msg = f"Processing timeout for job {job_id}"
@@ -157,8 +200,18 @@ class PipelineOrchestrator:
 
         except Exception as e:
             error_msg = f"Processing failed for job {job_id}: {str(e)}"
-            logger.error(error_msg)
+            logger.error(error_msg, exc_info=True)
             await self.job_manager.update_status(job_id, "failed", error=error_msg)
+
+        finally:
+            # ========== STEP 5: CLEANUP ==========
+            # Always cleanup job images directory
+            if job_images_dir and job_images_dir.exists():
+                try:
+                    shutil.rmtree(job_images_dir, ignore_errors=True)
+                    logger.debug(f"Cleaned up images directory for job {job_id}: {job_images_dir}")
+                except Exception as e:
+                    logger.warning(f"Failed to cleanup images directory {job_images_dir} for job {job_id}: {e}")
 
     async def get_job_status(self, job_id: str) -> Optional[dict[str, Any]]:
         """Get job status."""
@@ -186,3 +239,26 @@ class PipelineOrchestrator:
             }
 
         return job.get("result", {})
+
+    @staticmethod
+    async def cleanup_job_file(file_path: Path, job_id: str):
+        """Clean up job-specific file after processing"""
+        try:
+            if file_path and file_path.exists():
+                # Wait a bit to ensure processing is done (safety delay)
+                await asyncio.sleep(2)
+
+                # Try multiple times in case file is still in use
+                for attempt in range(5):
+                    try:
+                        file_path.unlink(missing_ok=True)
+                        logger.info(f"Job file cleaned up: {file_path} for job {job_id}")
+                        break
+                    except Exception as e:
+                        if attempt < 4:
+                            logger.warning(f"Retrying file cleanup for {job_id} (attempt {attempt + 1}): {e}")
+                            await asyncio.sleep(1)
+                        else:
+                            logger.error(f"Failed to cleanup job file {file_path} for job {job_id}: {e}")
+        except Exception as e:
+            logger.error(f"Error in job file cleanup for {job_id}: {e}")

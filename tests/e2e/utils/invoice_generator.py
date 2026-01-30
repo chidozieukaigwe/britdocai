@@ -7,7 +7,6 @@ from reportlab.pdfgen import canvas
 from reportlab.lib.units import mm
 from datetime import datetime, timedelta
 
-
 def generate_sample_invoice_pdf(
         invoice_number: str = "INV-001",
         supplier_name: str = "Test Supplier Ltd",
@@ -20,7 +19,7 @@ def generate_sample_invoice_pdf(
         net_amount: float = 100.00
 ) -> bytes:
     """
-    Generate a realistic UK invoice PDF for testing
+    Generate a realistic UK invoice PDF for testing with OCR-friendly formatting.
     """
     if invoice_date is None:
         invoice_date = datetime.now().strftime("%d/%m/%Y")
@@ -31,45 +30,51 @@ def generate_sample_invoice_pdf(
     c = canvas.Canvas(buffer, pagesize=A4)
     width, height = A4
 
-    # Header
-    c.setFont("Helvetica-Bold", 16)
+    # ===== OCR-FRIENDLY FORMATTING =====
+    # Use simple, clear fonts
+    c.setFont("Helvetica-Bold", 18)  # Larger for headings
     c.drawString(50, height - 50, "TAX INVOICE")
 
-    # Supplier Info (Left)
-    c.setFont("Helvetica", 10)
-    c.drawString(50, height - 100, supplier_name)
-    c.drawString(50, height - 115, "123 Business Street")
-    c.drawString(50, height - 130, "London, SW1A 1AA")
-    c.drawString(50, height - 145, f"VAT Number: {vat_number}")
+    # Supplier Info - clear spacing
+    c.setFont("Helvetica", 12)  # Larger font for better OCR
+    c.drawString(50, height - 100, f"Supplier: {supplier_name}")
+    c.drawString(50, height - 120, "Address: 123 Business Street, London, SW1A 1AA")
+    c.drawString(50, height - 140, f"VAT Number: {vat_number}")
 
-    # Invoice Details (Right)
-    c.drawString(width - 200, height - 100, f"Invoice Number: {invoice_number}")
-    c.drawString(width - 200, height - 115, f"Invoice Date: {invoice_date}")
-    c.drawString(width - 200, height - 130, f"Due Date: {due_date}")
+    # Invoice Details - clear labels
+    c.drawString(width - 300, height - 100, f"Invoice Number: {invoice_number}")
+    c.drawString(width - 300, height - 120, f"Invoice Date: {invoice_date}")
+    c.drawString(width - 300, height - 140, f"Due Date: {due_date}")
 
     # Customer Info
-    c.drawString(50, height - 200, "Bill To:")
-    c.drawString(50, height - 215, customer_name)
-    c.drawString(50, height - 230, "456 Customer Road")
-    c.drawString(50, height - 245, "Manchester, M1 1AB")
+    c.drawString(50, height - 200, "Customer Information:")
+    c.drawString(50, height - 220, f"Name: {customer_name}")
+    c.drawString(50, height - 240, "Address: 456 Customer Road, Manchester, M1 1AB")
 
-    # Line items table
-    y_pos = height - 300
-    c.setFont("Helvetica-Bold", 10)
+    # Line items table with clear borders
+    y_pos = height - 320
+
+    # Table header
+    c.setFont("Helvetica-Bold", 11)
     c.drawString(50, y_pos, "Description")
     c.drawString(300, y_pos, "Quantity")
     c.drawString(350, y_pos, "Unit Price")
     c.drawString(450, y_pos, "Amount")
 
-    c.setFont("Helvetica", 10)
-    y_pos -= 20
+    # Draw horizontal line
+    c.line(50, y_pos - 5, 550, y_pos - 5)
+
+    # Table row
+    c.setFont("Helvetica", 11)
+    y_pos -= 25
     c.drawString(50, y_pos, "Professional Services - January 2024")
     c.drawString(300, y_pos, "1")
     c.drawString(350, y_pos, f"£{net_amount:.2f}")
     c.drawString(450, y_pos, f"£{net_amount:.2f}")
 
-    # Totals
+    # Totals section with clear separation
     y_pos -= 50
+    c.setFont("Helvetica", 11)
     c.drawString(350, y_pos, "Net Amount:")
     c.drawString(450, y_pos, f"£{net_amount:.2f}")
 
@@ -78,14 +83,56 @@ def generate_sample_invoice_pdf(
     c.drawString(450, y_pos, f"£{vat_amount:.2f}")
 
     y_pos -= 20
-    c.setFont("Helvetica-Bold", 11)
+    c.setFont("Helvetica-Bold", 12)
     c.drawString(350, y_pos, "Total Amount:")
     c.drawString(450, y_pos, f"£{total_amount:.2f}")
 
-    # Footer
-    c.setFont("Helvetica", 8)
+    # Draw separator line
+    c.line(350, y_pos - 10, 550, y_pos - 10)
+
+    # Footer with OCR-friendly text
+    c.setFont("Helvetica", 9)
     c.drawString(50, 50, "Payment Terms: 30 days net")
-    c.drawString(50, 35, "Bank Details: Sort Code 12-34-56, Account 12345678")
+    c.drawString(50, 35, "Bank: Sort Code 12-34-56, Account 12345678")
+
+    c.showPage()
+    c.save()
+
+    buffer.seek(0)
+    return buffer.read()
+
+
+# Add to invoice_generator.py - Simple OCR-friendly PDF
+def generate_ocr_friendly_pdf() -> bytes:
+    """
+    Generate a very simple, OCR-friendly PDF for testing.
+    Uses plain text with no complex formatting.
+    """
+    buffer = io.BytesIO()
+    c = canvas.Canvas(buffer, pagesize=A4)
+    width, height = A4
+
+    # VERY simple layout - just text
+    y = height - 100
+
+    c.setFont("Helvetica", 14)
+    c.drawString(100, y, "INVOICE")
+    y -= 30
+
+    c.setFont("Helvetica", 12)
+    c.drawString(100, y, "Invoice Number: INV-TEST-001")
+    y -= 25
+    c.drawString(100, y, "Date: 01/01/2024")
+    y -= 25
+    c.drawString(100, y, "Supplier: Test Supplier Ltd")
+    y -= 25
+    c.drawString(100, y, "VAT Number: GB123456789")
+    y -= 25
+    c.drawString(100, y, "Total Amount: £120.00")
+    y -= 25
+    c.drawString(100, y, "VAT Amount: £20.00")
+    y -= 25
+    c.drawString(100, y, "Net Amount: £100.00")
 
     c.showPage()
     c.save()

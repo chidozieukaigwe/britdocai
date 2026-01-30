@@ -3,6 +3,10 @@ FastAPI endpoints for the Pipeline Orchestrator.
 Provides user-facing API for end-to-end invoice processing.
 """
 import logging
+import os
+import shutil
+import tempfile
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -65,6 +69,7 @@ class PipelinePermissionChecker:
 
         return Permission.DOCUMENT_READ_OWN in user_permissions
 
+
 @router.post("/process-invoice")
 async def process_invoice(
         background_tasks: BackgroundTasks,
@@ -79,7 +84,7 @@ async def process_invoice(
 
     Returns job_id immediately, processing happens in background.
     """
-    # Check permissions
+    # Check permissions (existing code remains)
     if not PipelinePermissionChecker.check_upload_permission(current_user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -92,14 +97,14 @@ async def process_invoice(
             detail="Insufficient permissions: DOCUMENT_PROCESS permission required"
         )
 
-    # Validate file type
+    # Validate file type (existing code remains)
     if not file.filename or not file.filename.lower().endswith('.pdf'):
         raise HTTPException(
             status_code=400,
             detail="Only PDF files are supported"
         )
 
-    # Validate file size (50MB limit)
+    # Validate file size (50MB limit) - existing code remains
     MAX_FILE_SIZE = 50 * 1024 * 1024
     file.file.seek(0, 2)
     file_size = file.file.tell()
@@ -119,6 +124,7 @@ async def process_invoice(
 
     # Initialize temp_path to None
     temp_path = None
+    job_temp_path = None  # New: persistent job-specific path
 
     try:
         # Sanitize filename
@@ -138,37 +144,96 @@ async def process_invoice(
                 detail="Invalid file path detected"
             )
 
-        # VIRUS SCANNING - CRITICAL
+        # VIRUS SCANNING - CRITICAL (existing code remains)
         scan_result = await virus_scanner.scan_file(temp_path)
+
+        scan_status = "PASSED" if scan_result.get("scanned", False) and not scan_result.get("infected",
+                                                                                            False) else "FAILED"
+        scan_details = {
+            "scanned": scan_result.get("scanned", False),
+            "infected": scan_result.get("infected", False),
+            "reason": scan_result.get("reason", "unknown"),
+            "message": scan_result.get("message", ""),
+            "file_size": file_size,
+            "filename": sanitized_filename,
+            "user_id": current_user.id
+        }
+
+        logger.info(f"Virus scan {scan_status} for file: {sanitized_filename}", extra={
+            "scan_result": scan_details,
+            "action": "virus_scan",
+            "user_id": current_user.id,
+        })
 
         # Handle different scan outcomes
         if scan_result.get("scanned", False):
             # Scan was performed
             if scan_result.get("infected", False):
                 # File is infected - reject
+                logger.warning(f"File rejected - virus detected: {sanitized_filename}", extra={
+                    "scan_details": scan_result,
+                    "action": "virus_reject",
+                    "user_id": current_user.id
+                })
+
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="File failed virus scan. Please upload a clean file."
                 )
             else:
                 # File is clean - continue
-                logger.debug(f"File passed virus scan: {scan_result.get('message')}")
+                logger.info(f"File passed virus scan: {sanitized_filename}", extra={
+                    "scan_details": scan_result,
+                    "action": "virus_pass",
+                    "user_id": current_user.id
+                })
         else:
             # Scan could not be performed
             scan_reason = scan_result.get("reason", "unknown")
-            logger.warning(f"Virus scan could not complete: {scan_reason}")
+            logger.warning(f"Virus scan could not complete: {scan_reason}", extra={
+                "scan_details": scan_result,
+                "action": "virus_skip",
+                "user_id": current_user.id,
+                "filename": sanitized_filename
+            })
 
             # Decision: In test environment, we might want to continue
             # In production, you might want to reject or flag for review
 
-            # For E2E tests, continue processing
-            # In production: raise HTTPException or log for admin review
+            # For E2E tests, continue processing but log warning
+            if "test" in os.environ.get("APP_ENV", "").lower():
+                logger.info(f"Continuing processing in test mode despite scan issue: {scan_reason}")
+            else:
+                # In production, consider stricter handling
+                logger.warning(f"Processing file with incomplete virus scan: {scan_reason}")
 
-        # Start pipeline processing with authenticated user
+        # Create job-specific temp directory
+        job_temp_dir = Path(tempfile.gettempdir()) / f"ocr_jobs"
+        job_temp_dir.mkdir(exist_ok=True, mode=0o700)
+
+        # Create unique job filename
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        unique_id = str(uuid.uuid4())[:8]
+        job_filename = f"{timestamp}_{unique_id}_{sanitized_filename}"
+        job_temp_path = job_temp_dir / job_filename
+
+        # Copy file to job-specific location (persistent)
+        shutil.copy2(temp_path, job_temp_path)
+
+        logger.debug(f"File copied to job-specific location: {job_temp_path}")
+
+        # Start pipeline processing with job-specific path
         job_id = await orchestrator.process_invoice(
-            pdf_file_path=temp_path,
+            pdf_file_path=job_temp_path,  # Use persistent copy
             user_id=current_user.id,
             original_filename=sanitized_filename
+        )
+
+        # Add cleanup task for job_temp_path
+        background_tasks.add_task(
+            orchestrator.cleanup_job_file,
+            job_temp_path,
+            job_id
         )
 
         logger.info(f"Invoice processing job started", extra={
@@ -196,16 +261,13 @@ async def process_invoice(
             detail=f"Failed to start processing: {str(e)}"
         )
     finally:
-        # Clean up temp file if it exists
+        # Clean up initial temp file ONLY (job_temp_path cleaned separately)
         if temp_path and isinstance(temp_path, Path):
             try:
-                logger.info(f"Cleaning up temp file: {temp_path}")
                 temp_path.unlink(missing_ok=True)
-                logger.info("Temp file cleaned up successfully")
+                logger.debug(f"Initial temp file cleaned up: {temp_path}")
             except Exception as e:
-                logger.error(f"Failed to clean up temp file: {e}")
-        else:
-            logger.debug("No temp file to clean up")
+                logger.error(f"Failed to clean up temp file {temp_path}: {e}")
 
 
 
@@ -317,3 +379,4 @@ async def get_job_result(
 async def health_check():
     """Health check."""
     return JSONResponse({"status": "healthy", "service": "britdocai"})
+

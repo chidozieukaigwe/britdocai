@@ -44,21 +44,32 @@ class TestFullPipelineE2E:
         print(f"Test user: {test_user_data['email']}")
         print(f"User ID: {test_user_data['user_id']}")
 
-        # ===== 1. UPLOAD INVOICE =====
-        print("1. Uploading invoice...")
-        with open(sample_invoice_pdf, 'rb') as f:
+        # ===== 1. GENERATE BETTER TEST PDF =====
+        print("1. Generating OCR-friendly invoice PDF...")
 
-            file_content = f.read()
+        # Use the improved generator
+        from tests.e2e.utils.invoice_generator import generate_ocr_friendly_pdf
 
-            files = {'file': ('valid_invoice.pdf', file_content, 'application/pdf')}
+        pdf_content = generate_ocr_friendly_pdf()
 
-            print(f"Making request to /api/v1/pipeline/process-invoice")
-            print(f"File size: {len(file_content)} bytes")
+        # Save to temp file for upload
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix='.pdf', delete=False) as tmp:
+            tmp.write(pdf_content)
+            tmp_path = tmp.name
 
-            response = await authenticated_async_client.post(
-                "/api/v1/pipeline/process-invoice",
-                files=files
-            )
+        # ===== 2. UPLOAD INVOICE =====
+        print("2. Uploading invoice...")
+
+        files = {'file': ('test_invoice.pdf', pdf_content, 'application/pdf')}
+
+        print(f"Making request to /api/v1/pipeline/process-invoice")
+        print(f"File size: {len(pdf_content)} bytes")
+
+        response = await authenticated_async_client.post(
+            "/api/v1/pipeline/process-invoice",
+            files=files
+        )
 
         print(f"Response status: {response.status_code}")
         print(f"Response body: {response.text}")
@@ -71,7 +82,7 @@ class TestFullPipelineE2E:
 
         print(f"Job created: {job_id}")
 
-        # # ===== 2. CHECK JOB STATUS (while processing) =====
+        # # ===== 3. CHECK JOB STATUS (while processing) =====
         # print("2. Checking job status...")
         #
         # # Wait a bit for processing to start

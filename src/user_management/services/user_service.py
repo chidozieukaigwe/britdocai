@@ -63,7 +63,6 @@ class UserService:
             for field in datetime_fields:
                 if field in doc_copy and isinstance(doc_copy[field], str):
                     try:
-                        # Handle various date formats
                         if 'Z' in doc_copy[field]:
                             doc_copy[field] = datetime.fromisoformat(
                                 doc_copy[field].replace('Z', '+00:00')
@@ -71,56 +70,76 @@ class UserService:
                         else:
                             doc_copy[field] = datetime.fromisoformat(doc_copy[field])
                     except (ValueError, AttributeError):
-                        # Keep as string if conversion fails
                         logger.debug(f"Could not parse datetime field: {field}")
 
-            if 'role' in doc_copy and isinstance(doc_copy['role'], str):
-                try:
-                    # Convert to uppercase for enum matching (e.g., 'end_user' -> 'END_USER')
-                    role_upper = doc_copy['role'].upper()
-                    doc_copy['role'] = UserRole(role_upper).value
-                except ValueError:
-                    logger.warning(f"Invalid role value: {doc_copy['role']}")
-                    # Try to map common variations
-                    role_lower = doc_copy['role'].lower()
-                    if role_lower in ['admin', 'administrator']:
+            # FIXED: Better role conversion
+            if 'role' in doc_copy:
+                role_value = doc_copy['role']
+
+                if isinstance(role_value, UserRole):
+                    # Already an enum, keep as-is
+                    doc_copy['role'] = role_value
+                elif isinstance(role_value, str):
+                    # Convert string to enum
+                    role_lower = role_value.lower()
+
+                    # Map common variations
+                    if role_lower in ['admin', 'administrator', 'superadmin']:
                         doc_copy['role'] = UserRole.ADMIN
-                    elif role_lower in ['internal', 'staff', 'employee']:
+                    elif role_lower in ['internal', 'staff', 'employee', 'operator']:
                         doc_copy['role'] = UserRole.INTERNAL
                     elif role_lower in ['end_user', 'enduser', 'user', 'client', 'customer']:
                         doc_copy['role'] = UserRole.END_USER
                     else:
-                        doc_copy['role'] = UserRole.END_USER  # Default fallback
+                        # Try direct enum conversion as fallback
+                        try:
+                            doc_copy['role'] = UserRole(role_value.upper())
+                        except ValueError:
+                            logger.warning(f"Invalid role value '{role_value}', defaulting to END_USER")
+                            doc_copy['role'] = UserRole.END_USER
+                else:
+                    logger.warning(f"Role is neither string nor enum: {type(role_value)}, defaulting to END_USER")
+                    doc_copy['role'] = UserRole.END_USER
 
-            if 'status' in doc_copy and isinstance(doc_copy['status'], str):
-                try:
-                    # Convert to uppercase for enum matching (e.g., 'active' -> 'ACTIVE')
-                    status_upper = doc_copy['status'].upper()
-                    doc_copy['status'] = UserStatus(status_upper)
-                except ValueError:
-                    logger.warning(f"Invalid status value: {doc_copy['status']}")
-                    # Try to map common variations
-                    status_lower = doc_copy['status'].lower()
-                    if status_lower in ['active', 'activated', 'verified']:
+            # FIXED: Better status conversion
+            if 'status' in doc_copy:
+                status_value = doc_copy['status']
+
+                if isinstance(status_value, UserStatus):
+                    doc_copy['status'] = status_value
+                elif isinstance(status_value, str):
+                    status_lower = status_value.lower()
+
+                    if status_lower in ['active', 'activated', 'verified', 'enabled']:
                         doc_copy['status'] = UserStatus.ACTIVE
-                    elif status_lower in ['pending', 'unverified', 'waiting']:
+                    elif status_lower in ['pending', 'unverified', 'waiting', 'inactive']:
                         doc_copy['status'] = UserStatus.PENDING
-                    elif status_lower in ['suspended', 'banned', 'locked']:
+                    elif status_lower in ['suspended', 'banned', 'locked', 'disabled']:
                         doc_copy['status'] = UserStatus.SUSPENDED
                     elif status_lower in ['deleted', 'removed', 'archived']:
                         doc_copy['status'] = UserStatus.DELETED
                     else:
-                        doc_copy['status'] = UserStatus.PENDING  # Default fallback
+                        try:
+                            doc_copy['status'] = UserStatus(status_value.upper())
+                        except ValueError:
+                            logger.warning(f"Invalid status value '{status_value}', defaulting to PENDING")
+                            doc_copy['status'] = UserStatus.PENDING
+                else:
+                    logger.warning(f"Status is neither string nor enum: {type(status_value)}, defaulting to PENDING")
+                    doc_copy['status'] = UserStatus.PENDING
 
-                # Also ensure email_verified is boolean if it's a string
-            if 'email_verified' in doc_copy and isinstance(doc_copy['email_verified'], str):
-                doc_copy['email_verified'] = doc_copy['email_verified'].lower() in ['true', '1', 'yes', 't']
+            # Ensure email_verified is boolean
+            if 'email_verified' in doc_copy:
+                if isinstance(doc_copy['email_verified'], str):
+                    doc_copy['email_verified'] = doc_copy['email_verified'].lower() in ['true', '1', 'yes', 't', 'y']
+                elif isinstance(doc_copy['email_verified'], int):
+                    doc_copy['email_verified'] = bool(doc_copy['email_verified'])
 
             # Create UserDB instance
             return UserDB(**doc_copy)
 
         except Exception as e:
-            logger.error(f"Failed to convert MongoDB document to UserDB: {e}")
+            logger.error(f"Failed to convert MongoDB document to UserDB: {e}", exc_info=True)
             return None
 
     # Update the UserService.create_user method in user_service.py
