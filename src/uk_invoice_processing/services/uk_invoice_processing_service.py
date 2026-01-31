@@ -13,7 +13,9 @@ import re
 from cachetools import TTLCache
 
 from uk_invoice_processing.extractors.extractors import UKInvoiceExtractor
-from uk_invoice_processing.models.models import UKInvoiceData, InvoiceLineItem, VATRate, VATRateType
+from uk_invoice_processing.models.models import UKInvoiceData, InvoiceLineItem, VATRate, VATRateType, \
+    InvoiceProcessingMetadata, UKInvoiceDataEnhanced, ValidationResults, BusinessIntelligence, ProcessingInsights, \
+    UKInvoiceResponse
 from uk_invoice_processing.transformers.mtd_data_transformer import MTDDataTransformer
 from uk_invoice_processing.validators.validators import HMRCValidator, UKAddressParser
 
@@ -520,36 +522,63 @@ class UKInvoiceProcessingService:
             job_context: Dict[str, Any],
             original_pdf_path: Optional[Path]
     ) -> Dict[str, Any]:
-        """Prepare final result dictionary."""
-        result = {
-            'status': 'success',
-            'job_id': job_context.get('job_id'),
-            'user_id': job_context.get('user_id'),
-            'extracted_data': invoice_data.to_dict(),
-            'hmrc_compliance': invoice_data.hmrc_compliance.to_dict() if invoice_data.hmrc_compliance else {},
-            'quality_metrics': {
-                'extraction_confidence': invoice_data.extraction_confidence,
-                'data_completeness': invoice_data.data_completeness_score,
-                'validation_score': invoice_data.validation_score
-            },
-            'mtd_compatible': invoice_data.mtd_compatible_data if invoice_data.mtd_compatible_data else {},
-            'metadata': {
-                'source_file': str(original_pdf_path) if original_pdf_path else None,
-                'processing_timestamp': datetime.now().isoformat(),
-                'service_version': '1.0.0'
-            }
+        """
+        Prepare enhanced UK-specialized response.
+        """
+        job_id = job_context.get('job_id', 'unknown')
+
+        # Build metadata
+        metadata = InvoiceProcessingMetadata(
+            job_id=job_context.get('job_id', 'unknown'),
+            user_id=job_context.get('user_id', 'unknown'),
+            status='success',
+            source_filename=invoice_data.source_filename,
+            page_count=invoice_data.page_count,
+            processing_time_ms=job_context.get('processing_time_ms')
+        )
+
+        # Build enhanced invoice data
+        enhanced_invoice = UKInvoiceDataEnhanced.from_uk_invoice_data(invoice_data)
+
+        # Build validation results
+        validation = ValidationResults.from_hmrc_compliance_and_invoice(
+            invoice_data.hmrc_compliance, invoice_data
+        )
+
+        # Build business intelligence
+        business_intelligence = BusinessIntelligence.from_invoice_data(invoice_data)
+
+        # Build processing insights
+        processing_insights = ProcessingInsights.from_invoice_data_and_context(
+            invoice_data, raw_text, job_context
+        )
+
+        # Build transformed data
+        transformed = {}
+        if hasattr(invoice_data, 'mtd_compatible_data') and invoice_data.mtd_compatible_data:
+            transformed['mtd_compatible'] = invoice_data.mtd_compatible_data
+
+        # Create consolidated response
+        consolidated_response = UKInvoiceResponse(
+            metadata=metadata,
+            invoice=enhanced_invoice,
+            validation=validation,
+            business_intelligence=business_intelligence,
+            processing_insights=processing_insights,
+            transformed=transformed
+        )
+
+        # Convert to dictionary
+        result_dict = consolidated_response.to_dict()
+
+        # Add legacy compatibility marker
+        result_dict['response_format'] = 'consolidated_v3'
+        result_dict['compatibility'] = {
+            'legacy_format_available': True,
+            'migration_path': 'use_consolidated=false for legacy'
         }
 
-        # Add raw data references for debugging (optional)
-        if job_context.get('debug', False):
-            result['raw_data_references'] = {
-                'text_sample': raw_text[:500],
-                'zone_count': len(invoice_data.raw_zone_assignments) if invoice_data.raw_zone_assignments else 0,
-                'entity_types': invoice_data.raw_entity_tags.get('entity_types',
-                                                                 []) if invoice_data.raw_entity_tags else []
-            }
-
-        return result
+        return result_dict
 
     async def _get_partial_results(self) -> Dict[str, Any]:
         """Get partial results for timeout cases."""
@@ -559,3 +588,4 @@ class UKInvoiceProcessingService:
             'message': 'Processing timed out',
             'data_available': False
         }
+

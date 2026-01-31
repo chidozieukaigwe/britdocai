@@ -18,6 +18,7 @@ from tests.e2e.utils.e2e_helpers import (
     assert_job_progresses,
     cleanup_test_files, wait_for_job_completion_async
 )
+pytestmark = pytest.mark.e2e
 
 
 class TestFullPipelineE2E:

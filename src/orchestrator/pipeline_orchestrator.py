@@ -101,6 +101,8 @@ class PipelineOrchestrator:
         Background processing pipeline.
         """
         # Track resources to clean up
+        import time
+        start_time = time.time()
         job_images_dir = None
 
         try:
@@ -177,15 +179,15 @@ class PipelineOrchestrator:
                     error_msg = uk_result.get('error', 'UK processing failed')
                     raise ValueError(error_msg)
 
+                processing_time_ms = int((time.time() - start_time) * 1000)
+
                 # Store result with proper structure
                 final_result = {
                     "status": "complete",
                     "result": uk_result,
                     "job_id": job_id,
-                    "extraction_summary": {
-                        "pages_processed": len(ocr_dataframes),
-                        "extraction_time": "..."  # Add timing if available
-                    }
+                    "filename": original_filename,
+                    "processing_time_ms": processing_time_ms  # Add timing
                 }
 
                 # ========== STEP 4: STORE RESULT ==========
