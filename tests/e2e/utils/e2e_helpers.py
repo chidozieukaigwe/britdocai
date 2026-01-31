@@ -9,6 +9,52 @@ from typing import List, Union, Optional
 import re
 
 
+async def wait_for_job_completion_async(
+
+        client,
+        job_id: str,
+        timeout_seconds: int = 180,
+        poll_interval: int = 5
+) -> bool:
+    """Wait for job completion with detailed logging."""
+    import time
+
+    start_time = time.time()
+    last_status = None
+
+    print(f"   Waiting for job {job_id} to complete (timeout: {timeout_seconds}s)...")
+
+    while time.time() - start_time < timeout_seconds:
+        try:
+            response = await client.get(f"/api/v1/pipeline/jobs/{job_id}/status")
+            if response.status_code == 200:
+                status_data = response.json()
+                current_status = status_data["status"]
+                current_step = status_data.get("current_step", "unknown")
+
+                # Log status changes
+                if current_status != last_status:
+                    print(f"   Status: {current_status} (step: {current_step})")
+                    last_status = current_status
+
+                if current_status == "complete":
+                    print(f"   ✓ Job completed successfully")
+                    return True
+                elif current_status == "failed":
+                    print(f"   ✗ Job failed: {status_data.get('error', 'Unknown error')}")
+                    return True  # Failed is also a terminal state
+
+            else:
+                print(f"   Error checking status: {response.status_code}")
+
+        except Exception as e:
+            print(f"   Exception checking status: {e}")
+
+        await asyncio.sleep(poll_interval)
+
+    print(f"   ✗ Timeout waiting for job {job_id}")
+    return False
+
 async def wait_for_job_completion(
         client,
         job_id: Union[str, List[str]],

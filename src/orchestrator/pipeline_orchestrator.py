@@ -2,6 +2,7 @@
 MVP Pipeline Orchestrator - connects everything together simply.
 """
 import asyncio
+import json
 import logging
 import shutil
 from pathlib import Path
@@ -176,14 +177,26 @@ class PipelineOrchestrator:
                     error_msg = uk_result.get('error', 'UK processing failed')
                     raise ValueError(error_msg)
 
+                # Store result with proper structure
+                final_result = {
+                    "status": "complete",
+                    "result": uk_result,
+                    "job_id": job_id,
+                    "extraction_summary": {
+                        "pages_processed": len(ocr_dataframes),
+                        "extraction_time": "..."  # Add timing if available
+                    }
+                }
+
                 # ========== STEP 4: STORE RESULT ==========
-                logger.debug(f"Step 3: Store result for {job_id}")
+                logger.info(f"Storing result for job {job_id}: {json.dumps(final_result)[:200]}...")
+
                 await self.job_manager.update_status(job_id, "processing", current_step="storing_results")
 
                 await self.job_manager.update_status(
                     job_id=job_id,
                     status="complete",
-                    result=uk_result
+                    result=final_result
                 )
 
                 logger.info(f"Job {job_id} completed successfully")
@@ -224,21 +237,32 @@ class PipelineOrchestrator:
         job.pop("_id", None)
         return job
 
+    # In pipeline_orchestrator.py - Update get_job_result()
     async def get_job_result(self, job_id: str) -> Union[Optional[dict[str, Union[Optional[str], Any]]], Any]:
         """Get job result if complete."""
+        logger.info(f"Getting result for job {job_id}")
+
         job = await self.job_manager.get_job(job_id)
 
         if not job:
+            logger.warning(f"Job {job_id} not found")
             return None
 
+        logger.info(f"Job {job_id} status: {job.get('status')}, has_result: {'result' in job}")
+
         if job.get("status") != "complete":
+            status_msg = job.get("status")
+            logger.info(f"Job {job_id} not complete: {status_msg}")
             return {
-                "status": job.get("status"),
-                "message": "Job still processing" if job.get("status") == "processing" else "Job failed",
+                "status": status_msg,
+                "message": "Job still processing" if status_msg == "processing" else "Job failed",
                 "error": job.get("error")
             }
 
-        return job.get("result", {})
+        result = job.get("result", {})
+        logger.info(f"Job {job_id} result type: {type(result)}, empty: {not result}")
+
+        return result
 
     @staticmethod
     async def cleanup_job_file(file_path: Path, job_id: str):

@@ -8,17 +8,9 @@ from datetime import datetime
 from typing import Dict, Any, Optional, List
 from enum import Enum
 
+from orchestrator.models.job_models import JobStatus
+
 logger = logging.getLogger("mvp.job_manager")
-
-
-class JobStatus(str, Enum):
-    """Simple job status tracking"""
-    PENDING = "pending"
-    PROCESSING = "processing"
-    COMPLETE = "complete"
-    FAILED = "failed"
-    CANCELLED = "cancelled"
-
 
 class JobManager:
     """
@@ -76,10 +68,13 @@ class JobManager:
 
         if current_step:
             update_data["current_step"] = current_step
-        if result:
+        if result is not None:
             update_data["result"] = result
         if error:
             update_data["error"] = error
+        elif status == "complete" and result is None:
+            # Ensure complete jobs have at least empty result
+            update_data["result"] = {}
 
         # FIX: Explicitly check for None
         if self.collection is not None:
@@ -101,6 +96,7 @@ class JobManager:
             return None
 
         job = await self.collection.find_one({"job_id": job_id})
+
         if job:
             # Convert ObjectId to string
             job["_id"] = str(job["_id"])

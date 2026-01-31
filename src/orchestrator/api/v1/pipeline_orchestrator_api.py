@@ -9,11 +9,13 @@ import tempfile
 import uuid
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, UploadFile, File, Form, status, Query
 from fastapi.responses import JSONResponse
 
 from ocr_engine.utils.file_path_sanitizer import FilePathSanitizer
+from orchestrator.models.job_models import JobStatusResponse
 from orchestrator.pipeline_orchestrator import PipelineOrchestrator
 from ocr_engine.config.dependencies import get_pipeline_orchestrator, get_file_virus_scanner
 
@@ -308,7 +310,9 @@ async def get_job_status(
                 detail="You don't have permission to view this job"
             )
 
-        return JSONResponse(job_status)
+        response_model = JobStatusResponse.from_mongo_doc(job_status)
+
+        return JSONResponse(response_model.model_dump())
 
     except HTTPException:
         raise
@@ -367,7 +371,9 @@ async def get_job_result(
                     headers={"Retry-After": "5"}
                 )
 
-        return JSONResponse(result)
+        serialized_result = serialize_for_json(result)
+
+        return JSONResponse(serialized_result)
 
     except HTTPException:
         raise
@@ -380,3 +386,13 @@ async def health_check():
     """Health check."""
     return JSONResponse({"status": "healthy", "service": "britdocai"})
 
+def serialize_for_json(obj: Any) -> Any:
+    """Recursively serialize objects for JSON response."""
+    if isinstance(obj, datetime):
+        return obj.isoformat()
+    elif isinstance(obj, dict):
+        return {k: serialize_for_json(v) for k, v in obj.items()}
+    elif isinstance(obj, list):
+        return [serialize_for_json(item) for item in obj]
+    else:
+        return obj

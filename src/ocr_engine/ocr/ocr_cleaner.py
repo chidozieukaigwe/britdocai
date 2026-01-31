@@ -574,6 +574,5 @@ class OCRCleaner:
         # PSM 4: Assume a single column of text of variable sizes
         # OEM 3: Default OCR engine mode
         # Additional config for UK: Include GBP symbol recognition
-        return '--psm 4 --oem 3 -c tessedit_char_whitelist=0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ£.,-:/\'\" '
-
+        return '--psm 4 --oem 3'
 
