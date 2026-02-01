@@ -175,7 +175,9 @@ class PipelineOrchestrator:
                     original_pdf_path=pdf_path
                 )
 
-                if uk_result.get('status') != 'success':
+                metadata = uk_result.get("metadata")
+
+                if metadata['processing']['status'] != 'success':
                     error_msg = uk_result.get('error', 'UK processing failed')
                     raise ValueError(error_msg)
 

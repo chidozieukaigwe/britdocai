@@ -207,6 +207,9 @@ class UKInvoiceProcessingService:
             logger.debug(f"Phase 5: MTD transformation for job {job_id}")
             enhanced_data = await self._transform_to_mtd(enhanced_data)
 
+        page_count = len(ocr_dataframes) if ocr_dataframes else 1
+        enhanced_data.page_count = page_count
+
         # Prepare final result
         return self._prepare_final_result(
             enhanced_data, raw_text, job_context, original_pdf_path

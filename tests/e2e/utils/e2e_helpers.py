@@ -5,7 +5,7 @@ import asyncio
 import time
 import json
 from datetime import datetime
-from typing import List, Union, Optional
+from typing import List, Union, Optional, Dict, Any
 import re
 
 
@@ -244,3 +244,140 @@ def cleanup_test_files(file_paths: List[str]):
                 os.remove(path)
         except Exception:
             pass
+
+
+def validate_consolidated_response_structure(response_data: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Validate the structure of a consolidated UK invoice response.
+
+    Returns a dictionary with validation results.
+    """
+    validation_results = {
+        "passed": True,
+        "errors": [],
+        "warnings": [],
+        "sections_present": {},
+        "uk_specific_checks": {}
+    }
+
+    try:
+        # Check top-level structure
+        required_sections = [
+            "metadata", "invoice", "validation",
+            "business_intelligence", "processing_insights", "transformed"
+        ]
+
+        for section in required_sections:
+            if section in response_data:
+                validation_results["sections_present"][section] = True
+            else:
+                validation_results["sections_present"][section] = False
+                validation_results["errors"].append(f"Missing required section: {section}")
+                validation_results["passed"] = False
+
+        # If basic structure is wrong, skip detailed validation
+        if not validation_results["passed"]:
+            return validation_results
+
+        # Validate metadata
+        metadata = response_data["metadata"]
+        if "processing" not in metadata:
+            validation_results["errors"].append("Missing 'processing' in metadata")
+            validation_results["passed"] = False
+
+        if "source" not in metadata:
+            validation_results["warnings"].append("Missing 'source' in metadata")
+
+        # Validate invoice structure
+        invoice = response_data["invoice"]
+        required_invoice_sections = ["legal", "entities", "transaction"]
+
+        for section in required_invoice_sections:
+            if section not in invoice:
+                validation_results["errors"].append(f"Missing invoice section: {section}")
+                validation_results["passed"] = False
+
+        # Validate UK-specific fields if present
+        if "legal" in invoice and "vat_information" in invoice["legal"]:
+            vat_info = invoice["legal"]["vat_information"]
+
+            # Check for UK VAT number format
+            vat_number = vat_info.get("vat_number")
+            if vat_number and not vat_number.upper().startswith("GB"):
+                validation_results["warnings"].append(f"VAT number may not be UK format: {vat_number}")
+
+            # Check currency
+            if "monetary" in invoice["legal"]:
+                currency = invoice["legal"]["monetary"].get("currency")
+                if currency and currency.upper() != "GBP":
+                    validation_results["warnings"].append(f"Currency is not GBP: {currency}")
+
+        # Validate validation section
+        validation_section = response_data["validation"]
+        required_validation_parts = ["hmrc_compliance", "quality_scores", "issues"]
+
+        for part in required_validation_parts:
+            if part not in validation_section:
+                validation_results["errors"].append(f"Missing validation part: {part}")
+                validation_results["passed"] = False
+
+        # Validate business intelligence
+        business_intel = response_data["business_intelligence"]
+        required_bi_parts = ["accounting", "cash_flow", "supplier_insights", "vat_optimization"]
+
+        for part in required_bi_parts:
+            if part not in business_intel:
+                validation_results["warnings"].append(f"Missing business intelligence part: {part}")
+
+        # Validate processing insights
+        processing = response_data["processing_insights"]
+        if "extraction_summary" not in processing:
+            validation_results["errors"].append("Missing extraction_summary in processing_insights")
+            validation_results["passed"] = False
+
+        # Check for UK specialization flag
+        if (metadata.get("processing", {}).get("uk_specialized") is not True and
+                response_data.get("response_format") != "consolidated"):
+            validation_results["warnings"].append("Response may not be UK-specialized")
+
+    except Exception as e:
+        validation_results["passed"] = False
+        validation_results["errors"].append(f"Validation error: {str(e)}")
+
+    return validation_results
+
+
+async def validate_consolidated_response(
+        async_client,
+        job_id: str,
+        expected_format: str = "consolidated"
+) -> Dict[str, Any]:
+    """
+    Get and validate a consolidated response for a job.
+
+    Returns the validated response data and validation results.
+    """
+    # Get response in consolidated format
+    response = await async_client.get(
+        f"/api/v1/pipeline/jobs/{job_id}/result",
+        params={"format": expected_format}
+    )
+
+    if response.status_code != 200:
+        return {
+            "valid": False,
+            "error": f"Failed to get response: HTTP {response.status_code}",
+            "response_data": None,
+            "validation_results": None
+        }
+
+    response_data = response.json()
+
+    # Validate structure
+    validation_results = validate_consolidated_response_structure(response_data)
+
+    return {
+        "valid": validation_results["passed"],
+        "response_data": response_data,
+        "validation_results": validation_results
+    }

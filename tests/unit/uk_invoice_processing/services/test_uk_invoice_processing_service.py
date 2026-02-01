@@ -131,8 +131,6 @@ class TestDataFormatHandling:
             job_context={'job_id': 'test-1', 'user_id': 'user-1'}
         )
 
-        print(json.dumps(result, indent=2))
-
         assert result['status'] in ['success', 'minimal', 'partial']
         assert 'job_id' in result
         assert 'extracted_data' in result
