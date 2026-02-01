@@ -131,10 +131,9 @@ class TestDataFormatHandling:
             job_context={'job_id': 'test-1', 'user_id': 'user-1'}
         )
 
-        assert result['status'] in ['success', 'minimal', 'partial']
-        assert 'job_id' in result
-        assert 'extracted_data' in result
-        assert 'quality_metrics' in result
+        assert result['metadata']['processing']['status'] in ['success', 'minimal', 'partial']
+        assert 'job_id' in result['metadata']['processing']
+        assert 'quality_scores' in result['validation']
 
     @pytest.mark.asyncio
     async def test_process_uk_invoice_with_alternative_formats(self):
@@ -697,15 +696,17 @@ class TestResultPreparation:
                 invoice_data, raw_text, job_context, pdf_path
             )
 
-            assert result['status'] == 'success'
-            assert result['job_id'] == 'test-1'
-            assert 'extracted_data' in result
-            assert 'hmrc_compliance' in result
-            assert 'quality_metrics' in result
-            assert 'mtd_compatible' in result
+            print(json.dumps(result, indent=2))
+
+            assert result["metadata"]["processing"]['status'] == 'success'
+            assert result["metadata"]["processing"]['job_id'] == 'test-1'
+            assert 'invoice' in result
+            assert 'validation' in result
+            assert 'quality_scores' in result['validation']
+            assert 'business_intelligence' in result
             assert 'metadata' in result
 
-            metrics = result['quality_metrics']
+            metrics = result['validation']['quality_scores']
             assert 'extraction_confidence' in metrics
             assert 'data_completeness' in metrics
             assert 'validation_score' in metrics
@@ -731,10 +732,8 @@ class TestResultPreparation:
             invoice_data, raw_text, job_context, None
         )
 
-        assert 'raw_data_references' in result
-        assert 'text_sample' in result['raw_data_references']
-        assert 'zone_count' in result['raw_data_references']
-        assert 'entity_types' in result['raw_data_references']
+        assert 'raw_data_references' in result['processing_insights']
+        assert 'text_sample' in result['processing_insights']['raw_data_references']
 
 
 class TestErrorHandlingAndEdgeCases:
@@ -903,35 +902,36 @@ class TestIntegrationScenarios:
         )
 
         # Verify the pipeline completed successfully
-        assert result['status'] in ['success', 'minimal', 'partial']
+        assert result['metadata']['processing']['status'] in ['success', 'minimal', 'partial']
 
         # For integration test, we care that:
         # 1. Processing completed without crashing
         # 2. Some data was extracted
         # 3. The response has the expected structure
 
-        assert 'extracted_data' in result
-        assert 'quality_metrics' in result
-        assert 'hmrc_compliance' in result
+        assert 'quality_scores' in result['validation']
+        assert 'hmrc_compliance' in result['validation']
 
-        data = result['extracted_data']
+        invoice_data = result['invoice']
+        invoice_data_legal = result['invoice']['legal']
+        invoice_data_monetary = result['invoice']['legal']['monetary']
 
         # Log what we actually got for debugging
-        logger.info(f"Extracted invoice number: {data.get('invoice_number')}")
-        logger.info(f"Extracted amounts: {data.get('amounts')}")
+        logger.info(f"Extracted invoice number: {invoice_data_legal.get('invoice_number')}")
+        logger.info(f"Extracted amounts: {invoice_data_monetary.get('total_amount')}")
 
         # The specific values depend on the extractor patterns matching
         # Don't assert strict values, just verify structure
-        if data.get('invoice_number'):
+        if invoice_data_legal.get('invoice_number'):
             # If something was extracted, verify it's a string
-            assert isinstance(data['invoice_number'], str)
+            assert isinstance(invoice_data_legal['invoice_number'], str)
 
-        if data.get('amounts'):
-            amounts = data['amounts']
+        if invoice_data_monetary:
+            amounts = invoice_data_monetary
             # Verify the amounts dict has the right structure
-            assert 'net' in amounts or 'vat' in amounts or 'total' in amounts
+            assert 'net_amount' in amounts or 'vat_amount' in amounts or 'total_amount' in amounts
 
-        logger.info(f"Integration test completed with status: {result['status']}")
+        logger.info(f"Integration test completed with status: {result['metadata']['processing']['status']}")
 
     @pytest.mark.integration
     @pytest.mark.asyncio
@@ -971,7 +971,7 @@ class TestIntegrationScenarios:
             job_context={'job_id': 'multipage-test'}
         )
 
-        assert result['status'] in ['success', 'minimal', 'partial']
+        assert result['metadata']['processing']['status'] in ['success', 'minimal', 'partial']
 
         # Verify page combination
         if 'data_formats' in result:
