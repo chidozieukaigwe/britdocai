@@ -32,6 +32,7 @@ from ocr_engine.utils.file_path_sanitizer import FilePathSanitizer
 # ==================== TEST CONFIGURATION ====================
 
 pytestmark = pytest.mark.asyncio
+pytestmark = pytest.mark.unit
 
 # ==================== FIXTURES ====================
 

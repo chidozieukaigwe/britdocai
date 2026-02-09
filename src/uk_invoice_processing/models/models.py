@@ -154,15 +154,24 @@ class ContactInfo:
         if not self.phone:
             return False
 
-        # Remove spaces, hyphens, parentheses
-        clean_phone = re.sub(r'[\s\-\(\)]', '', self.phone)
+        # Remove all non-digit characters except leading +
+        clean_phone = re.sub(r'[^\d\+]', '', self.phone)
+
+        # Remove leading zeros after country code (common in UK formatting)
+        clean_phone = re.sub(r'^\+440', '+44', clean_phone)
 
         # UK phone patterns
         patterns = [
-            r'^\+44\d{10}$',  # International format
-            r'^0\d{10}$',  # National format
+            r'^\+44\d{10}$',  # International format: +44 followed by 10 digits
+            r'^0\d{10}$',  # National format: 0 followed by 10 digits
             r'^0\d{9}$',  # Some numbers are 10 digits including 0
-            r'^0\d{4}\d{6}$'  # Area code + number
+            r'^\+44\d{9}$',  # International format for shorter numbers
+            r'^0\d{8}$',  # 9-digit numbers including 0
+            r'^\+44\d{8}$',  # International 8-digit
+            r'^0800\d{6,7}$',  # Freephone numbers
+            r'^0845\d{6,7}$',  # Local rate numbers
+            r'^0870\d{6,7}$',  # National rate numbers
+            r'^09\d{8,9}$',  # Premium rate numbers
         ]
 
         return any(re.match(pattern, clean_phone) for pattern in patterns)
@@ -402,15 +411,18 @@ class UKInvoiceData:
         required_fields = [
             self.invoice_number,
             self.invoice_date,
-            self.supplier.name,
-            self.supplier.address.to_string() if self.supplier.address else None,
-            self.customer.name,
+            self.supplier.name if self.supplier else None,
+            self.supplier.address.to_string() if self.supplier and self.supplier.address else None,
+            self.customer.name if self.customer else None,
             self.total_amount,
             self.vat_amount,
             self.net_amount
         ]
 
-        filled_fields = sum(1 for field in required_fields if field is not None)
+        # Count fields that are not None AND not empty string
+        filled_fields = sum(1 for field in required_fields
+                            if field is not None and field != "")
+
         self.data_completeness_score = (filled_fields / len(required_fields)) * 100
 
     def to_mtd_format(self) -> Dict[str, Any]:
@@ -1341,174 +1353,3 @@ class UKInvoiceResponse:
             },
             "transformed": self.transformed
         }
-
-    @classmethod
-    def from_legacy_format(
-            cls,
-            legacy_data: Dict[str, Any],
-            job_context: Dict[str, Any],
-            raw_text: Optional[str] = None
-    ) -> 'UKInvoiceResponse':
-        """Convert from legacy scattered format to consolidated format."""
-
-        # Extract UKInvoiceData from legacy format
-        invoice_data = cls._extract_invoice_data_from_legacy(legacy_data)
-
-        # Extract HMRC compliance
-        hmrc_compliance = None
-        if "hmrc_compliance" in legacy_data:
-            hmrc_compliance = HMRCComplianceResult(
-                passed=legacy_data["hmrc_compliance"].get("passed", False),
-                missing_required_fields=legacy_data["hmrc_compliance"].get("missing_required_fields", []),
-                validation_errors=legacy_data["hmrc_compliance"].get("validation_errors", []),
-                warnings=legacy_data["hmrc_compliance"].get("warnings", []),
-                tax_point_valid=legacy_data["hmrc_compliance"].get("tax_point_valid", False),
-                vat_number_valid=legacy_data["hmrc_compliance"].get("vat_number_valid", False),
-                currency_valid=legacy_data["hmrc_compliance"].get("currency_valid", False)
-            )
-
-        # Build metadata
-        metadata = InvoiceProcessingMetadata(
-            job_id=job_context.get("job_id", legacy_data.get("job_id", "unknown")),
-            user_id=job_context.get("user_id", legacy_data.get("user_id", "unknown")),
-            status=legacy_data.get("status", "unknown"),
-            source_filename=invoice_data.source_filename,
-            page_count=invoice_data.page_count
-        )
-
-        # Build enhanced invoice data
-        enhanced_invoice = UKInvoiceDataEnhanced.from_uk_invoice_data(invoice_data)
-
-        # Build validation results
-        validation = ValidationResults.from_hmrc_compliance_and_invoice(hmrc_compliance, invoice_data)
-
-        # Build business intelligence
-        business_intelligence = BusinessIntelligence.from_invoice_data(invoice_data)
-
-        # Build processing insights
-        processing_insights = ProcessingInsights.from_invoice_data_and_context(
-            invoice_data, raw_text, job_context
-        )
-
-        # Build transformed data
-        transformed = {}
-        if "mtd_compatible" in legacy_data:
-            transformed["mtd_compatible"] = legacy_data["mtd_compatible"]
-
-        return cls(
-            metadata=metadata,
-            invoice=enhanced_invoice,
-            validation=validation,
-            business_intelligence=business_intelligence,
-            processing_insights=processing_insights,
-            transformed=transformed
-        )
-
-    @staticmethod
-    def _extract_invoice_data_from_legacy(legacy_data: Dict[str, Any]) -> UKInvoiceData:
-        """Extract UKInvoiceData from legacy format."""
-
-        extracted_data = legacy_data.get("extracted_data", {})
-
-        # Parse dates
-        invoice_date = None
-        if extracted_data.get("invoice_date"):
-            try:
-                invoice_date = datetime.fromisoformat(extracted_data["invoice_date"].replace('Z', '+00:00'))
-            except:
-                pass
-
-        tax_point_date = None
-        if extracted_data.get("tax_point_date"):
-            try:
-                tax_point_date = datetime.fromisoformat(extracted_data["tax_point_date"].replace('Z', '+00:00'))
-            except:
-                pass
-
-        due_date = None
-        if extracted_data.get("due_date"):
-            try:
-                due_date = datetime.fromisoformat(extracted_data["due_date"].replace('Z', '+00:00'))
-            except:
-                pass
-
-        # Parse amounts
-        net_amount = Decimal(str(extracted_data.get("amounts", {}).get("net", 0))) if extracted_data.get("amounts",
-                                                                                                         {}).get(
-            "net") else None
-        vat_amount = Decimal(str(extracted_data.get("amounts", {}).get("vat", 0))) if extracted_data.get("amounts",
-                                                                                                         {}).get(
-            "vat") else None
-        total_amount = Decimal(str(extracted_data.get("amounts", {}).get("total", 0))) if extracted_data.get("amounts",
-                                                                                                             {}).get(
-            "total") else None
-
-        # Build supplier
-        supplier_data = extracted_data.get("supplier", {})
-        supplier_address = UKAddress(
-            raw_address=supplier_data.get("address", ""),
-            postcode=extracted_data.get("supplier_postcode")  # If available in other formats
-        )
-
-        supplier_contact = ContactInfo(
-            email=supplier_data.get("contact", {}).get("email"),
-            phone=supplier_data.get("contact", {}).get("phone")
-        )
-
-        supplier = UKBusinessEntity(
-            name=supplier_data.get("name"),
-            vat_number=supplier_data.get("vat_number"),
-            address=supplier_address,
-            contact=supplier_contact
-        )
-
-        # Build customer
-        customer_data = extracted_data.get("customer", {})
-        customer_address = UKAddress(
-            raw_address=customer_data.get("address", "")
-        )
-
-        customer_contact = ContactInfo(
-            email=customer_data.get("contact", {}).get("email"),
-            phone=customer_data.get("contact", {}).get("phone")
-        )
-
-        customer = UKBusinessEntity(
-            name=customer_data.get("name"),
-            vat_number=customer_data.get("vat_number"),
-            address=customer_address,
-            contact=customer_contact
-        )
-
-        # Build HMRC compliance
-        hmrc_compliance_data = legacy_data.get("hmrc_compliance", {})
-        hmrc_compliance = HMRCComplianceResult(
-            passed=hmrc_compliance_data.get("passed", False),
-            missing_required_fields=hmrc_compliance_data.get("missing_required_fields", []),
-            validation_errors=hmrc_compliance_data.get("validation_errors", []),
-            warnings=hmrc_compliance_data.get("warnings", []),
-            tax_point_valid=hmrc_compliance_data.get("tax_point_valid", False),
-            vat_number_valid=hmrc_compliance_data.get("vat_number_valid", False),
-            currency_valid=hmrc_compliance_data.get("currency_valid", False)
-        )
-
-        return UKInvoiceData(
-            invoice_number=extracted_data.get("invoice_number"),
-            invoice_date=invoice_date,
-            tax_point_date=tax_point_date,
-            vat_number=extracted_data.get("vat_number"),
-            vat_number_validated=extracted_data.get("vat_number_validated", False),
-            supplier=supplier,
-            customer=customer,
-            net_amount=net_amount,
-            vat_amount=vat_amount,
-            total_amount=total_amount,
-            currency=extracted_data.get("amounts", {}).get("currency", "GBP"),
-            line_items=[],  # Would need proper parsing
-            due_date=due_date,
-            source_filename=legacy_data.get("metadata", {}).get("source_file"),
-            page_count=1,
-            hmrc_compliance=hmrc_compliance,
-            extraction_confidence=extracted_data.get("extraction_confidence", 0.0),
-            data_completeness_score=extracted_data.get("data_completeness", 0.0)
-        )
