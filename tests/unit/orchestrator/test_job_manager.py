@@ -16,6 +16,8 @@ from pymongo.errors import PyMongoError
 from orchestrator.models.job_models import JobStatus
 from orchestrator.job_manager import JobManager
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def mock_collection():

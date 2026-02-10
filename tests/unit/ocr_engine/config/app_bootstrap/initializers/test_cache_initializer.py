@@ -46,19 +46,20 @@ class TestCacheInitializer:
         infrastructure_registry.clear()
 
     @pytest.fixture
-    def mock_redis_pool(self):
-        """Mock Redis connection pool"""
-        pool = MagicMock()
-        pool.disconnect = AsyncMock()
-        return pool
-
-    @pytest.fixture
     def mock_redis_client(self):
         """Mock Redis client"""
-        client = MagicMock()
+        client = AsyncMock()  # Use AsyncMock instead of MagicMock
         client.ping = AsyncMock(return_value=True)
-        client.close = AsyncMock()
+        client.aclose = AsyncMock()  # Add aclose method
+        client.close = AsyncMock()  # Keep close method
         return client
+
+    @pytest.fixture
+    def mock_redis_pool(self):
+        """Mock Redis connection pool"""
+        pool = AsyncMock()  # Use AsyncMock instead of MagicMock
+        pool.disconnect = AsyncMock()
+        return pool
 
     class TestInitialization:
         """Tests for initialize() method"""
@@ -242,10 +243,12 @@ class TestCacheInitializer:
         async def test_shutdown_success(self, initializer):
             """Test successful shutdown"""
             # Setup registry with mocks
-            mock_client = MagicMock()
+            mock_client = AsyncMock()  # Use AsyncMock so it can be awaited
+            # Add both aclose and close methods to be safe
+            mock_client.aclose = AsyncMock()
             mock_client.close = AsyncMock()
 
-            mock_pool = MagicMock()
+            mock_pool = AsyncMock()  # Use AsyncMock for pool too
             mock_pool.disconnect = AsyncMock()
 
             infrastructure_registry.register("redis_client", mock_client)
@@ -254,19 +257,32 @@ class TestCacheInitializer:
             await initializer.shutdown()
 
             # Verify cleanup was called
-            mock_client.close.assert_called_once()
+            # The code tries aclose() first
+            mock_client.aclose.assert_called_once()
             mock_pool.disconnect.assert_called_once()
+
+            # Verify registry was cleaned
+            assert infrastructure_registry.get("redis_client") is None
+            assert infrastructure_registry.get("redis_pool") is None
+            assert infrastructure_registry.get("redis_config") is None
 
         @pytest.mark.asyncio
         async def test_shutdown_partial_cleanup(self, initializer):
             """Test shutdown when only client exists"""
-            mock_client = MagicMock()
+            # Create mock client with proper async methods
+            mock_client = AsyncMock()
+            # Add both aclose and close methods
+            mock_client.aclose = AsyncMock()
             mock_client.close = AsyncMock()
+
             infrastructure_registry.register("redis_client", mock_client)
 
             await initializer.shutdown()
 
-            mock_client.close.assert_called_once()
+            # The code tries aclose() first, then close()
+            mock_client.aclose.assert_called_once()
+            # close() might not be called if aclose() succeeds
+            # mock_client.close.assert_called_once()  # This might not be called
 
         @pytest.mark.asyncio
         async def test_shutdown_with_no_components(self, initializer, caplog):
@@ -281,12 +297,15 @@ class TestCacheInitializer:
         @pytest.mark.asyncio
         async def test_shutdown_exception_handling(self, initializer):
             """Test shutdown handles exceptions gracefully"""
-            mock_client = MagicMock()
-            mock_client.close = AsyncMock(side_effect=Exception("Close failed"))
+            mock_client = AsyncMock()
+            mock_client.aclose = AsyncMock(side_effect=Exception("Close failed"))
             infrastructure_registry.register("redis_client", mock_client)
 
             # Should not raise exception
             await initializer.shutdown()
+
+            # Verify aclose was called (even though it failed)
+            mock_client.aclose.assert_called_once()
 
     class TestHealthCheck:
         """Tests for health_check() method"""
@@ -426,11 +445,12 @@ class TestCacheInitializer:
             initializer = CacheInitializer(config=mock_config)
 
             # Mock Redis
-            mock_pool = MagicMock()
+            mock_pool = AsyncMock()
             mock_pool.disconnect = AsyncMock()
 
-            mock_client = MagicMock()
+            mock_client = AsyncMock()
             mock_client.ping = AsyncMock(return_value=True)
+            mock_client.aclose = AsyncMock()
             mock_client.close = AsyncMock()
 
             with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url',
@@ -447,7 +467,9 @@ class TestCacheInitializer:
 
                     # 3. Shutdown
                     await initializer.shutdown()
-                    mock_client.close.assert_called_once()
+                    # The code tries aclose() first
+                    mock_client.aclose.assert_called_once()
+                    # disconnect() should be called on pool
                     mock_pool.disconnect.assert_called_once()
 
         @pytest.mark.asyncio

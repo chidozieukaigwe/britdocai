@@ -52,6 +52,11 @@ class InfrastructureRegistry:
             self._clients.clear()
             self._initialized = False
 
+    def deregister(self, name: str) -> Optional[Any]:
+        """Remove an infrastructure client from registry"""
+        with self._lock:
+            return self._clients.pop(name, None)
+
 
 # Global registry instance
 infrastructure_registry = InfrastructureRegistry()

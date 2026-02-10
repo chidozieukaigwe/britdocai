@@ -15,6 +15,8 @@ import pandas as pd
 from orchestrator.models.job_models import JobStatus
 from orchestrator.pipeline_orchestrator import PipelineOrchestrator
 
+pytestmark = pytest.mark.unit
+
 
 # ===== FIXTURES =====
 @pytest.fixture

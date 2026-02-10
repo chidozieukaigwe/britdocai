@@ -17,6 +17,8 @@ import numpy as np
 from orchestrator.pdf_extractor import PDFExtractor
 from ocr_engine.ocr.ocr_cleaner import OCRCleaner
 
+pytestmark = pytest.mark.unit
+
 
 # ==================== FIXTURES ====================
 @pytest.fixture

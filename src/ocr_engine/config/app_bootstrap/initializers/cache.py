@@ -56,13 +56,13 @@ class CacheInitializer(ComponentInitializer):
             }
 
     # In cache.py (assuming similar structure)
+    # In cache.py - Fixed shutdown method
     async def shutdown(self):
         """Close Redis connection"""
         try:
-            # Try registry first, then local reference
+            # Try registry first
             client = infrastructure_registry.get("redis_client")
-            if not client and self._client:
-                client = self._client
+            pool = infrastructure_registry.get("redis_pool")
 
             if client:
                 # Use aclose() instead of close() for newer versions
@@ -73,9 +73,16 @@ class CacheInitializer(ComponentInitializer):
                 else:
                     logger.warning(f"Redis client doesn't have close/aclose method: {type(client)}")
 
-                logger.info("Redis connection closed")
-            else:
-                logger.warning("No Redis client to close")
+                logger.info("Redis client connection closed")
+
+            if pool and hasattr(pool, 'disconnect') and callable(pool.disconnect):
+                await pool.disconnect()
+                logger.info("Redis pool disconnected")
+
+            # Clean up registry
+            infrastructure_registry.deregister("redis_client")
+            infrastructure_registry.deregister("redis_pool")
+            infrastructure_registry.deregister("redis_config")
 
         except Exception as e:
             logger.error(f"Error closing Redis connection: {str(e)}")
