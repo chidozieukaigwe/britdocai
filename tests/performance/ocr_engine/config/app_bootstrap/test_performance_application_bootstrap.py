@@ -9,6 +9,7 @@ from ocr_engine.config.factory import AppConfig, Environment
 
 from ocr_engine.config.app_bootstrap.application_bootstrap import ApplicationBootstrap
 
+pytestmark = pytest.mark.performance
 
 class TestPerformanceBootstrap:
     """Performance tests for ApplicationBootstrap"""

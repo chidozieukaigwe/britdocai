@@ -25,7 +25,6 @@ class TestFullPipelineE2E:
     """Complete end-to-end pipeline tests"""
 
     @pytest.mark.e2e
-    @pytest.mark.slow
     @pytest.mark.asyncio
     async def test_complete_invoice_processing_flow(
             self,
@@ -156,7 +155,6 @@ class TestFullPipelineE2E:
         }
 
     @pytest.mark.e2e
-    @pytest.mark.slow
     @pytest.mark.asyncio
     async def test_consolidated_response_structure_validation(
             self,
@@ -1151,7 +1149,6 @@ class TestFullPipelineE2E:
             pytest.fail(f"Concurrent test failed: {issues}")
 
     @pytest.mark.e2e
-    @pytest.mark.stress
     @pytest.mark.asyncio
     async def test_high_volume_processing(
             self,

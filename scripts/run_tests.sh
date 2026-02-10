@@ -25,8 +25,10 @@ fi
 API_URL=${API_URL:-$DEFAULT_API_URL}
 MAX_WAIT=${MAX_WAIT:-180}
 WAIT_INTERVAL=${WAIT_INTERVAL:-5}
-INTEGRATION_ONLY=${INTEGRATION_ONLY:-"true"}  # Default to integration tests for this script
+INTEGRATION_ONLY=${INTEGRATION_ONLY:-"false"}  # Default to integration tests for this script
 UNIT_ONLY=${UNIT_ONLY:-"false"}
+E2E_ONLY=${E2E_ONLY:-"false"}
+PERFORMANCE_ONLY=${PERFORMANCE_ONLY:-"false"}
 
 echo "Detected environment:"
 echo "  Inside Docker: $INSIDE_DOCKER"
@@ -37,6 +39,12 @@ echo "  Container hostname: $(hostname)"
 if [ "$INTEGRATION_ONLY" = "true" ]; then
     echo "📋 Running INTEGRATION tests only"
     PYTEST_ARGS="tests/integration/ -v -s -m integration --tb=short"
+elif [ "$E2E_ONLY" = "true" ]; then
+    echo "📋 Running E2E tests only"
+    PYTEST_ARGS="tests/e2e/ -v -s -m e2e --tb=short"
+elif [ "$PERFORMANCE_ONLY" = "true" ]; then
+    echo "📋 Running PERFORMANCE tests only"
+    PYTEST_ARGS="tests/performance/ -v -s -m e2e --tb=short"
 elif [ "$UNIT_ONLY" = "true" ]; then
     echo "📋 Running UNIT tests only"
     PYTEST_ARGS="tests/unit/ -v -s -m unit --tb=short"
@@ -51,6 +59,7 @@ fi
 echo "Environment:"
 echo "  API_URL: $API_URL"
 echo "  INTEGRATION_ONLY: $INTEGRATION_ONLY"
+echo "  E2E_ONLY: $E2E_ONLY"
 echo "  UNIT_ONLY: $UNIT_ONLY"
 echo "  PYTEST_ARGS: $PYTEST_ARGS"
 
@@ -186,8 +195,8 @@ wait_for_service() {
     return 1
 }
 
-# Only wait for services if running integration tests
-if [ "$INTEGRATION_ONLY" = "true" ] || [ "$UNIT_ONLY" = "false" ]; then
+# Only wait for services if running e2e,integration and performance tests
+if ["$PERFORMANCE_ONLY" = "true"] || ["$E2E_ONLY" = "true"] || [ "$INTEGRATION_ONLY" = "true" ] || [ "$UNIT_ONLY" = "false" ]; then
     echo "⏳ Checking services for integration tests..."
 
     # Wait for API
@@ -228,6 +237,12 @@ if [ "$INTEGRATION_ONLY" = "true" ] || [ "$UNIT_ONLY" = "false" ]; then
 else
     echo "⏭️  Skipping service checks for unit tests"
 fi
+
+# Clear Python cache to avoid import conflicts
+echo "Clearing Python cache..."
+find /app -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
+find /app -type f -name "*.pyc" -delete 2>/dev/null || true
+find /app -type f -name "*.pyo" -delete 2>/dev/null || true
 
 # Run tests
 echo "🧪 Running tests: pytest $PYTEST_ARGS"

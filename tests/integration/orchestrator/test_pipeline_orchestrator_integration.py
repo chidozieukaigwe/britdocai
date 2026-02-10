@@ -33,8 +33,6 @@ from uk_invoice_processing.services.uk_invoice_processing_service import UKInvoi
 
 # ===== TEST CONFIGURATION =====
 pytestmark = pytest.mark.integration
-pytestmark = pytest.mark.asyncio
-
 
 # ===== IN-MEMORY MONGO IMPLEMENTATION =====
 

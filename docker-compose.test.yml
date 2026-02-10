@@ -96,12 +96,14 @@ services:
       - EMAIL_VERIFICATION_ENABLED=false  # Disable for easier testing
       - DISABLE_EMAIL_VERIFICATION=true   # Additional flag
       # Test runner specific
-      - PYTEST_MARKERS=integration,unit,docker,slow
+      - PYTEST_MARKERS=integration,unit,docker,slow,e2e,performance
+      - INTEGRATION_ONLY=true
+      - E2E_ONLY=true
+      - PERFORMANCE_ONLY=true
       - MAX_WAIT=180  # 3 minutes
       - WAIT_INTERVAL=5
       - CHECK_MONGODB=true
       - CHECK_REDIS=true
-      - INTEGRATION_ONLY=true  # Run integration tests by default
       - CLEAN_TEST_DB=true
       # Coverage reporting
       - COVERAGE_FILE=/app/.coverage
@@ -116,7 +118,7 @@ services:
     networks:
       - test-network
     working_dir: /app
-    command: /app/scripts/run_integration_tests.sh
+    command: /app/scripts/run_tests.sh
 
   test-python39:
     build:
@@ -162,12 +164,14 @@ services:
       - EMAIL_VERIFICATION_ENABLED=false  # Disable for easier testing
       - DISABLE_EMAIL_VERIFICATION=true   # Additional flag
       # Test runner specific
-      - PYTEST_MARKERS=integration,unit,docker,slow
+      - PYTEST_MARKERS=integration,unit,docker,slow,e2e,performance
       - MAX_WAIT=180  # 3 minutes
       - WAIT_INTERVAL=5
       - CHECK_MONGODB=true
       - CHECK_REDIS=true
       - INTEGRATION_ONLY=false  # Changed: Run unit tests for Python 3.9
+      - E2E_ONLY=false
+      - PERFORMANCE_ONLY=false
       - UNIT_ONLY=true         # Added: Run only unit tests
       - CLEAN_TEST_DB=true
       # Coverage reporting
@@ -180,7 +184,7 @@ services:
     networks:
       - test-network
     working_dir: /app
-    command: /app/scripts/run_integration_tests.sh  # Changed: Use same script
+    command: /app/scripts/run_tests.sh  # Changed: Use same script
 
   # Test infrastructure services
   test-mongodb:

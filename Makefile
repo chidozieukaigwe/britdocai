@@ -33,7 +33,11 @@ test-run-39:
 .PHONY: test-integration
 test-integration: build test-up
 	@echo "=== Running integration tests ==="
-	docker-compose -f docker-compose.test.yml run --rm test-runner
+	docker-compose -f docker-compose.test.yml run --rm \
+		-e INTEGRATION_ONLY=true \
+		-e E2E_ONLY=false \
+		-e UNIT_ONLY=false \
+		test-runner
 	@echo "=== Tests complete, stopping services ==="
 	docker-compose -f docker-compose.test.yml down
 
@@ -43,8 +47,36 @@ test-unit: build
 	@echo "=== Running unit tests with Python 3.11 ==="
 	docker-compose -f docker-compose.test.yml run --rm \
 		-e INTEGRATION_ONLY=false \
+		-e E2E_ONLY=false \
 		-e UNIT_ONLY=true \
 		test-runner
+	@echo "=== Tests complete, stopping services ==="
+	docker-compose -f docker-compose.test.yml down
+
+# Complete e2e test workflow
+.PHONY: test-e2e
+test-e2e: build test-up
+	@echo "=== Running e2e tests with Python 3.11 ==="
+	docker-compose -f docker-compose.test.yml run --rm \
+		-e E2E_ONLY=true \
+		-e INTEGRATION_ONLY=false \
+		-e UNIT_ONLY=false \
+		test-runner
+	@echo "=== Tests complete, stopping services ==="
+	docker-compose -f docker-compose.test.yml down
+
+# Complete performance test workflow
+.PHONY: test-performance
+test-performance: build test-up
+	@echo "=== Running e2e tests with Python 3.11 ==="
+	docker-compose -f docker-compose.test.yml run --rm \
+		-e E2E_ONLY=false \
+		-e INTEGRATION_ONLY=false \
+		-e UNIT_ONLY=false \
+		-e PERFORMANCE_ONLY=true\
+		test-runner
+	@echo "=== Tests complete, stopping services ==="
+	docker-compose -f docker-compose.test.yml down
 
 # Complete Python 3.9 compatibility test workflow
 .PHONY: test-compatibility
