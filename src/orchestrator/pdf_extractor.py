@@ -7,6 +7,7 @@ import tempfile
 import shutil
 from pathlib import Path
 from typing import List, Dict, Any, Optional
+import pdf2image
 
 import cv2
 import pandas as pd
