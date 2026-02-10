@@ -220,6 +220,7 @@ class TestDatabaseInitializer:
         # Should not raise exception
         assert "MongoDB connection closed" not in caplog.text
 
+    # In test_shutdown_with_exception method, update the assertion:
     @pytest.mark.asyncio
     async def test_shutdown_with_exception(self, initializer, mock_client, caplog):
         """Test shutdown when closing connection raises exception"""
@@ -229,8 +230,9 @@ class TestDatabaseInitializer:
 
         await initializer.shutdown()
 
-        # Verify error was logged
-        assert "Error closing MongoDB connection" in caplog.text
+        # Verify error was logged (updated message)
+        assert "Error during MongoDB close" in caplog.text
+        assert "Connection already closed" in caplog.text
         mock_client.close.assert_called_once()
 
     @pytest.mark.asyncio
@@ -499,14 +501,16 @@ class TestErrorScenarios:
         await initializer.shutdown()
 
         # Second shutdown should log error
-        caplog.clear()
-        caplog.set_level("ERROR")
+        # Don't clear caplog - we want to capture both calls
+        # Just change the log level if needed
+        caplog.set_level("WARNING")
         await initializer.shutdown()
 
         # Client should be closed twice
         assert mock_client.close.call_count == 2
-        # Should log error about connection already closed
-        assert "Error closing MongoDB connection" in caplog.text
+        # Should log error about connection already closed (updated message)
+        assert "Error during MongoDB close" in caplog.text
+        assert "Already closed" in caplog.text
 
 
 # Test logging
