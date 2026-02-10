@@ -51,8 +51,13 @@ class JobManager:
 
         # FIX: Explicitly check for None instead of truthy test
         if self.collection is not None:
-            await self.collection.insert_one(job_data.copy())
-            logger.debug(f"Job inserted into MongoDB: {job_id}")
+            try:
+                await self.collection.insert_one(job_data.copy())
+                logger.debug(f"Job inserted into MongoDB: {job_id}")
+            except Exception as e:
+                logger.error(f"Failed to insert job {job_id} into MongoDB: {str(e)}")
+                # Still return job_id even if DB insertion fails
+                # This allows the system to continue processing
         else:
             logger.warning(f"No MongoDB collection available, job {job_id} not persisted")
 
@@ -78,11 +83,15 @@ class JobManager:
 
         # FIX: Explicitly check for None
         if self.collection is not None:
-            await self.collection.update_one(
-                {"job_id": job_id},
-                {"$set": update_data}
-            )
-            logger.debug(f"Job {job_id} status updated in MongoDB: {status}, step: {current_step}")
+            try:
+                await self.collection.update_one(
+                    {"job_id": job_id},
+                    {"$set": update_data}
+                )
+                logger.debug(f"Job {job_id} status updated in MongoDB: {status}, step: {current_step}")
+            except Exception as e:
+                logger.error(f"Failed to update job {job_id} status in MongoDB: {str(e)}")
+                # Continue execution even if DB update fails
         else:
             logger.warning(f"No MongoDB collection available, job {job_id} status not updated")
 
@@ -95,11 +104,15 @@ class JobManager:
             logger.warning(f"No MongoDB collection available, cannot get job {job_id}")
             return None
 
-        job = await self.collection.find_one({"job_id": job_id})
+        try:
+            job = await self.collection.find_one({"job_id": job_id})
 
-        if job:
-            # Convert ObjectId to string
-            job["_id"] = str(job["_id"])
-            return job
+            if job:
+                # Convert ObjectId to string
+                job["_id"] = str(job["_id"])
+                return job
 
-        return None
+            return None
+        except Exception as e:
+            logger.error(f"Failed to get job {job_id} from MongoDB: {str(e)}")
+            return None
