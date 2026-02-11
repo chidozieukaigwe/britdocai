@@ -2,7 +2,13 @@
 import logging
 import uuid
 from typing import Dict, Any, Optional, List
-from datetime import datetime, UTC, timezone
+from datetime import datetime, timezone
+
+try:
+    from datetime import UTC
+except ImportError:
+    # Python < 3.11 compatibility
+    UTC = timezone.utc
 from bson import ObjectId
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
 from ocr_engine.config.infrastructure.cloud_paths import CloudPathService

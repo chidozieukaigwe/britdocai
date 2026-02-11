@@ -23,3 +23,4 @@ requests==2.31.0
 python-multipart==0.0.6
 celery>=5.6.2
 reportlab>=4.4.9
+freezegun>=1.2.2
