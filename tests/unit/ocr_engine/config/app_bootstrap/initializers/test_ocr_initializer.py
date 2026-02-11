@@ -335,37 +335,4 @@ class TestOCRInitializer:
             os.environ.pop('TESSDATA_PREFIX', None)
 
 
-# Integration test for actual Tesseract interaction (requires Tesseract installed)
-@pytest.mark.integration
-class TestOCRInitializerIntegration:
-    """Integration tests for OCRInitializer (requires Tesseract)"""
-
-    @pytest.fixture
-    def real_config(self):
-        """Create real configuration for integration tests"""
-        from dataclasses import dataclass
-
-        @dataclass
-        class Config:
-            tesseract_languages = ["eng"]
-            tesseract_timeout = 30
-
-        return Config()
-
-    @pytest.mark.asyncio
-    async def test_real_tesseract_check(self, real_config):
-        """Test with real Tesseract installation if available"""
-        ocr_initializer = OCRInitializer(real_config)
-
-        try:
-            is_installed = await ocr_initializer._check_tesseract_installation()
-
-            # Test passes whether Tesseract is installed or not
-            # This just verifies the method doesn't crash
-            assert isinstance(is_installed, bool)
-
-            if is_installed:
-                version = await ocr_initializer._get_tesseract_version()
-                assert version != "Unknown"
-        except Exception as e:
-            pytest.fail(f"Integration test failed: {e}")
+# Integration tests for OCRInitializer were moved to tests/integration/ocr_engine/config/app_bootstrap/initializers/test_ocr_initializer_integration.py

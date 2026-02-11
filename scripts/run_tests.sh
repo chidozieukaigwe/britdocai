@@ -44,10 +44,10 @@ elif [ "$E2E_ONLY" = "true" ]; then
     PYTEST_ARGS="tests/e2e/ -v -s -m e2e --tb=short"
 elif [ "$PERFORMANCE_ONLY" = "true" ]; then
     echo "📋 Running PERFORMANCE tests only"
-    PYTEST_ARGS="tests/performance/ -v -s -m e2e --tb=short"
+    PYTEST_ARGS="tests/performance/ -v -s -m performance --tb=short"
 elif [ "$UNIT_ONLY" = "true" ]; then
     echo "📋 Running UNIT tests only"
-    PYTEST_ARGS="tests/unit/ -v -s -m unit --tb=short"
+    PYTEST_ARGS="tests/unit/ -v -s -m 'not integration and not e2e' --tb=short"
     # Skip service checks for unit tests
     CHECK_MONGODB=false
     CHECK_REDIS=false
@@ -196,7 +196,7 @@ wait_for_service() {
 }
 
 # Only wait for services if running e2e,integration and performance tests
-if ["$PERFORMANCE_ONLY" = "true"] || ["$E2E_ONLY" = "true"] || [ "$INTEGRATION_ONLY" = "true" ] || [ "$UNIT_ONLY" = "false" ]; then
+if [ "$PERFORMANCE_ONLY" = "true" ] || [ "$E2E_ONLY" = "true" ] || [ "$INTEGRATION_ONLY" = "true" ] || [ "$UNIT_ONLY" = "false" ]; then
     echo "⏳ Checking services for integration tests..."
 
     # Wait for API
@@ -252,7 +252,8 @@ echo "==================================="
 export API_URL="$API_URL"
 export TEST_MODE=true
 
-pytest $PYTEST_ARGS
+# Use eval to preserve quoted marker expressions in PYTEST_ARGS
+eval pytest $PYTEST_ARGS
 EXIT_CODE=$?
 
 echo "==================================="

@@ -1127,54 +1127,9 @@ d 116 25 121 35 1
 
     # ==================== Integration-style Tests ====================
 
-    @pytest.mark.integration
-    def test_full_extraction_pipeline(self, engine, sample_image_path, sample_word_data, sample_character_boxes):
-        """Integration test of the full extraction pipeline"""
-        # Setup all mocks
-        engine.pytesseract.image_to_boxes.return_value = sample_character_boxes
-        engine.pytesseract.image_to_data.return_value = sample_word_data.to_dict('list')
-
-        # Execute full pipeline
-        result = engine.extract_data(
-            image_path=sample_image_path,
-            language='eng',
-            config='--psm 6',
-            timeout=30
-        )
-
-        # Verify complete result structure
-        assert result['status'] == 'success'
-        assert isinstance(result['data'], pd.DataFrame)
-        assert 'metadata' in result
-        assert 'warnings' in result
-
-        # Check DataFrame has expected columns
-        df = result['data']
-        expected_columns = ['text', 'conf', 'level', 'page_num', 'block_num',
-                            'par_num', 'line_num', 'word_num', 'left', 'top',
-                            'width', 'height']
-        for col in expected_columns:
-            if col in sample_word_data.columns:
-                assert col in df.columns
-
-        # Verify metadata structure
-        metadata = result['metadata']
-        assert 'processing_time_seconds' in metadata
-        assert 'offset_truth' in metadata
-        assert 'extraction_metrics' in metadata
-
-        # Verify offset truth
-        offset_truth = metadata['offset_truth']
-        assert 'source' in offset_truth
-        assert 'source_metadata' in offset_truth
-        assert 'validation' in offset_truth
-        assert 'quality_score' in offset_truth
-
-        # Verify extraction metrics
-        metrics = metadata['extraction_metrics']
-        assert 'total_elements' in metrics
-        assert 'character_truth_available' in metrics
-        assert 'word_count' in metrics
+    # The following integration-style tests were moved to `tests/integration/ocr_engine/ocr/test_ocr_engine_integration.py`
+    # def test_full_extraction_pipeline(self, engine, sample_image_path, sample_word_data, sample_character_boxes):
+    #     ... (moved)
 
     @pytest.mark.parametrize("language", ["eng", "fra", "deu", "spa"])
     def test_multilingual_support(self, engine, sample_image_path, sample_word_data, language):

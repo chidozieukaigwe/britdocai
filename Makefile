@@ -90,8 +90,12 @@ test-compatibility: build test-up
 test-all: build test-up
 	@echo "=== Running all tests ==="
 	@echo "1. Integration tests (Python 3.11)..."
-	@docker-compose -f docker-compose.test.yml run --rm test-runner || echo "Integration tests failed"
-	@echo "\n2. Unit tests (Python 3.9)..."
+	@docker-compose -f docker-compose.test.yml run --rm -e INTEGRATION_ONLY=true -e E2E_ONLY=false -e PERFORMANCE_ONLY=false -e UNIT_ONLY=false test-runner || echo "Integration tests failed"
+	@echo "\n2. Performance tests (Python 3.11)..."
+	@docker-compose -f docker-compose.test.yml run --rm -e PERFORMANCE_ONLY=true -e INTEGRATION_ONLY=false -e E2E_ONLY=false -e UNIT_ONLY=false test-runner || echo "Performance tests failed"
+	@echo "\n3. E2E tests (Python 3.11)..."
+	@docker-compose -f docker-compose.test.yml run --rm -e E2E_ONLY=true -e INTEGRATION_ONLY=false -e PERFORMANCE_ONLY=false -e UNIT_ONLY=false test-runner || echo "E2E tests failed"
+	@echo "\n4. Unit tests (Python 3.9)..."
 	@docker-compose -f docker-compose.test.yml run --rm test-python39 || echo "Python 3.9 tests failed"
 	@docker-compose -f docker-compose.test.yml down
 
