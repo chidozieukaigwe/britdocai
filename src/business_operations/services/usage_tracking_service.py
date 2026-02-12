@@ -45,6 +45,19 @@ class UsageTrackingService:
                 metadata = metadata or {}
                 metadata["quota_exceeded"] = True
                 metadata["quota_limit"] = quota_check.get("limit")
+                # Record overage for billing (best-effort)
+                try:
+                    from business_operations.services.subscription_service import SubscriptionService
+                    sub_svc = SubscriptionService()
+                    billing_cycle = self._get_current_billing_cycle()
+                    # Compute overage units as the requested quantity (simpler approach)
+                    overage_units = quantity
+                    unit_price = float(self.unit_pricing.get(usage_type, Decimal('0.0')))
+                    overage_amount = unit_price * overage_units
+                    # Fire-and-forget record (await to ensure persistence)
+                    await sub_svc.record_overage(user_id, billing_cycle, overage_units, overage_amount, usage_type)
+                except Exception as e:
+                    logger.warning(f"Failed to record overage for user {user_id}: {e}")
 
             # Calculate costs
             unit_cost = float(self.unit_pricing[usage_type])

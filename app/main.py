@@ -16,6 +16,7 @@ from app.middleware.security_headers import security_headers_middleware
 # routes
 from user_management.api.v1 import auth
 from orchestrator.api.v1 import pipeline_orchestrator_api
+from business_operations.api.v1 import business_operations as business_operations_api
 
 from fastapi import FastAPI, Depends, HTTPException, Response, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -133,6 +134,13 @@ app.include_router(
     pipeline_orchestrator_api.router,
     prefix="/api/v1/pipeline",
     tags=["pipeline_orchestrator"],
+)
+
+# Business operations router (billing, usage)
+app.include_router(
+    business_operations_api.router,
+    prefix="/api/v1/business",
+    tags=["business_operations"],
 )
 
 

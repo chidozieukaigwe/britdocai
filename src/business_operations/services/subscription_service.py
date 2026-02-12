@@ -29,6 +29,24 @@ class SubscriptionService:
             metadata=metadata or {}
         )
         await self.db.subscriptions.insert_one(sub.model_dump(by_alias=True))
+
+        # Seed quota_limits for current billing cycle so reservations can occur immediately
+        billing_cycle = self._get_current_billing_cycle()
+        quota_doc = {
+            "user_id": user_id,
+            "usage_type": UsageType.DOCUMENT_PROCESSING,
+            "limit_value": monthly_quota,
+            "current_usage": 0,
+            "billing_cycle": billing_cycle,
+            "reset_date": self._billing_cycle_reset_date(billing_cycle),
+            "is_hard_limit": True
+        }
+        try:
+            await self.db.quota_limits.update_one({"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle}, {"$setOnInsert": quota_doc}, upsert=True)
+        except Exception:
+            # Non-critical if seeding fails
+            logger.warning(f"Failed to seed quota_limits for user {user_id} at subscription creation")
+
         return sub
 
     async def check_and_reserve(self, user_id: str, documents: int = 1) -> Dict[str, Any]:
@@ -123,4 +141,3 @@ class SubscriptionService:
         if month == 12:
             return datetime(year + 1, 1, 1)
         return datetime(year, month + 1, 1)
-

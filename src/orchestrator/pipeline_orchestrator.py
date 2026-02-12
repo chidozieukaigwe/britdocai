@@ -70,18 +70,32 @@ class PipelineOrchestrator:
         Process invoice - returns job ID immediately.
         """
         try:
+            # Defensive quota reservation: ensure user has available quota before creating job
+            try:
+                from business_operations.services.subscription_service import SubscriptionService
+                sub_svc = SubscriptionService()
+                reserve = await sub_svc.check_and_reserve(user_id, documents=1)
+                if not reserve.get("allowed", False) and reserve.get("tier") == "free":
+                    raise RuntimeError("Free-tier quota exceeded")
+            except RuntimeError:
+                logger.info(f"User {user_id} blocked due to free-tier quota exceeded")
+                raise
+            except Exception:
+                # If subscription service not available or DB not ready, allow processing to proceed (defensive fail-open)
+                logger.debug("SubscriptionService check skipped or failed; proceeding without reservation")
+
             # 1. Create job
             job_id = await self.job_manager.create_job(user_id, original_filename)
 
             # 2. Start background processing
             asyncio.create_task(
-                self._process_background(
-                    job_id=job_id,
-                    pdf_file_path=pdf_file_path,
-                    user_id=user_id,
-                    original_filename=original_filename
-                )
-            )
+                 self._process_background(
+                     job_id=job_id,
+                     pdf_file_path=pdf_file_path,
+                     user_id=user_id,
+                     original_filename=original_filename
+                 )
+             )
 
             logger.info(f"Started processing: {job_id}")
             return job_id
