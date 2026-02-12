@@ -65,9 +65,12 @@ def test_process_invoice_blocks_free_tier(client):
     pdf_content = b"%PDF-1.4\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n"
 
     # Create fake current user
+    from user_management.models.permissions import Permission
+
     fake_user = Mock()
     fake_user.id = "user_free"
-    fake_user.permissions = ["DOCUMENT_UPLOAD", "DOCUMENT_PROCESS"]
+    # Use Permission enum values so PermissionChecker comparisons succeed
+    fake_user.permissions = [Permission.DOCUMENT_UPLOAD, Permission.DOCUMENT_PROCESS]
     fake_user.email = "test@example.com"
     fake_user.role = Mock()
     fake_user.role.value = "END_USER"
