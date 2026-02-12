@@ -18,6 +18,7 @@ from ocr_engine.utils.file_path_sanitizer import FilePathSanitizer
 from orchestrator.models.job_models import JobStatusResponse
 from orchestrator.pipeline_orchestrator import PipelineOrchestrator
 from ocr_engine.config.dependencies import get_pipeline_orchestrator, get_file_virus_scanner
+from business_operations.services.subscription_service import SubscriptionService
 
 # User management imports
 from user_management.auth.auth import get_current_user, get_current_active_user
@@ -31,6 +32,7 @@ router = APIRouter()
 # ==================== INITIALIZE SECURITY ====================
 
 virus_scanner = get_file_virus_scanner()
+subscription_service = SubscriptionService()
 
 
 class PipelinePermissionChecker:
@@ -223,6 +225,22 @@ async def process_invoice(
         shutil.copy2(temp_path, job_temp_path)
 
         logger.debug(f"File copied to job-specific location: {job_temp_path}")
+
+        # Reserve quota for the user before starting pipeline
+        try:
+            reserve = await subscription_service.check_and_reserve(str(current_user.id), documents=1)
+            if not reserve.get("allowed", False) and reserve.get("tier") == "free":
+                # Free tier exceeded - abort and inform client
+                raise HTTPException(
+                    status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                    detail="Free-tier quota exceeded. Upgrade to continue processing."
+                )
+        except HTTPException:
+            # Re-raise HTTP exceptions
+            raise
+        except Exception as e:
+            logger.error(f"Quota reservation failed: {e}")
+            raise HTTPException(status_code=500, detail="Failed to reserve quota")
 
         # Start pipeline processing with job-specific path
         job_id = await orchestrator.process_invoice(

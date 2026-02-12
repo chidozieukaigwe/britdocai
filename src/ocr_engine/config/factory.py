@@ -490,6 +490,10 @@ class AppConfig(BaseModel):
     enable_webhook: bool = Field(
         default_factory=lambda: os.getenv("ENABLE_WEBHOOK", "false").lower() in ("true", "1", "yes", "on")
     )
+    # Billing feature flag - enable billing behavior and quota enforcement
+    billing_enabled: bool = Field(
+        default_factory=lambda: os.getenv("BILLING_ENABLED", "true").lower() in ("true", "1", "yes", "on")
+    )
 
     # Nested configurations
     storage: StorageConfig = Field(default_factory=StorageConfig)

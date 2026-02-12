@@ -1,0 +1,126 @@
+import logging
+from datetime import datetime
+from typing import Optional, Dict, Any
+
+from ocr_engine.config.dependencies import get_database_service
+from business_operations.models.subscription_models import Subscription, OverageRecord
+from business_operations.models.usage_models import UsageType
+
+logger = logging.getLogger("business.operations.subscription")
+
+
+class SubscriptionService:
+    """Service for managing subscriptions and quota reservations"""
+
+    def __init__(self):
+        self.db = get_database_service().database
+
+    async def get_subscription(self, user_id: str) -> Optional[Subscription]:
+        doc = await self.db.subscriptions.find_one({"user_id": user_id})
+        if not doc:
+            return None
+        return Subscription(**doc)
+
+    async def create_subscription(self, user_id: str, tier: str, monthly_quota: int = 100, metadata: Optional[Dict[str, Any]] = None) -> Subscription:
+        sub = Subscription(
+            user_id=user_id,
+            tier=tier,
+            monthly_quota_documents=monthly_quota,
+            metadata=metadata or {}
+        )
+        await self.db.subscriptions.insert_one(sub.model_dump(by_alias=True))
+        return sub
+
+    async def check_and_reserve(self, user_id: str, documents: int = 1) -> Dict[str, Any]:
+        """Atomically check quota and reserve document units for current billing cycle.
+
+        Returns: {allowed: bool, remaining: int, tier: str}
+        """
+        billing_cycle = self._get_current_billing_cycle()
+
+        # Load subscription to get limit
+        sub_doc = await self.db.subscriptions.find_one({"user_id": user_id})
+        if not sub_doc:
+            # Default to free
+            limit = 100
+            tier = "free"
+        else:
+            tier = sub_doc.get("tier", "free")
+            limit = sub_doc.get("monthly_quota_documents", 100)
+
+        # Attempt atomic reservation on quota_limits
+        query = {
+            "user_id": user_id,
+            "usage_type": UsageType.DOCUMENT_PROCESSING,
+            "billing_cycle": billing_cycle,
+            "current_usage": {"$lte": limit - documents}
+        }
+
+        update = {
+            "$inc": {"current_usage": documents},
+            "$setOnInsert": {
+                "limit_value": limit,
+                "billing_cycle": billing_cycle,
+                "reset_date": self._billing_cycle_reset_date(billing_cycle),
+                "is_hard_limit": True
+            }
+        }
+
+        result = await self.db.quota_limits.update_one(query, update, upsert=True)
+
+        # If matched_count == 0 and upsert created a doc where current_usage might already be too high,
+        # we need to re-check the usage
+        if result.matched_count == 0:
+            # Re-fetch the quota doc
+            quota = await self.db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle})
+            if quota and quota.get("current_usage", 0) + documents <= quota.get("limit_value", limit):
+                # Try to increment in a second atomic step
+                res2 = await self.db.quota_limits.update_one({
+                    "_id": quota["_id"],
+                    "current_usage": {"$lte": quota.get("limit_value", limit) - documents}
+                }, {"$inc": {"current_usage": documents}})
+
+                if res2.matched_count == 1:
+                    remaining = quota.get("limit_value", limit) - (quota.get("current_usage", 0) + documents)
+                    return {"allowed": True, "remaining": remaining, "tier": tier}
+
+            # Not allowed
+            return {"allowed": False, "remaining": 0, "tier": tier}
+
+        # Matched existing record or upserted; compute remaining
+        quota = await self.db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle})
+        remaining = int(quota.get("limit_value", limit) - quota.get("current_usage", 0))
+
+        allowed = remaining >= 0
+        if not allowed:
+            # If over quota, ensure return false for free tier
+            if tier == "free":
+                return {"allowed": False, "remaining": 0, "tier": tier}
+
+        return {"allowed": True, "remaining": remaining, "tier": tier}
+
+    async def record_overage(self, user_id: str, billing_cycle: str, units: float, amount: float, usage_type: UsageType, usage_record_id: Optional[str] = None):
+        """Record overage details for billing"""
+        overage = OverageRecord(
+            user_id=user_id,
+            billing_cycle=billing_cycle,
+            usage_type=usage_type.value if hasattr(usage_type, 'value') else str(usage_type),
+            units=units,
+            amount=amount
+        )
+        await self.db.overage_records.insert_one(overage.model_dump(by_alias=True))
+
+        # Also increment subscription pending_overage_amount for quick access
+        await self.db.subscriptions.update_one({"user_id": user_id}, {"$inc": {"pending_overage_amount": amount, "pending_overage_units": units}})
+
+    def _get_current_billing_cycle(self) -> str:
+        now = datetime.now()
+        return now.strftime("%Y-%m")
+
+    def _billing_cycle_reset_date(self, billing_cycle: str) -> datetime:
+        # billing_cycle is YYYY-MM
+        year, month = map(int, billing_cycle.split("-"))
+        if month == 12:
+            return datetime(year + 1, 1, 1)
+        return datetime(year, month + 1, 1)
+

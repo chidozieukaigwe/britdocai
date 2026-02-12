@@ -1,0 +1,52 @@
+Create a plan for refactoring the business_operations package to implement a simple pricing strategy and integrate it into the application flow.
+
+Read the following plan for refactoring the business_operations package to implement a simple pricing strategy and integrate it into the application flow:
+
+We have the business_operations package for Usage Analytics + Billing in the codebase - As of now the business operations is not concretely connected to the whole application.
+
+Task: Scan and analyze the business_operations package
+
+We only have the usage_tracking_service.py being utilised by the pdf_processing_service.py however that is not currently active as we have constrained it not be used whilst in mvp_mode - see boolean in pdf_processing_service. This was a defensive measure to ensure the business_operations was not integrated into the pdf_processing flow. This ultimately needs to be refactored and the business operations integrated into the application.
+
+The business_operations needs to be refactored towards to the following:
+* This refactor and implementation is about implementing the most absolute minimal and  simplistic implementation possible to achieve the results required. Adopting an MVP and lean mindset to this refactor. So we should avoid big architectural changes and instead focus on implementing the simplest solution that can achieve the desired outcome. This will allow us to quickly implement and test the new pricing strategy and payment processing without getting bogged down in complex refactoring. We can always iterate and improve the implementation in the future based on feedback and usage data.
+* To reflect a more simple pricing strategy. [1st major task]
+* Implement a stripe payment system/processor for handling payments and subscriptions. [2nd major task]
+* Integrate the business_operations into the application flow, ensuring that usage tracking and billing are properly connected to user actions and subscription management. [3rd major task]
+* Test the integration thoroughly to ensure that usage tracking and billing are functioning correctly. [4th major task]
+
+Simple Pricing Strategy Task:
+
+Simple Pricing Strategy: -
+"free tier": { "price": "Free", "documents": "100 invoices", "features": ["Basic OCR", "MTD-ready", "VAT extraction", "Email support"] },
+"starter": {
+    "price": "£29/month",
+    "documents": "500 invoices",
+    "features": ["Basic OCR", "MTD-ready", "VAT extraction", "Email support"]
+},
+"professional": {
+    "price": "£99/month",
+    "documents": "2,000 invoices",
+    "features": ["Enhanced accuracy", "Batch processing", "API access", "Phone support"]
+},
+"business": {
+    "price": "£299/month",
+    "documents": "10,000 invoices",
+    "features": ["Custom models", "Priority processing", "SLA", "Account manager"]
+}
+
+The features above for each tier are just examples and can be adjusted based on the actual capabilities of the application. The pricing strategy is designed to be simple and easy to understand, with clear distinctions between the different tiers based on the number of documents processed and the features offered.
+
+Task:
+I would like you to scan through the orchestrator api (process-invoice) endpoint that is responsible for processing the invoices.
+I would then like you to scan through the uk_invoice_processing package to determine all the current features that this application can offer for the end user. Then create a list of features that can be used for the different pricing tiers. As of now we have separated the pricing tiers via volume of invoices. However, we can also separate the pricing tiers via features. For example, the free tier could have basic OCR and email support, while the professional tier could have enhanced accuracy, batch processing, API access, and phone support.
+
+These steps can only be completed after scanning through the orchestrator api and the uk_invoice_processing package to determine the current features and capabilities of the application. Once we have a clear understanding of the features available, we can create a more detailed pricing strategy that reflects the value provided to the end user at each tier.
+
+Next steps:
+1. Refactor the business_operations package to simplify the pricing strategy.
+2. Implement Stripe payment processing for handling payments and subscriptions.
+3. Integrate the business_operations into the application flow, ensuring that it is properly connected to user actions and subscription management.
+4. Test the integration thoroughly to ensure that usage tracking and billing are functioning correctly.
+
+This plan will be an interactive process, and I will provide you with updates and feedback as we progress through each step. Please let me know if you have any questions or need further clarification on any of the tasks outlined above.
