@@ -37,7 +37,7 @@ services:
       - EMAIL_VERIFICATION_ENABLED=false
       - DISABLE_EMAIL_VERIFICATION=true
       - EMAIL_TEST_MODE=true
-      - SECRET_KEY=test-secret-key-for-jwt
+      - SECRET_KEY=test_secret_key_for_jwt_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF
       - ALGORITHM=HS256
       - FRONTEND_URL=http://localhost:3000  # Added missing frontend URL
 
@@ -108,6 +108,7 @@ services:
       # Coverage reporting
       - COVERAGE_FILE=/app/.coverage
       - COVERAGE_HTML_DIR=/app/htmlcov
+      - SECRET_KEY=test_secret_key_for_jwt_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF
     volumes:
       - ./tests:/app/tests
       - ./src:/app/src
@@ -177,6 +178,7 @@ services:
       # Coverage reporting
       - COVERAGE_FILE=/app/.coverage
       - COVERAGE_HTML_DIR=/app/htmlcov
+      - SECRET_KEY=test_secret_key_for_jwt_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF
     volumes:
       - ./tests:/app/tests
       - ./src:/app/src
