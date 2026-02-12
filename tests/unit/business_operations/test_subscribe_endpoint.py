@@ -1,7 +1,10 @@
 import pytest
 from unittest.mock import patch, Mock, AsyncMock
 from fastapi.testclient import TestClient
+from contextlib import contextmanager
 
+
+@contextmanager
 def make_test_client_with_fake_db():
     # Create fake DB service
     class _FakeCollection:
@@ -52,10 +55,10 @@ def make_test_client_with_fake_db():
     try:
         from app.main import app
         client = TestClient(app)
+        yield client
     finally:
         patcher.stop()
 
-    return client
 
 @pytest.mark.unit
 def test_subscribe_creates_subscription():
@@ -72,20 +75,19 @@ def test_subscribe_creates_subscription():
         mock_dep.return_value = svc
 
         # Create client with fake DB available during app import/startup
-        client = make_test_client_with_fake_db()
+        with make_test_client_with_fake_db() as client:
 
-        # Replace PermissionChecker with a dummy that returns the fake_user without invoking get_current_user
-        class DummyChecker:
-            def __init__(self, *args, **kwargs):
-                pass
-            def __call__(self):
-                return fake_user
+            # Replace PermissionChecker with a dummy that returns the fake_user without invoking get_current_user
+            class DummyChecker:
+                def __init__(self, *args, **kwargs):
+                    pass
+                def __call__(self):
+                    return fake_user
 
-        with patch('business_operations.api.v1.business_operations.PermissionChecker', return_value=DummyChecker()):
-            response = client.post('/api/v1/business/subscribe?tier=starter')
+            with patch('business_operations.api.v1.business_operations.PermissionChecker', return_value=DummyChecker()):
+                response = client.post('/api/v1/business/subscribe?tier=starter')
 
-            assert response.status_code == 200
-            data = response.json()
-            assert data['tier'] == 'starter'
-            assert data['monthly_quota'] == 500
-
+                assert response.status_code == 200
+                data = response.json()
+                assert data['tier'] == 'starter'
+                assert data['monthly_quota'] == 500
