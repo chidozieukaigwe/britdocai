@@ -79,8 +79,15 @@ def test_process_invoice_blocks_free_tier(client):
     sub = Mock()
     sub.check_and_reserve = AsyncMock(return_value={"allowed": False, "remaining": 0, "tier": "free"})
 
-    orchestrator = Mock()
-    orchestrator.process_invoice = AsyncMock(return_value="job123")
+    # Use a lightweight coroutine-based orchestrator so `await orchestrator.process_invoice(...)` works
+    class DummyOrchestrator:
+        async def process_invoice(self, pdf_file_path, user_id, original_filename=None):
+            return "job123"
+
+        async def cleanup_job_file(self, path, job_id):
+            return None
+
+    orchestrator = DummyOrchestrator()
 
     # BackgroundTasks mock
     bg = Mock()
