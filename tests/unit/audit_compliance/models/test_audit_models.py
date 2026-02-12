@@ -30,6 +30,8 @@ from audit_compliance.models.audit_models import AuditAction, AuditLog
 from user_management.models.user_models import UserRole, PyObjectId
 
 
+pytestmark = pytest.mark.unit
+
 # ============================================================================
 # Fixtures
 # ============================================================================

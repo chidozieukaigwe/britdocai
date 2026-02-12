@@ -380,7 +380,6 @@ class TestAuditServicePerformance:
             }
     
     @pytest.mark.asyncio
-    @pytest.mark.performance
     async def test_concurrent_audit_logging(self, mock_db_service):
         """Test performance under concurrent audit logging load"""
         # Arrange
@@ -409,7 +408,6 @@ class TestAuditServicePerformance:
         assert database.audit_logs.insert_one.call_count == concurrent_requests
     
     @pytest.mark.asyncio
-    @pytest.mark.performance
     async def test_logging_performance_benchmark(self, mock_db_service):
         """Test basic performance of audit logging operations"""
         # Arrange

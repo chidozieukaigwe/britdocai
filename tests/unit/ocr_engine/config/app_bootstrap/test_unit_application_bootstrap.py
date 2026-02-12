@@ -184,7 +184,6 @@ class TestApplicationBootstrap:
             assert "database" in str(result["errors"]).lower()
 
     @pytest.mark.asyncio
-    @pytest.mark.asyncio
     async def test_non_critical_error_causes_failure(self, mock_config, mock_initializers):
         """Test that non-critical errors still fail initialization"""
         # Setup non-critical failure (ocr)

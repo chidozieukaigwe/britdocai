@@ -48,6 +48,7 @@ test-unit: build
 	docker-compose -f docker-compose.test.yml run --rm \
 		-e INTEGRATION_ONLY=false \
 		-e E2E_ONLY=false \
+		-e PERFORMANCE_ONLY=false\
 		-e UNIT_ONLY=true \
 		test-runner
 	@echo "=== Tests complete, stopping services ==="

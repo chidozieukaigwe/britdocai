@@ -696,8 +696,6 @@ class TestResultPreparation:
                 invoice_data, raw_text, job_context, pdf_path
             )
 
-            print(json.dumps(result, indent=2))
-
             assert result["metadata"]["processing"]['status'] == 'success'
             assert result["metadata"]["processing"]['job_id'] == 'test-1'
             assert 'invoice' in result

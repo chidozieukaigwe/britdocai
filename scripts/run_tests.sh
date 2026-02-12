@@ -47,7 +47,7 @@ elif [ "$PERFORMANCE_ONLY" = "true" ]; then
     PYTEST_ARGS="tests/performance/ -v -s -m performance --tb=short"
 elif [ "$UNIT_ONLY" = "true" ]; then
     echo "📋 Running UNIT tests only"
-    PYTEST_ARGS="tests/unit/ -v -s -m 'not integration and not e2e' --tb=short"
+    PYTEST_ARGS="tests/unit/ -v -s -m unit --tb=short"
     # Skip service checks for unit tests
     CHECK_MONGODB=false
     CHECK_REDIS=false
