@@ -108,9 +108,8 @@ def test_process_invoice_blocks_free_tier(client):
             mock_temp_path.return_value = tmp
 
             with patch('orchestrator.api.v1.pipeline_orchestrator_api.virus_scanner') as mock_vs:
-                vs = Mock()
-                vs.scan_file = AsyncMock(return_value={"scanned": True, "infected": False})
-                mock_vs.return_value = vs
+                # Ensure virus_scanner.scan_file is awaitable
+                mock_vs.scan_file = AsyncMock(return_value={"scanned": True, "infected": False})
 
                 # Now call the handler directly (avoid TestClient to prevent other middleware DB calls)
                 from orchestrator.api.v1.pipeline_orchestrator_api import process_invoice
