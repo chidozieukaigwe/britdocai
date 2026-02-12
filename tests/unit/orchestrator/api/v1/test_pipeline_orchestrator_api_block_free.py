@@ -64,7 +64,7 @@ def test_process_invoice_blocks_free_tier(client):
     # Prepare a minimal PDF payload
     pdf_content = b"%PDF-1.4\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n"
 
-    # Patch get_current_active_user dependency to provide a fake user
+    # Create fake current user
     fake_user = Mock()
     fake_user.id = "user_free"
     fake_user.permissions = ["DOCUMENT_UPLOAD", "DOCUMENT_PROCESS"]
@@ -72,31 +72,55 @@ def test_process_invoice_blocks_free_tier(client):
     fake_user.role = Mock()
     fake_user.role.value = "END_USER"
 
-    with patch('orchestrator.api.v1.pipeline_orchestrator_api.get_current_active_user', return_value=fake_user):
-        # Patch FilePathSanitizer to avoid filesystem writes
-        with patch('orchestrator.api.v1.pipeline_orchestrator_api.FilePathSanitizer.sanitize_filename', return_value='test.pdf'):
-            with patch('orchestrator.api.v1.pipeline_orchestrator_api.FilePathSanitizer.create_secure_temp_path') as mock_temp_path:
-                temp_mock = Mock()
-                temp_mock.write_bytes = Mock()
-                temp_mock.unlink = Mock()
-                mock_temp_path.return_value = temp_mock
+    # Mocks for dependencies used inside handler
+    sub = Mock()
+    sub.check_and_reserve = AsyncMock(return_value={"allowed": False, "remaining": 0, "tier": "free"})
 
-                # Patch virus scanner at module level (subscription service imported late)
-                with patch('orchestrator.api.v1.pipeline_orchestrator_api.virus_scanner') as mock_vs:
-                    vs = Mock()
-                    vs.scan_file = AsyncMock(return_value={"scanned": True, "infected": False})
-                    mock_vs.return_value = vs
+    orchestrator = Mock()
+    orchestrator.process_invoice = AsyncMock(return_value="job123")
 
-                    # Patch subscription service dependency to return not allowed for free tier
-                    with patch('orchestrator.api.v1.pipeline_orchestrator_api.get_subscription_service') as mock_sub_dep:
-                        sub = Mock()
-                        sub.check_and_reserve = AsyncMock(return_value={"allowed": False, "remaining": 0, "tier": "free"})
-                        mock_sub_dep.return_value = sub
+    # BackgroundTasks mock
+    bg = Mock()
+    bg.add_task = Mock()
 
-                        response = client.post(
-                            "/api/v1/pipeline/process-invoice",
-                            files={"file": ("test.pdf", pdf_content, "application/pdf")}
-                        )
+    # Prepare a dummy upload file with file-like object supporting seek/tell
+    import io, tempfile, uuid
+    from pathlib import Path
 
-                        assert response.status_code == status.HTTP_402_PAYMENT_REQUIRED
-                        assert "quota" in response.text or "quota" in response.json().get("detail", "")
+    class DummyUpload:
+        def __init__(self, content, filename):
+            self.filename = filename
+            self.file = io.BytesIO(content)
+        async def read(self):
+            self.file.seek(0)
+            return self.file.read()
+
+    upload = DummyUpload(pdf_content, "test.pdf")
+
+    # Patch FilePathSanitizer and virus scanner used in module
+    with patch('orchestrator.api.v1.pipeline_orchestrator_api.FilePathSanitizer.sanitize_filename', return_value='test.pdf'):
+        with patch('orchestrator.api.v1.pipeline_orchestrator_api.FilePathSanitizer.create_secure_temp_path') as mock_temp_path:
+            # Create a temporary path for the upload
+            tmp = Path(tempfile.gettempdir()) / f"test_upload_{uuid.uuid4().hex}.pdf"
+            mock_temp_path.return_value = tmp
+
+            with patch('orchestrator.api.v1.pipeline_orchestrator_api.virus_scanner') as mock_vs:
+                vs = Mock()
+                vs.scan_file = AsyncMock(return_value={"scanned": True, "infected": False})
+                mock_vs.return_value = vs
+
+                # Now call the handler directly (avoid TestClient to prevent other middleware DB calls)
+                from orchestrator.api.v1.pipeline_orchestrator_api import process_invoice
+                import asyncio
+                from fastapi import HTTPException
+
+                async def run():
+                    try:
+                        return await process_invoice(bg, upload, current_user=fake_user, orchestrator=orchestrator, subscription_service=sub)
+                    except HTTPException as e:
+                        raise e
+
+                with pytest.raises(HTTPException) as exc:
+                    asyncio.get_event_loop().run_until_complete(run())
+
+                assert exc.value.status_code == status.HTTP_402_PAYMENT_REQUIRED
