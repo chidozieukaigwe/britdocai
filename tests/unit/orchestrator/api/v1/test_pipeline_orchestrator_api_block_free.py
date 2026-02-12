@@ -3,7 +3,8 @@ from unittest.mock import patch, AsyncMock, Mock
 from fastapi.testclient import TestClient
 from fastapi import status
 
-from app.main import app
+# Avoid importing `app` at module import time to allow tests to patch infrastructure dependencies first
+# `app` will be imported inside the fixture after we patch get_database_service
 
 @pytest.fixture
 def client():
@@ -53,6 +54,7 @@ def client():
 
     patcher = patch('ocr_engine.config.dependencies.get_database_service', return_value=fake_db_service)
     started = patcher.start()
+    from app.main import app  # Import app here, after patching
     client = TestClient(app)
     yield client
     patcher.stop()
