@@ -32,7 +32,11 @@ router = APIRouter()
 # ==================== INITIALIZE SECURITY ====================
 
 virus_scanner = get_file_virus_scanner()
-subscription_service = SubscriptionService()
+
+
+async def get_subscription_service() -> SubscriptionService:
+    """Dependency that creates a SubscriptionService when requested (avoids init-time DB access)"""
+    return SubscriptionService()
 
 
 class PipelinePermissionChecker:
@@ -80,6 +84,7 @@ async def process_invoice(
         file: UploadFile = File(..., description="PDF invoice file"),
         current_user: UserDB = Depends(get_current_active_user),
         orchestrator: PipelineOrchestrator = Depends(get_pipeline_orchestrator),
+        subscription_service: SubscriptionService = Depends(get_subscription_service),
 ):
     """
     Process a PDF invoice through the complete pipeline.
