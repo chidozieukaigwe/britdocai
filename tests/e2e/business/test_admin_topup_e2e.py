@@ -16,13 +16,14 @@ async def test_admin_topup_credits(test_mongodb_client, initialize_infrastructur
     from ocr_engine.config.factory import get_config
     from app.main import app
     import httpx
+    from user_management.auth.auth import get_password_hash
 
     admin_doc = {
         "email": f"admin_{datetime.now().timestamp()}@example.com",
         "full_name": "Admin User",
         "company": "TestCo",
         "role": "ADMIN",
-        "hashed_password": UserService()._hash_password("AdminPass123!"),
+        "hashed_password": get_password_hash("AdminPass123!"),
         "status": "ACTIVE",
         "email_verified": True,
         "created_at": datetime.now(),
@@ -38,7 +39,7 @@ async def test_admin_topup_credits(test_mongodb_client, initialize_infrastructur
         "full_name": "Target User",
         "company": "TestCo",
         "role": "END_USER",
-        "hashed_password": UserService()._hash_password("UserPass123!"),
+        "hashed_password": get_password_hash("UserPass123!"),
         "status": "ACTIVE",
         "email_verified": True,
         "created_at": datetime.now(),
@@ -63,7 +64,8 @@ async def test_admin_topup_credits(test_mongodb_client, initialize_infrastructur
 
     headers = {
         "Authorization": f"Bearer {admin_token}",
-        "X-INTERNAL-TOKEN": ("your_internal_api_token_here" if not config.is_testing() else (config.env_vars.get('INTERNAL_API_TOKEN') if hasattr(config, 'env_vars') else "your_internal_api_token_here"))
+        # test compose sets INTERNAL_API_TOKEN=your_internal_api_token_here
+        "X-INTERNAL-TOKEN": "your_internal_api_token_here"
     }
 
     async with httpx.AsyncClient(app=app, base_url="http://test", headers=headers) as client:
