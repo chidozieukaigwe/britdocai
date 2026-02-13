@@ -10,7 +10,11 @@ pytestmark = pytest.mark.unit
 async def test_generate_invoice_records_payment_success(monkeypatch):
     # Prepare fake db
     db = MagicMock()
-    db.usage_records.find = AsyncMock(return_value=AsyncMock(to_list=AsyncMock(return_value=[])))
+    # Create a mock cursor with to_list coroutine
+    cursor = MagicMock()
+    cursor.to_list = AsyncMock(return_value=[])
+    db.usage_records.find = MagicMock(return_value=cursor)
+
     # setup subscription with pending overage
     db.subscriptions.find_one = AsyncMock(return_value={"user_id": "u1", "pending_overage_amount": 50.0, "pending_overage_units": 5})
     db.users.find_one = AsyncMock(return_value={"_id": "u1"})
@@ -41,7 +45,10 @@ async def test_generate_invoice_records_payment_success(monkeypatch):
 @pytest.mark.asyncio
 async def test_generate_invoice_records_payment_failure(monkeypatch):
     db = MagicMock()
-    db.usage_records.find = AsyncMock(return_value=AsyncMock(to_list=AsyncMock(return_value=[])))
+    cursor = MagicMock()
+    cursor.to_list = AsyncMock(return_value=[])
+    db.usage_records.find = MagicMock(return_value=cursor)
+
     db.subscriptions.find_one = AsyncMock(return_value={"user_id": "u2", "pending_overage_amount": 30.0, "pending_overage_units": 3})
     db.users.find_one = AsyncMock(return_value={"_id": "u2"})
     insert_result = MagicMock()
