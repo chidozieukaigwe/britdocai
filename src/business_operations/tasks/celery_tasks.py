@@ -89,4 +89,31 @@ def generate_monthly_invoices(cycle: str = None, mongodb_uri: str = None, mongod
 
     return result
 
+@celery_app.task(name='business.retry_due_invoices')
+def retry_due_invoices_task(max_retries: int = None, mongodb_uri: str = None, mongodb_db: str = None):
+    """Celery task wrapper to call BillingService.retry_due_invoices synchronously in a new event loop."""
+    import asyncio
+
+    async def _run():
+        svc = BillingService()
+        # If test provided DB details, create a Motor client inside this loop and attach to service
+        uri = mongodb_uri or os.getenv('MONGODB_URI')
+        dbname = mongodb_db or os.getenv('MONGODB_DB')
+        if uri and dbname:
+            try:
+                from motor.motor_asyncio import AsyncIOMotorClient
+                client = AsyncIOMotorClient(uri)
+                svc.db = client[dbname]
+            except Exception:
+                pass
+        return await svc.retry_due_invoices(max_retries=max_retries)
+
+    loop = asyncio.new_event_loop()
+    try:
+        result = loop.run_until_complete(_run())
+    finally:
+        loop.close()
+
+    return result
+
 # No schedule hardcoded in this module; deploy should set CELERY_BEAT_SCHEDULE_JSON in docker-compose or k8s.
