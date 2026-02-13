@@ -24,14 +24,14 @@ logger = logging.getLogger("business.operations.api")
 
 router = APIRouter()
 
-# Try to include admin/internal routers from the same package (keeps main.py simpler)
+# Namespace internal/admin endpoints under /internal to keep them separated from public API.
 try:
     from business_operations.api.v1 import admin_billing as _admin_billing
-    router.include_router(_admin_billing.router)
+    # mount admin router under /internal so endpoints become /api/v1/business/internal/...
+    router.include_router(_admin_billing.router, prefix="/internal", tags=["business_operations_admin"])
 except Exception:
-    # If admin_billing isn't importable in this environment, skip. Tests may not need it.
+    # If admin_billing isn't available in this environment (tests/startup), skip inclusion.
     pass
-
 
 # Dependency injections
 async def get_usage_tracking_service():
