@@ -5,17 +5,16 @@ from pymongo import MongoClient
 
 # Import the celery app used by the application
 from src.business_operations.tasks.celery_tasks import celery_app
+from celery.contrib.testing.worker import start_worker
 
 pytestmark = pytest.mark.integration
 
 
 def test_celery_worker_processes_generate_monthly_invoices():
-    """Integration test that sends a task through the real Celery broker and asserts
-    the worker processed it by checking MongoDB for the generated invoice.
+    """Integration test that starts a Celery worker locally (in-process) and sends a task through the broker.
 
-    This test requires the `test-celery` service (worker) and `test-redis`/`test-mongodb`
-    from `docker-compose.test.yml` to be up. The CI runner uses docker-compose to start
-    these services; when run locally, use the test compose file.
+    This is more robust than relying on a separate `test-celery` container. The worker started here will consume
+    from the same broker (`CELERY_BROKER_URL` env) and execute the task.
     """
     mongodb_uri = os.getenv('MONGODB_URI', 'mongodb://test-mongodb:27017/ocr_test')
     # Connect synchronously to MongoDB for assertion
@@ -38,16 +37,18 @@ def test_celery_worker_processes_generate_monthly_invoices():
         'monthly_quota_documents': 500
     })
 
-    # Send the celery task through the broker. The worker (test-celery) should pick it up.
-    celery_app.send_task('business.generate_monthly_invoices', args=(billing_cycle,))
+    # Start an in-process worker; it will use the celery_app configuration (broker from env)
+    with start_worker(celery_app, perform_ping_check=False):
+        # Send the celery task through the broker. The in-process worker should pick it up.
+        celery_app.send_task('business.generate_monthly_invoices', args=(billing_cycle,))
 
-    # Poll MongoDB for up to 30s to allow the worker to persist the invoice
-    found = None
-    deadline = time.time() + 30
-    while time.time() < deadline:
-        found = db.billing_invoices.find_one({'user_id': test_user, 'billing_cycle': billing_cycle})
-        if found:
-            break
-        time.sleep(0.5)
+        # Poll MongoDB for up to 30s to allow the worker to persist the invoice
+        found = None
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            found = db.billing_invoices.find_one({'user_id': test_user, 'billing_cycle': billing_cycle})
+            if found:
+                break
+            time.sleep(0.5)
 
     assert found is not None, "Invoice was not created by the Celery worker"
