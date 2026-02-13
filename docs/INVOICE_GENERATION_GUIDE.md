@@ -42,7 +42,7 @@ Admin / Dev-trigger endpoint (internal)
 What happens if you forget to trigger at month end?
 
 - In development: invoices won't be created; pending_overage_amount remains on subscriptions. A manual run (CLI or endpoint) can generate invoices for past cycles.
-- In production: invoices must be scheduled. The system should have a cron/worker (e.g., a scheduled job in Kubernetes CronJob, or a hosted scheduler like Cloud Scheduler) that calls the invoice generation at a specific time (e.g., `00:05` first day of month). If missed, invoices can be generated retroactively by the same job for the missed cycle.
+- In production: invoices must be scheduled. The system should have a cron/worker (e.g., a scheduled job in Kubernetes CronJob, or a hosted scheduler like Cloud Scheduler, AWS EventBridge, Cloud Scheduler, or a [Celery beat job]) that calls the invoice generation at a specific time (e.g., `00:05` first day of month). If missed, invoices can be generated retroactively by the same job for the missed cycle.
 
 Production best practices
 

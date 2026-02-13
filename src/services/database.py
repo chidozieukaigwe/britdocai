@@ -38,6 +38,7 @@ class DatabaseService:
         self.token_blacklist = self.database.token_blacklist
         self.usage_records = self.database.usage_records
         self.quota_limits = self.database.quota_limits
+        self.subscriptions = self.database.subscriptions
         self.billing_invoices = self.database.billing_invoices
         self.zone_configs = self.database.zone_configs
         self.pipeline_orchestration_jobs = self.database.pipeline_orchestration_jobs

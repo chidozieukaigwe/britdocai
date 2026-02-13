@@ -1,4 +1,3 @@
-# ...existing code...
 from datetime import datetime
 from typing import List, Optional, Dict, Any
 
@@ -22,7 +21,7 @@ class BillingInvoice(BaseModel):
     overage_amount: float = 0.0
     total_amount: float
     status: str = "draft"  # draft|issued|paid|failed|cancelled
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=datetime.now)
     due_date: Optional[datetime] = None
     paid_at: Optional[datetime] = None
     metadata: Dict[str, Any] = {}

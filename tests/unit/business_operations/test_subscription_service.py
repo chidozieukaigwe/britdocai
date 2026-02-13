@@ -5,6 +5,8 @@ from unittest.mock import AsyncMock, patch, MagicMock
 import business_operations.services.subscription_service as submod
 from business_operations.services.subscription_service import SubscriptionService
 
+pytestmark = pytest.mark.unit
+
 @pytest.mark.asyncio
 async def test_check_and_reserve_allowed(monkeypatch):
     # Mock db and quota_limits collection
