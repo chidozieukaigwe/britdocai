@@ -1,6 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
 from typing import Optional
 import logging
+import json
 
 from user_management.auth.permission_checker import PermissionChecker
 from user_management.models.permissions import Permission
@@ -20,6 +23,14 @@ TIER_DEFAULTS = {
 logger = logging.getLogger("business.operations.api")
 
 router = APIRouter()
+
+# Try to include admin/internal routers from the same package (keeps main.py simpler)
+try:
+    from business_operations.api.v1 import admin_billing as _admin_billing
+    router.include_router(_admin_billing.router)
+except Exception:
+    # If admin_billing isn't importable in this environment, skip. Tests may not need it.
+    pass
 
 
 # Dependency injections
@@ -103,3 +114,93 @@ async def subscribe(
         await subscription_service.create_subscription(str(current_user.id), tier, monthly_quota=defaults["monthly_quota_documents"])
 
     return {"status": "ok", "tier": tier, "monthly_quota": defaults["monthly_quota_documents"]}
+
+
+@router.post("/webhooks/stripe")
+async def stripe_webhook(request: Request):
+    """Receive Stripe webhook events and update invoices/subscriptions accordingly.
+
+    This endpoint is intentionally permissive in tests. In production, verify signatures with
+    STRIPE_WEBHOOK_SECRET and only accept events from Stripe.
+    """
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload")
+
+    event_type = payload.get('type')
+    data_obj = payload.get('data', {}).get('object', {})
+
+    # Defensive DB access
+    try:
+        from ocr_engine.config.dependencies import get_database_service
+        db = get_database_service().database
+    except Exception:
+        db = None
+
+    try:
+        if event_type == 'invoice.payment_succeeded':
+            # Try to find invoice by invoice_number in metadata, then by user_id + billing_cycle
+            metadata = data_obj.get('metadata', {}) or {}
+            invoice_number = metadata.get('invoice_number') or data_obj.get('number')
+            user_id = metadata.get('user_id')
+            tx_id = data_obj.get('id') or data_obj.get('payment_intent')
+
+            if db:
+                invoice = None
+                if invoice_number:
+                    invoice = await db.billing_invoices.find_one({'invoice_number': invoice_number})
+                if not invoice and user_id:
+                    invoice = await db.billing_invoices.find_one({'user_id': user_id, 'billing_cycle': metadata.get('billing_cycle')})
+                if not invoice and user_id:
+                    # fallback: most recent draft/due invoice for user
+                    invoice = await db.billing_invoices.find_one({'user_id': user_id, 'status': {'$in': ['due', 'draft']}}, sort=[('created_at', -1)])
+
+                if invoice:
+                    attempt = {'timestamp': datetime.now(), 'success': True, 'transaction_id': tx_id, 'error': None}
+                    await db.billing_invoices.update_one({'_id': invoice['_id']}, {'$push': {'payment_attempts': attempt}, '$set': {'status': 'paid'}})
+
+        elif event_type == 'invoice.payment_failed':
+            metadata = data_obj.get('metadata', {}) or {}
+            invoice_number = metadata.get('invoice_number') or data_obj.get('number')
+            user_id = metadata.get('user_id')
+            tx_id = data_obj.get('id') or data_obj.get('payment_intent')
+
+            if db:
+                invoice = None
+                if invoice_number:
+                    invoice = await db.billing_invoices.find_one({'invoice_number': invoice_number})
+                if not invoice and user_id:
+                    invoice = await db.billing_invoices.find_one({'user_id': user_id, 'billing_cycle': metadata.get('billing_cycle')})
+                if invoice:
+                    attempt = {'timestamp': datetime.now(), 'success': False, 'transaction_id': tx_id, 'error': 'payment_failed'}
+                    await db.billing_invoices.update_one({'_id': invoice['_id']}, {'$push': {'payment_attempts': attempt}, '$set': {'status': 'due'}})
+
+        elif event_type == 'customer.subscription.updated' or event_type == 'subscription.updated':
+            # Update subscription record fields
+            metadata = data_obj.get('metadata', {}) or {}
+            user_id = metadata.get('user_id') or data_obj.get('customer')
+            status = data_obj.get('status')
+            plan = None
+            if 'items' in data_obj and isinstance(data_obj['items'], dict):
+                # stripe structure may vary; try to extract plan id
+                try:
+                    plan = data_obj['items']['data'][0]['price']['id']
+                except Exception:
+                    plan = None
+
+            if db and user_id:
+                update = {}
+                if status:
+                    update['payment_status'] = status
+                if plan:
+                    update['plan'] = plan
+                if update:
+                    await db.subscriptions.update_one({'user_id': user_id}, {'$set': update}, upsert=False)
+
+        # Accept everything to avoid retries; in prod verify signatures and respond 2xx only on valid events
+        return {'status': 'ok'}
+
+    except Exception as e:
+        logger.exception(f"Failed to process Stripe webhook: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
