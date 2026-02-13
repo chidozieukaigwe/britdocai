@@ -204,3 +204,17 @@ async def stripe_webhook(request: Request):
     except Exception as e:
         logger.exception(f"Failed to process Stripe webhook: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/usage/api-credits")
+async def get_api_credits(
+    current_user: UserDB = Depends(PermissionChecker([Permission.DOCUMENT_READ_OWN])),
+    subscription_service: SubscriptionService = Depends(get_subscription_service)
+):
+    """Return API credits summary for the current user."""
+    try:
+        summary = await subscription_service.get_api_credits(str(current_user.id))
+        return summary
+    except Exception as e:
+        logger.error(f"Failed to get API credits for user {current_user.id}: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to retrieve API credits")

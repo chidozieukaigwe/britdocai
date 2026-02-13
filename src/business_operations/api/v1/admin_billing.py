@@ -4,12 +4,17 @@ from typing import Optional
 import os
 from business_operations.services.billing_service import BillingService
 from user_management.auth.auth import get_current_user
+from business_operations.services.subscription_service import SubscriptionService
 
 router = APIRouter()
 
 class GenerateResponse(BaseModel):
     created: int
     errors: list
+
+class TopUpRequest(BaseModel):
+    user_id: str
+    credits: int
 
 @router.post("/internal/billing/generate", response_model=GenerateResponse)
 async def generate_invoices(
@@ -37,5 +42,32 @@ async def generate_invoices(
     try:
         summary = await svc.generate_invoices_for_billing_cycle(cycle)
         return GenerateResponse(**summary)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/internal/credits/topup")
+async def topup_credits(
+    request: TopUpRequest,
+    current_user = Depends(get_current_user),
+    internal_token: Optional[str] = Header(None, alias="X-INTERNAL-TOKEN")
+):
+    # Role check
+    if not current_user or getattr(current_user.role, 'value', '').upper() not in ['ADMIN', 'INTERNAL']:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+
+    expected = os.getenv("INTERNAL_API_TOKEN")
+    if expected:
+        if not internal_token or internal_token != expected:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden - invalid internal token")
+
+    sub_svc = SubscriptionService()
+    db = sub_svc._get_db()
+    try:
+        if db is None:
+            raise HTTPException(status_code=500, detail="DB not available")
+        # Update the subscription's monthly_api_credits by adding credits
+        res = await db.subscriptions.update_one({"user_id": request.user_id}, {"$inc": {"monthly_api_credits": request.credits}})
+        return {"status": "ok", "user_id": request.user_id, "added_credits": request.credits}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

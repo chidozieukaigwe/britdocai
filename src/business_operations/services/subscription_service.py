@@ -279,3 +279,37 @@ class SubscriptionService:
             return datetime(year + 1, 1, 1)
         return datetime(year, month + 1, 1)
 
+    async def get_api_credits(self, user_id: str) -> Dict[str, Any]:
+        """Return API credits summary for a user: {monthly_api_credits, current_usage, remaining, tier}"""
+        billing_cycle = self._get_current_billing_cycle()
+        db = self._get_db()
+
+        # Default values
+        tier = "free"
+        monthly_api_credits = 100
+        current_usage = 0
+
+        # Load subscription
+        sub_doc = None
+        if db is not None:
+            sub_doc = await db.subscriptions.find_one({"user_id": user_id})
+        if sub_doc:
+            tier = sub_doc.get("tier", tier)
+            monthly_api_credits = sub_doc.get("monthly_api_credits", monthly_api_credits)
+
+        # Read quota_limits for API_CALL
+        if db is not None:
+            quota = await db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle})
+            if quota:
+                current_usage = quota.get("current_usage", 0)
+
+        remaining = max(0, int(monthly_api_credits - current_usage))
+
+        return {
+            "user_id": user_id,
+            "tier": tier,
+            "billing_cycle": billing_cycle,
+            "monthly_api_credits": int(monthly_api_credits),
+            "current_usage": int(current_usage),
+            "remaining": remaining
+        }
