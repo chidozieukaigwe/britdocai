@@ -288,10 +288,12 @@ services:
       - CELERY_RESULT_SERIALIZER=json
       - CELERY_TIMEZONE=UTC
       - INTERNAL_API_TOKEN=your_internal_api_token_here
+      - PYTHONPATH=/app
     networks:
       - test-network
     working_dir: /app
-    command: celery -A app.worker worker --loglevel=info
+    # Use the project's Celery app defined in src.business_operations.tasks.celery_tasks (module:app form)
+    command: celery -A src.business_operations.tasks.celery_tasks:celery_app worker --loglevel=info
 
   # Optional: Celery Beat for scheduled tasks
   test-celery-beat:
@@ -343,10 +345,12 @@ services:
       - CELERY_RESULT_SERIALIZER=json
       - CELERY_TIMEZONE=UTC
       - INTERNAL_API_TOKEN=your_internal_api_token_here
+      - PYTHONPATH=/app
     networks:
       - test-network
     working_dir: /app
-    command: celery -A app.worker beat --loglevel=info
+    # Use the project's Celery app for beat so scheduled tasks are available (module:app form)
+    command: celery -A src.business_operations.tasks.celery_tasks:celery_app beat --loglevel=info
 
 
 networks:

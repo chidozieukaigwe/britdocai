@@ -17,7 +17,8 @@ def generate_monthly_invoices(cycle: str = None, mongodb_uri: str = None, mongod
     This is synchronous to keep Celery compatibility; it instantiates the async BillingService and runs the coroutine via asyncio.
 
     Accepts optional `mongodb_uri` and `mongodb_db` to let the task create its own AsyncIOMotorClient inside the task's event loop
-    (useful for tests to avoid cross-event-loop Motor client usage).
+    (useful for tests to avoid cross-event-loop Motor client usage). If not provided, the task will attempt to read
+    `MONGODB_URI` and `MONGODB_DB` from the environment and use them.
     """
     if cycle is None:
         cycle = datetime.now().strftime('%Y-%m')
@@ -27,10 +28,16 @@ def generate_monthly_invoices(cycle: str = None, mongodb_uri: str = None, mongod
     async def _run():
         svc = BillingService()
         # If test provided DB details, create a Motor client inside this loop and attach to service
-        if mongodb_uri and mongodb_db:
-            from motor.motor_asyncio import AsyncIOMotorClient
-            client = AsyncIOMotorClient(mongodb_uri)
-            svc.db = client[mongodb_db]
+        uri = mongodb_uri or os.getenv('MONGODB_URI')
+        dbname = mongodb_db or os.getenv('MONGODB_DB')
+        if uri and dbname:
+            try:
+                from motor.motor_asyncio import AsyncIOMotorClient
+                client = AsyncIOMotorClient(uri)
+                svc.db = client[dbname]
+            except Exception:
+                # If motor isn't available or connection fails, fall back to letting BillingService try dependency
+                pass
         # In production, we'd let the service obtain the DB via dependencies. Here we just call the async method.
         return await svc.generate_invoices_for_billing_cycle(cycle)
 
