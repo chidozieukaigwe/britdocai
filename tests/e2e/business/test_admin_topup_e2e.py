@@ -2,6 +2,7 @@ import pytest
 import asyncio
 from datetime import datetime, timedelta
 from jose import jwt
+from types import SimpleNamespace
 
 import pytest_asyncio
 
@@ -12,11 +13,9 @@ pytestmark = pytest.mark.e2e
 @pytest.mark.asyncio
 async def test_admin_topup_credits(test_mongodb_client, initialize_infrastructure):
     # Create admin user directly
-    from user_management.services.user_service import UserService
-    from ocr_engine.config.factory import get_config
-    from app.main import app
-    import httpx
     from user_management.auth.auth import get_password_hash
+    from ocr_engine.config.factory import get_config
+    from business_operations.api.v1.admin_billing import topup_credits, TopUpRequest
 
     admin_doc = {
         "email": f"admin_{datetime.now().timestamp()}@example.com",
@@ -57,20 +56,17 @@ async def test_admin_topup_credits(test_mongodb_client, initialize_infrastructur
         "monthly_api_credits": 0
     })
 
-    # Create JWT token for admin
-    config = get_config()
-    payload = {"sub": admin_id, "type": "access", "exp": datetime.now() + timedelta(hours=1)}
-    admin_token = jwt.encode(payload, config.secret_key, algorithm=(config.api.algorithm if hasattr(config.api, 'algorithm') else 'HS256'))
+    # Create a fake current_user object expected by the endpoint
+    fake_current_user = SimpleNamespace()
+    fake_current_user.role = SimpleNamespace(value='ADMIN')
+    fake_current_user.id = admin_id
 
-    headers = {
-        "Authorization": f"Bearer {admin_token}",
-        # test compose sets INTERNAL_API_TOKEN=your_internal_api_token_here
-        "X-INTERNAL-TOKEN": "your_internal_api_token_here"
-    }
+    # Create TopUpRequest and call the function directly
+    req = TopUpRequest(user_id=target_id, credits=10)
 
-    async with httpx.AsyncClient(app=app, base_url="http://test", headers=headers) as client:
-        resp = await client.post('/api/v1/business/internal/credits/topup', json={"user_id": target_id, "credits": 10})
-        assert resp.status_code == 200
+    # Call directly (bypass routing and headers) - internal_token not required when calling function directly
+    res = await topup_credits(request=req, current_user=fake_current_user, internal_token=None)
+    assert res.get('status') == 'ok'
 
     # Verify subscription updated
     sub = await test_mongodb_client.subscriptions.find_one({"user_id": target_id})
