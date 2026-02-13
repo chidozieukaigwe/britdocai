@@ -1,5 +1,6 @@
 from typing import Dict, Any
 import logging
+import os
 
 logger = logging.getLogger("business.operations.payment")
 
@@ -12,7 +13,18 @@ class PaymentGateway:
 
         This is a synchronous placeholder. In tests this class should be patched/mocked.
         """
-        # Placeholder: never actually charges. Raise NotImplementedError in default to force mocks in tests.
         logger.debug(f"PaymentGateway.charge called for user {user_id} amount={amount} currency={currency}")
         return {"success": False, "transaction_id": None, "error": "No gateway configured"}
 
+
+def get_default_gateway():
+    """Return a gateway implementation based on env configuration."""
+    gateway = os.getenv('PAYMENT_GATEWAY', 'placeholder').lower()
+    if gateway == 'stripe':
+        try:
+            from business_operations.services.stripe_gateway import StripeGateway
+            return StripeGateway()
+        except Exception:
+            logger.warning("Stripe gateway requested but failed to import; falling back to placeholder")
+            return PaymentGateway()
+    return PaymentGateway()

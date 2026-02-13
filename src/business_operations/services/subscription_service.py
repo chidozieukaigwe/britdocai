@@ -1,4 +1,5 @@
 import logging
+import os
 from datetime import datetime
 from typing import Optional, Dict, Any
 
@@ -171,6 +172,22 @@ class SubscriptionService:
 
         # Also increment subscription pending_overage_amount for quick access
         await db.subscriptions.update_one({"user_id": user_id}, {"$inc": {"pending_overage_amount": amount, "pending_overage_units": units}})
+
+        # Choice A: immediate invoice generation/charging for overages
+        try:
+            policy = (os.getenv('BILLING_OVERAGE_POLICY') or '').lower()
+            billing_enabled = os.getenv('BILLING_ENABLED', 'false').lower() == 'true'
+            if billing_enabled and policy in ('immediate', 'choice_a'):
+                # Lazily import BillingService to avoid circular dependency at module import time
+                try:
+                    from business_operations.services.billing_service import BillingService
+                    svc = BillingService()
+                    # Run generate_invoice for this billing cycle (await since we're in async function)
+                    await svc.generate_invoice(user_id, billing_cycle, db=db)
+                except Exception as e:
+                    logger.warning(f"Immediate overage invoice generation failed for {user_id}: {e}")
+        except Exception as e:
+            logger.warning(f"Failed to evaluate overage billing policy: {e}")
 
     def _get_current_billing_cycle(self) -> str:
         now = datetime.now()

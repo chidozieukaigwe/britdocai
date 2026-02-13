@@ -39,6 +39,9 @@ async def test_celery_task_generates_invoice_and_records_payment():
     import importlib
     celery_tasks = importlib.import_module('business_operations.tasks.celery_tasks')
 
+    # Ensure billing is enabled for this test so the payment attempt is executed
+    os.environ['BILLING_ENABLED'] = 'true'
+
     # Monkeypatch PaymentGateway to simulate success
     import business_operations.services.payment_gateway as pgmod
 

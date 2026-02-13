@@ -116,12 +116,11 @@ class BillingService:
             if billing_enabled:
                 try:
                     # Instantiate PaymentGateway dynamically so tests can monkeypatch the module
+                    # Use factory to obtain configured gateway (placeholder or stripe)
                     try:
-                        import importlib
-                        pgmod = importlib.import_module('business_operations.services.payment_gateway')
-                        gateway = pgmod.PaymentGateway()
+                        from business_operations.services.payment_gateway import get_default_gateway
+                        gateway = get_default_gateway()
                     except Exception:
-                        # Fallback to statically imported class
                         gateway = PaymentGateway()
 
                     charge_result = gateway.charge(user_id, float(total_amount), invoice_doc.get('currency', 'USD'))
