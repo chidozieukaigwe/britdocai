@@ -40,6 +40,7 @@ services:
       - REDIS_URL=${REDIS_URL}
       - INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN}
       - ENVIRONMENT=${ENVIRONMENT:-development}
+      - CELERY_BEAT_SCHEDULE_JSON=${CELERY_BEAT_SCHEDULE_JSON:-"{\"generate-monthly-invoices\": {\"task\": \"business.generate_monthly_invoices\", \"schedule\": {\"type\": \"crontab\", \"minute\": \"5\", \"hour\": \"0\", \"day_of_month\": \"1\"}} }"}
     volumes:
       - ./:/app:ro
     working_dir: /app
@@ -71,4 +72,3 @@ services:
 volumes:
   redis-data:
   mongo-data:
-

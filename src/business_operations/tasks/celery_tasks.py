@@ -1,6 +1,7 @@
 from celery import Celery
 from datetime import datetime
 import os
+import json
 
 from business_operations.services.billing_service import BillingService
 
@@ -9,6 +10,45 @@ CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', 'redis://test-redis:6379/0')
 CELERY_BACKEND_URL = os.getenv('CELERY_BACKEND_URL', 'redis://test-redis:6379/1')
 
 celery_app = Celery('business_operations_tasks', broker=CELERY_BROKER_URL, backend=CELERY_BACKEND_URL)
+
+# Load beat schedule from environment (deploy config should provide CELERY_BEAT_SCHEDULE_JSON).
+# Example value (JSON-encoded):
+# {
+#   "generate-monthly-invoices": {
+#       "task": "business.generate_monthly_invoices",
+#       "schedule": {"type": "crontab", "minute": "5", "hour": "0", "day_of_month": "1"}
+#   }
+# }
+# The schedule entries are converted to celery beat schedule format; support only crontab for now.
+celery_beat_schedule_json = os.getenv('CELERY_BEAT_SCHEDULE_JSON')
+if celery_beat_schedule_json:
+    try:
+        schedule_cfg = json.loads(celery_beat_schedule_json)
+        from celery.schedules import crontab
+
+        beat_schedule = {}
+        for name, entry in schedule_cfg.items():
+            task = entry.get('task')
+            sched = entry.get('schedule', {})
+            if sched.get('type') == 'crontab':
+                # build crontab params
+                minute = sched.get('minute', '0')
+                hour = sched.get('hour', '0')
+                day_of_month = sched.get('day_of_month', '*')
+                month_of_year = sched.get('month_of_year', '*')
+                day_of_week = sched.get('day_of_week', '*')
+                beat_schedule[name] = {
+                    'task': task,
+                    'schedule': crontab(minute=minute, hour=hour, day_of_month=day_of_month, month_of_year=month_of_year, day_of_week=day_of_week)
+                }
+            else:
+                # unsupported schedule type - skip
+                continue
+        if beat_schedule:
+            celery_app.conf.beat_schedule = beat_schedule
+    except Exception:
+        # ignore if schedule parsing fails; deploy config may not provide schedule
+        pass
 
 @celery_app.task(name='business.generate_monthly_invoices')
 def generate_monthly_invoices(cycle: str = None, mongodb_uri: str = None, mongodb_db: str = None):
@@ -49,11 +89,4 @@ def generate_monthly_invoices(cycle: str = None, mongodb_uri: str = None, mongod
 
     return result
 
-# Example celery beat schedule (to be placed into Celery config in production)
-# from celery.schedules import crontab
-# celery_app.conf.beat_schedule = {
-#     'generate-monthly-invoices': {
-#         'task': 'business.generate_monthly_invoices',
-#         'schedule': crontab(minute=5, hour=0, day_of_month='1'),
-#     },
-# }
+# No schedule hardcoded in this module; deploy should set CELERY_BEAT_SCHEDULE_JSON in docker-compose or k8s.
