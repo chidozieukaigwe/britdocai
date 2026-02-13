@@ -38,3 +38,4 @@ async def test_process_invoice_quota_enforcement(authenticated_async_client, tes
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
         assert 'job_id' in data
+
