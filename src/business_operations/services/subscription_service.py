@@ -155,6 +155,85 @@ class SubscriptionService:
 
         return {"allowed": True, "remaining": remaining, "tier": tier}
 
+    async def check_and_reserve_api_calls(self, user_id: str, calls: int = 1) -> Dict[str, Any]:
+        """Atomically check API credit quota and reserve API call units for current billing cycle.
+
+        Returns: {allowed: bool, remaining: int, tier: str}
+        """
+        billing_cycle = self._get_current_billing_cycle()
+
+        db = self._get_db()
+        # Load subscription to get limit
+        sub_doc = None
+        if db is not None:
+            sub_doc = await db.subscriptions.find_one({"user_id": user_id})
+        if not sub_doc:
+            # Default to free
+            limit = 100
+            tier = "free"
+        else:
+            tier = sub_doc.get("tier", "free")
+            limit = sub_doc.get("monthly_api_credits", 100)
+
+        # Attempt atomic reservation on quota_limits for API_CALL
+        query = {
+            "user_id": user_id,
+            "usage_type": UsageType.API_CALL,
+            "billing_cycle": billing_cycle,
+            "current_usage": {"$lte": limit - calls}
+        }
+
+        update = {
+            "$inc": {"current_usage": calls},
+            "$setOnInsert": {
+                "limit_value": limit,
+                "billing_cycle": billing_cycle,
+                "reset_date": self._billing_cycle_reset_date(billing_cycle),
+                "is_hard_limit": True
+            }
+        }
+
+        if db is None:
+            # If DB not available, fail-open and allow the operation (but report allowed True)
+            return {"allowed": True, "remaining": limit, "tier": tier}
+        result = await db.quota_limits.update_one(query, update, upsert=True)
+
+        if result.matched_count == 0:
+            # Re-fetch the quota doc
+            quota = await db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle})
+            if quota and quota.get("current_usage", 0) + calls <= quota.get("limit_value", limit):
+                # Try to increment in a second atomic step
+                res2 = await db.quota_limits.update_one({
+                    "_id": quota["_id"],
+                    "current_usage": {"$lte": quota.get("limit_value", limit) - calls}
+                }, {"$inc": {"current_usage": calls}})
+
+                if res2.matched_count == 1:
+                    remaining = quota.get("limit_value", limit) - (quota.get("current_usage", 0) + calls)
+                    return {"allowed": True, "remaining": remaining, "tier": tier}
+
+            # Not allowed
+            return {"allowed": False, "remaining": 0, "tier": tier}
+
+        # Matched existing record or upserted; compute remaining
+        quota = await db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle})
+
+        if quota is None:
+            remaining = int(limit - calls)
+            allowed = remaining >= 0
+            if not allowed and tier == "free":
+                return {"allowed": False, "remaining": 0, "tier": tier}
+            return {"allowed": True, "remaining": max(0, remaining), "tier": tier}
+
+        remaining = int(quota.get("limit_value", limit) - quota.get("current_usage", 0))
+
+        allowed = remaining >= 0
+        if not allowed:
+            if tier == "free":
+                return {"allowed": False, "remaining": 0, "tier": tier}
+
+        return {"allowed": True, "remaining": remaining, "tier": tier}
+
     async def record_overage(self, user_id: str, billing_cycle: str, units: float, amount: float, usage_type: UsageType, usage_record_id: Optional[str] = None):
         """Record overage details for billing"""
         overage = OverageRecord(

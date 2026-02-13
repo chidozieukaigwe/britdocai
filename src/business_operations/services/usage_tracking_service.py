@@ -2,6 +2,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Dict, Any, Optional, List
 from decimal import Decimal
+import os
 
 
 from business_operations.models.usage_models import UsageRecord, UsageType, QuotaLimit
@@ -217,3 +218,45 @@ class UsageTrackingService:
         """Get current billing cycle in YYYY-MM format"""
         now = datetime.now()
         return now.strftime("%Y-%m")
+
+    async def record_api_call(self, user_id: str, route: str = None, metadata: Optional[Dict[str, Any]] = None) -> Optional[UsageRecord]:
+        """High-level helper to reserve an API call and record the usage.
+
+        This method will consult SubscriptionService.check_and_reserve_api_calls to atomically reserve
+        API credits for the current billing cycle. Behavior depends on quota policy:
+        - If reserved: record usage normally (counts against quota).
+        - If not allowed and API_POLICY allows overage, record usage and mark as overage (SubscriptionService.record_overage will be used).
+        - If not allowed and API_POLICY enforces hard limits, return None (caller should respond with 429).
+        """
+        try:
+            from business_operations.services.subscription_service import SubscriptionService
+
+            sub_svc = SubscriptionService()
+            reserve = await sub_svc.check_and_reserve_api_calls(user_id, calls=1)
+
+            # If allowed, record usage normally
+            if reserve.get('allowed'):
+                return await self.track_usage(user_id, UsageType.API_CALL, 1, resource_id=None, metadata=metadata)
+
+            # Not allowed: decide policy (allow_overage or hard_limit)
+            api_policy = (os.getenv('API_OVERAGE_POLICY') or '').lower()  # 'allow_overage' or 'hard_limit'
+            if api_policy in ('allow_overage', 'allow'):
+                # Record usage as overage and add pending_overage on subscription
+                usage = await self.track_usage(user_id, UsageType.API_CALL, 1, resource_id=None, metadata=metadata)
+                if usage:
+                    # Record overage via subscription service
+                    price_per_call = float(self.unit_pricing.get(UsageType.API_CALL, 0.0))
+                    billing_cycle = self._get_current_billing_cycle()
+                    try:
+                        await sub_svc.record_overage(user_id, billing_cycle, units=1, amount=price_per_call, usage_type=UsageType.API_CALL, usage_record_id=str(usage.id))
+                    except Exception:
+                        logger.warning("Failed to record overage via subscription service")
+                return usage
+
+            # Hard limit: deny (return None so caller can 429)
+            return None
+
+        except Exception as e:
+            logger.exception(f"Failed to record API call for user {user_id}: {e}")
+            return None
+
