@@ -1,7 +1,8 @@
 import pytest
+import os
 from datetime import datetime
+from motor.motor_asyncio import AsyncIOMotorClient
 
-from ocr_engine.config.dependencies import get_database_service
 from business_operations.services.billing_service import BillingService
 
 pytestmark = pytest.mark.integration
@@ -9,7 +10,11 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.asyncio
 async def test_generate_invoices_creates_invoice_and_resets_pending():
-    db = get_database_service().database
+    # Connect directly to test MongoDB (integration environment provides MONGODB_URI/MONGODB_DB)
+    mongodb_uri = os.getenv("MONGODB_URI", "mongodb://test-mongodb:27017/ocr_test")
+    mongodb_db = os.getenv("MONGODB_DB", "ocr_test")
+    client = AsyncIOMotorClient(mongodb_uri)
+    db = client[mongodb_db]
 
     # Prepare subscription document
     user_id = "integration_user_1"
