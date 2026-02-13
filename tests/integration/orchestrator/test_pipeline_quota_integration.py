@@ -2,9 +2,10 @@ import pytest
 import io
 from fastapi import status
 
-pytestmark = pytest.mark.integration
+pytestmark = pytest.mark.e2e
 
 
+@pytest.mark.e2e
 @pytest.mark.asyncio
 async def test_process_invoice_quota_enforcement(authenticated_async_client, test_user_data, test_mongodb_client, sample_invoice_pdf, clean_test_environment):
     user_id = test_user_data["user_id"]
@@ -37,4 +38,3 @@ async def test_process_invoice_quota_enforcement(authenticated_async_client, tes
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
         assert 'job_id' in data
-
