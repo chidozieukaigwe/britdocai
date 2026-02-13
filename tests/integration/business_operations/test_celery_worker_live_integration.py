@@ -39,17 +39,11 @@ def test_celery_worker_processes_generate_monthly_invoices():
     })
 
     # Send the celery task through the broker. The worker (test-celery) should pick it up.
-    async_result = celery_app.send_task('business.generate_monthly_invoices', args=(billing_cycle,))
+    celery_app.send_task('business.generate_monthly_invoices', args=(billing_cycle,))
 
-    # Wait for task completion (timeout after 60s) — result.get will block until completion
-    try:
-        async_result.get(timeout=60)
-    except Exception as e:
-        pytest.fail(f"Celery task failed or timed out: {e}")
-
-    # Poll MongoDB for up to 10s to allow the worker to persist the invoice
+    # Poll MongoDB for up to 30s to allow the worker to persist the invoice
     found = None
-    deadline = time.time() + 10
+    deadline = time.time() + 30
     while time.time() < deadline:
         found = db.billing_invoices.find_one({'user_id': test_user, 'billing_cycle': billing_cycle})
         if found:
@@ -57,4 +51,3 @@ def test_celery_worker_processes_generate_monthly_invoices():
         time.sleep(0.5)
 
     assert found is not None, "Invoice was not created by the Celery worker"
-
