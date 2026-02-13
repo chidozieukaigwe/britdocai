@@ -1,28 +1,10 @@
-from datetime import datetime
-from typing import List, Optional, Dict, Any
+# DEPRECATED: This module previously contained BillingInvoice/InvoiceItem models.
+# The canonical BillingInvoice model used across billing and usage tracking is now
+# defined in `src/business_operations/models/usage_models.py` as `BillingInvoice`.
+#
+# Keep this file as a placeholder for now to avoid accidental imports; remove
+# entirely after confirming no external references remain.
 
-from pydantic import BaseModel, Field
+from typing import Any
 
-
-class InvoiceItem(BaseModel):
-    description: str
-    units: float
-    unit_price: float
-    amount: float
-
-
-class BillingInvoice(BaseModel):
-    id: Optional[str] = Field(None, alias="_id")
-    invoice_id: str
-    user_id: str
-    billing_cycle: str  # YYYY-MM
-    items: List[InvoiceItem]
-    base_tier_price: float = 0.0
-    overage_amount: float = 0.0
-    total_amount: float
-    status: str = "draft"  # draft|issued|paid|failed|cancelled
-    created_at: datetime = Field(default_factory=datetime.now)
-    due_date: Optional[datetime] = None
-    paid_at: Optional[datetime] = None
-    metadata: Dict[str, Any] = {}
-
+raise ImportError("billing_models is deprecated. Use business_operations.models.usage_models.BillingInvoice instead.")

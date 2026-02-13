@@ -6,7 +6,7 @@ This document explains how to run the invoice-generation job locally (developer/
 
 Files & services
 
-- `src/business_operations/models/billing_models.py` — Invoice and InvoiceItem models.
+- `src/business_operations/models/usage_models.py` — Invoice model (BillingInvoice) and usage models used by `BillingService`.
 - `src/business_operations/services/billing_service.py` — BillingService with generation functions.
 - `src/business_operations/api/v1/admin_billing.py` — (internal) endpoint to trigger invoice generation.
 - `scripts/generate_invoices.py` — CLI helper to run the invoice generator locally.
@@ -65,5 +65,3 @@ Notes
 
 - The internal endpoint is intended for developer/admin use only. In production, prefer scheduler-run jobs that avoid opening an endpoint to the public.
 - This guide is intentionally minimal. See the code in `src/business_operations/services/billing_service.py` for implementation details.
-
-
