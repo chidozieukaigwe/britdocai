@@ -1,7 +1,7 @@
 import os
 import pytest
 import asyncio
-from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo import MongoClient
 
 pytestmark = pytest.mark.integration
 
@@ -20,20 +20,21 @@ async def test_celery_task_generates_invoice_and_records_payment():
     mongodb_uri = os.getenv("MONGODB_URI", "mongodb://test-mongodb:27017/ocr_test")
     mongodb_db = os.getenv("MONGODB_DB", "ocr_test")
 
-    client = AsyncIOMotorClient(mongodb_uri)
+    # Use a synchronous pymongo client for test setup/verification to avoid cross-event-loop issues
+    client = MongoClient(mongodb_uri)
     db = client[mongodb_db]
 
     user_id = "celery_integration_user"
     billing_cycle = os.getenv('TEST_BILLING_CYCLE') or "2026-02"
 
-    # Clean up
-    await db.subscriptions.delete_many({"user_id": user_id})
-    await db.billing_invoices.delete_many({"user_id": user_id})
-    await db.users.delete_many({"_id": user_id})
+    # Clean up (synchronous pymongo operations)
+    db.subscriptions.delete_many({"user_id": user_id})
+    db.billing_invoices.delete_many({"user_id": user_id})
+    db.users.delete_many({"_id": user_id})
 
     # Create user and subscription
-    await db.users.insert_one({"_id": user_id, "email": "celery@test.local"})
-    await db.subscriptions.insert_one({"user_id": user_id, "tier": "starter", "pending_overage_amount": 55.0, "pending_overage_units": 1})
+    db.users.insert_one({"_id": user_id, "email": "celery@test.local"})
+    db.subscriptions.insert_one({"user_id": user_id, "tier": "starter", "pending_overage_amount": 55.0, "pending_overage_units": 1})
 
     import importlib
     celery_tasks = importlib.import_module('business_operations.tasks.celery_tasks')
@@ -51,8 +52,8 @@ async def test_celery_task_generates_invoice_and_records_payment():
     # Pass mongodb_uri and mongodb_db so the task creates its own Motor client inside its event loop
     res = await asyncio.to_thread(celery_tasks.generate_monthly_invoices, billing_cycle, mongodb_uri, mongodb_db)
 
-    # Check DB for invoice
-    invoice = await db.billing_invoices.find_one({"user_id": user_id, "billing_cycle": billing_cycle})
+    # Check DB for invoice (synchronous)
+    invoice = db.billing_invoices.find_one({"user_id": user_id, "billing_cycle": billing_cycle})
     assert invoice is not None
     assert invoice.get('status') == 'paid'
     assert isinstance(invoice.get('payment_attempts'), list)
@@ -60,6 +61,6 @@ async def test_celery_task_generates_invoice_and_records_payment():
     assert invoice['payment_attempts'][0].get('success') is True
 
     # Cleanup
-    await db.subscriptions.delete_many({"user_id": user_id})
-    await db.billing_invoices.delete_many({"user_id": user_id})
-    await db.users.delete_many({"_id": user_id})
+    db.subscriptions.delete_many({"user_id": user_id})
+    db.billing_invoices.delete_many({"user_id": user_id})
+    db.users.delete_many({"_id": user_id})
