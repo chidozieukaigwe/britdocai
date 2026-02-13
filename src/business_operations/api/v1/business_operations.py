@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Request, Header
 from typing import Optional
 import logging
 import json
@@ -25,13 +25,45 @@ logger = logging.getLogger("business.operations.api")
 router = APIRouter()
 
 # Namespace internal/admin endpoints under /internal to keep them separated from public API.
+# Try to include the admin router; if the module cannot be imported at import-time (in some test/startup scenarios),
+# register lightweight proxy endpoints that will lazily import and delegate to the real admin handlers at runtime.
 try:
     from business_operations.api.v1 import admin_billing as _admin_billing
     # mount admin router under /internal so endpoints become /api/v1/business/internal/...
     router.include_router(_admin_billing.router, prefix="/internal", tags=["business_operations_admin"])
-except Exception:
-    # If admin_billing isn't available in this environment (tests/startup), skip inclusion.
-    pass
+except Exception as _import_exc:
+    logger.warning(f"Admin billing router not importable at module import-time: {_import_exc}. Registering lazy proxy endpoints.")
+    # Lazy proxy: delegate to admin_billing handlers when called
+    from user_management.auth.auth import get_current_user as _get_current_user
+
+    async def _lazy_call_admin_generate(cycle: Optional[str] = None, current_user = Depends(_get_current_user), internal_token: Optional[str] = Header(None, alias="X-INTERNAL-TOKEN")):
+        try:
+            import importlib
+            admin = importlib.import_module('business_operations.api.v1.admin_billing')
+            # Delegate to admin.generate_invoices
+            return await admin.generate_invoices(cycle=cycle, current_user=current_user, internal_token=internal_token)
+        except Exception as e:
+            logger.exception(f"Failed to delegate to admin.generate_invoices: {e}")
+            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+    async def _lazy_call_admin_topup(request, current_user = Depends(_get_current_user), internal_token: Optional[str] = Header(None, alias="X-INTERNAL-TOKEN")):
+        try:
+            import importlib
+            admin = importlib.import_module('business_operations.api.v1.admin_billing')
+            # Build Pydantic model for request if available
+            TopUpRequest = getattr(admin, 'TopUpRequest', None)
+            if TopUpRequest:
+                req_model = TopUpRequest(**(request.dict() if hasattr(request, 'dict') else dict(request)))
+                return await admin.topup_credits(request=req_model, current_user=current_user, internal_token=internal_token)
+            # Fallback: call with raw request
+            return await admin.topup_credits(request=request, current_user=current_user, internal_token=internal_token)
+        except Exception as e:
+            logger.exception(f"Failed to delegate to admin.topup_credits: {e}")
+            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+    # Register proxy endpoints under the internal prefix
+    router.post('/internal/billing/generate', response_model=None)(_lazy_call_admin_generate)
+    router.post('/internal/credits/topup')(_lazy_call_admin_topup)
 
 # Dependency injections
 async def get_usage_tracking_service():
