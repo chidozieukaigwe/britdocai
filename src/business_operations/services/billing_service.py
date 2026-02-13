@@ -13,10 +13,22 @@ logger = logging.getLogger("business.operations.billing")
 class BillingService:
     """Service for handling billing and invoicing"""
 
-    async def generate_invoice(self, user_id: str, billing_cycle: str) -> Optional[BillingInvoice]:
-        """Generate invoice for a user's billing cycle"""
+    async def generate_invoice(self, user_id: str, billing_cycle: str, db: Optional[Any] = None) -> Optional[BillingInvoice]:
+        """Generate invoice for a user's billing cycle
+
+        If `db` is provided use it (integration tests pass a Motor client). Otherwise fall back to configured DB.
+        """
         try:
-            db = get_database_service().database
+            # Prefer passed-in db, then self.db, then dependency
+            if db is None:
+                try:
+                    db = get_database_service().database
+                except Exception:
+                    db = getattr(self, 'db', None)
+
+            if db is None:
+                logger.error("Database not available for invoicing")
+                return None
 
             # Get usage records for the billing cycle
             usage_records = await db.usage_records.find({
@@ -115,12 +127,14 @@ class BillingService:
 
         Returns a summary dict {created: int, errors: list}
         """
-        db = None
-        try:
-            db = get_database_service().database
-        except Exception:
-            logger.error("Database not available for invoicing")
-            raise
+        # Allow caller to inject db by setting svc.db or passing a param in future; try self.db then dependency
+        db = getattr(self, 'db', None)
+        if db is None:
+            try:
+                db = get_database_service().database
+            except Exception:
+                logger.error("Database not available for invoicing")
+                raise
 
         # Find subscriptions with pending overage or paid tiers
         cursor = db.subscriptions.find({"$or": [{"pending_overage_amount": {"$gt": 0}}, {"tier": {"$ne": "free"}}]})
@@ -144,7 +158,7 @@ class BillingService:
                 if pending > 0:
                     items.append({"description": "overage", "units": s.get("pending_overage_units", 0), "unit_price": pending, "amount": pending})
 
-                invoice = await self.generate_invoice(uid, billing_cycle)
+                invoice = await self.generate_invoice(uid, billing_cycle, db=db)
                 if invoice:
                     created += 1
             except Exception as e:
