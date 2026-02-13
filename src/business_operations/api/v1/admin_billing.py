@@ -1,6 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Header
 from pydantic import BaseModel
 from typing import Optional
+import os
 from business_operations.services.billing_service import BillingService
 from user_management.auth.auth import get_current_user
 
@@ -11,10 +12,21 @@ class GenerateResponse(BaseModel):
     errors: list
 
 @router.post("/internal/billing/generate", response_model=GenerateResponse)
-async def generate_invoices(cycle: Optional[str] = None, current_user = Depends(get_current_user)):
-    # This endpoint is internal: enforce that current_user is admin/internal
+async def generate_invoices(
+    cycle: Optional[str] = None,
+    current_user = Depends(get_current_user),
+    internal_token: Optional[str] = Header(None, alias="X-INTERNAL-TOKEN")
+):
+    # Role check remains
     if not current_user or getattr(current_user.role, 'value', '').upper() not in ['ADMIN', 'INTERNAL']:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+
+    # Internal token check (hardening step)
+    expected = os.getenv("INTERNAL_API_TOKEN")
+    if expected:
+        # If INTERNAL_API_TOKEN is set, require header to match
+        if not internal_token or internal_token != expected:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden - invalid internal token")
 
     if cycle is None:
         # Default to current month
@@ -27,4 +39,3 @@ async def generate_invoices(cycle: Optional[str] = None, current_user = Depends(
         return GenerateResponse(**summary)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-
