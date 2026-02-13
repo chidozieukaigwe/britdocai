@@ -109,3 +109,46 @@ class BillingService:
         except Exception as e:
             logger.error(f"Failed to get user invoices: {e}")
             return []
+
+    async def generate_invoices_for_billing_cycle(self, billing_cycle: str) -> Dict[str, Any]:
+        """Generate invoices for subscriptions with pending overages or paid tiers.
+
+        Returns a summary dict {created: int, errors: list}
+        """
+        db = None
+        try:
+            db = get_database_service().database
+        except Exception:
+            logger.error("Database not available for invoicing")
+            raise
+
+        # Find subscriptions with pending overage or paid tiers
+        cursor = db.subscriptions.find({"$or": [{"pending_overage_amount": {"$gt": 0}}, {"tier": {"$ne": "free"}}]})
+        subs = await cursor.to_list(length=1000)
+
+        created = 0
+        errors = []
+
+        for s in subs:
+            try:
+                uid = s.get("user_id")
+                # Avoid duplicate invoices
+                existing = await db.billing_invoices.find_one({"user_id": uid, "billing_cycle": billing_cycle})
+                if existing:
+                    logger.info(f"Skipping invoice for {uid} cycle {billing_cycle} - already exists")
+                    continue
+
+                # Build items from usage_records or pending_overage_amount
+                items = []
+                pending = s.get("pending_overage_amount", 0) or 0
+                if pending > 0:
+                    items.append({"description": "overage", "units": s.get("pending_overage_units", 0), "unit_price": pending, "amount": pending})
+
+                invoice = await self.generate_invoice(uid, billing_cycle)
+                if invoice:
+                    created += 1
+            except Exception as e:
+                logger.exception(f"Failed to generate invoice for {s.get('user_id')}: {e}")
+                errors.append({"user_id": s.get('user_id'), "error": str(e)})
+
+        return {"created": created, "errors": errors}
