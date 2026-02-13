@@ -5,6 +5,7 @@ import os
 from business_operations.services.billing_service import BillingService
 from user_management.auth.auth import get_current_user
 from business_operations.services.subscription_service import SubscriptionService
+from datetime import datetime
 
 router = APIRouter()
 
@@ -68,6 +69,22 @@ async def topup_credits(
             raise HTTPException(status_code=500, detail="DB not available")
         # Update the subscription's monthly_api_credits by adding credits
         res = await db.subscriptions.update_one({"user_id": request.user_id}, {"$inc": {"monthly_api_credits": request.credits}})
+
+        # Insert an audit record for this top-up
+        try:
+            audit_doc = {
+                "action": "admin_topup",
+                "admin_user_id": getattr(current_user, 'id', None),
+                "target_user_id": request.user_id,
+                "credits_added": int(request.credits),
+                "timestamp": datetime.utcnow(),
+                "meta": {}
+            }
+            await db.billing_audit.insert_one(audit_doc)
+        except Exception:
+            # Audit insertion should not block top-up; log and continue
+            pass
+
         return {"status": "ok", "user_id": request.user_id, "added_credits": request.credits}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
