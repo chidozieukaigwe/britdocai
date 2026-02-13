@@ -529,7 +529,7 @@ pylint src/
 
 ## 📚 Documentation
 
-- **[CODEBASE_ANALYSIS.md](./CODEBASE_ANALYSIS.md)** - Detailed technical analysis
+- **[CODEBASE_ANALYSIS.md](docs/CODEBASE_ANALYSIS.md)** - Detailed technical analysis
 - **[docs/API.md](./docs/API.md)** - REST API reference
 - **[docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md)** - Deployment guide
 - **[docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md)** - Developer guide

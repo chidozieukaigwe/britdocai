@@ -10,7 +10,7 @@
 
 ### Quick Start (Read First)
 
-1. **[TEST_COVERAGE_SUMMARY.md](./TEST_COVERAGE_SUMMARY.md)** - 5 min read
+1. **[TEST_COVERAGE_SUMMARY.md](TEST_COVERAGE_SUMMARY.md)** - 5 min read
    - Executive summary
    - Visual heatmap
    - Quick metrics
@@ -18,14 +18,14 @@
 
 ### Formal Reports
 
-2. **[TEST_COVERAGE_REPORT.md](./TEST_COVERAGE_REPORT.md)** - 10 min read
+2. **[TEST_COVERAGE_REPORT.md](TEST_COVERAGE_REPORT.md)** - 10 min read
    - Complete analysis
    - Coverage statistics
    - Quality assessment
    - Effort estimates
    - Implementation timeline
 
-3. **[TEST_COVERAGE_ANALYSIS.md](./TEST_COVERAGE_ANALYSIS.md)** - 20 min read
+3. **[TEST_COVERAGE_ANALYSIS.md](TEST_COVERAGE_ANALYSIS.md)** - 20 min read
    - Comprehensive breakdown
    - Module-by-module analysis
    - Detailed recommendations
