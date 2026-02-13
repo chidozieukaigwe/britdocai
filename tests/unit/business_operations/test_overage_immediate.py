@@ -2,6 +2,7 @@ import os
 import pytest
 from unittest.mock import patch, AsyncMock
 from business_operations.services.subscription_service import SubscriptionService
+from business_operations.models.usage_models import UsageType
 
 pytestmark = pytest.mark.unit
 
@@ -18,15 +19,18 @@ async def test_record_overage_triggers_immediate_invoice(monkeypatch):
     db.overage_records = Col()
     db.subscriptions = Col()
 
-    # Patch get_database_service to return this db
-    with patch('ocr_engine.config.dependencies.get_database_service', return_value=type('S', (), {'database': db})):
-        svc = SubscriptionService()
-        # Set env to immediate policy and billing enabled
-        monkeypatch.setenv('BILLING_OVERAGE_POLICY', 'immediate')
-        monkeypatch.setenv('BILLING_ENABLED', 'true')
+    # Ensure environment enables immediate billing
+    monkeypatch.setenv('BILLING_OVERAGE_POLICY', 'immediate')
+    monkeypatch.setenv('BILLING_ENABLED', 'true')
 
-        # Patch BillingService.generate_invoice to observe calls
-        with patch('business_operations.services.billing_service.BillingService.generate_invoice', new_callable=AsyncMock) as mock_generate:
-            await svc.record_overage('user1', '2026-02', 2, 10.0, usage_type=type('U', (), {'value': 'document'}) )
-            assert mock_generate.await_count >= 1
+    # Patch SubscriptionService._get_db to return our fake db and patch BillingService class
+    with patch.object(SubscriptionService, '_get_db', return_value=db):
+        with patch('business_operations.services.billing_service.BillingService', autospec=True) as MockBillingClass:
+            mock_instance = MockBillingClass.return_value
+            mock_instance.generate_invoice = AsyncMock()
 
+            svc = SubscriptionService()
+            await svc.record_overage('user1', '2026-02', 2, 10.0, usage_type=UsageType.DOCUMENT_PROCESSING)
+
+            # Assert generate_invoice was awaited on the BillingService instance
+            mock_instance.generate_invoice.assert_awaited()
