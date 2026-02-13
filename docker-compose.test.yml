@@ -238,6 +238,115 @@ services:
       timeout: 20s
       retries: 3
 
+  # Optional: Celery worker for running tasks
+  test-celery:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+      args:
+        PYTHON_VERSION: 3.11
+    container_name: ocr-test-celery
+    depends_on:
+      test-api:
+        condition: service_healthy
+      test-mongodb:
+        condition: service_healthy
+      test-redis:
+        condition: service_started
+      test-minio:
+        condition: service_started
+    environment:
+      - APP_ENV=testing
+      - ENVIRONMENT=testing
+      - DEBUG=true
+      - LOG_LEVEL=INFO
+      # Database
+      - MONGODB_URI=mongodb://test-mongodb:27017/ocr_test
+      - MONGODB_DB=ocr_test
+      # Redis
+      - REDIS_URL=redis://test-redis:6379
+      # Storage
+      - STORAGE_PROVIDER=local
+      - STORAGE_ENDPOINT_URL=http://test-minio:9000
+      - STORAGE_BUCKET=ocr-test-bucket
+      - AWS_ACCESS_KEY_ID=testkey
+      - AWS_SECRET_ACCESS_KEY=testsecret
+      # OCR
+      - TESSDATA_PREFIX=/usr/share/tesseract-ocr
+      - TESSERACT_LANGUAGES=eng,deu
+      # API
+      - CORS_ORIGINS=http://localhost:3000,http://localhost:8080, http://test-api:8000
+      - API_URL=http://test-api:8000
+      - EMAIL_TEST_MODE=true
+      - EMAIL_VERIFICATION_ENABLED=false  # Disable for easier testing
+      - DISABLE_EMAIL_VERIFICATION=true   # Additional flag
+      # Celery specific
+      - CELERY_BROKER_URL=redis://test-redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://test-redis:6379/0
+      - CELERY_ACCEPT_CONTENT=json
+      - CELERY_TASK_SERIALIZER=json
+      - CELERY_RESULT_SERIALIZER=json
+      - CELERY_TIMEZONE=UTC
+      - INTERNAL_API_TOKEN=your_internal_api_token_here
+    networks:
+      - test-network
+    working_dir: /app
+    command: celery -A app.worker worker --loglevel=info
+
+  # Optional: Celery Beat for scheduled tasks
+  test-celery-beat:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+      args:
+        PYTHON_VERSION: 3.11
+    container_name: ocr-test-celery-beat
+    depends_on:
+      test-api:
+        condition: service_healthy
+      test-mongodb:
+        condition: service_healthy
+      test-redis:
+        condition: service_started
+      test-minio:
+        condition: service_started
+    environment:
+      - APP_ENV=testing
+      - ENVIRONMENT=testing
+      - DEBUG=true
+      - LOG_LEVEL=INFO
+      # Database
+      - MONGODB_URI=mongodb://test-mongodb:27017/ocr_test
+      - MONGODB_DB=ocr_test
+      # Redis
+      - REDIS_URL=redis://test-redis:6379
+      # Storage
+      - STORAGE_PROVIDER=local
+      - STORAGE_ENDPOINT_URL=http://test-minio:9000
+      - STORAGE_BUCKET=ocr-test-bucket
+      - AWS_ACCESS_KEY_ID=testkey
+      - AWS_SECRET_ACCESS_KEY=testsecret
+      # OCR
+      - TESSDATA_PREFIX=/usr/share/tesseract-ocr
+      - TESSERACT_LANGUAGES=eng,deu
+      # API
+      - CORS_ORIGINS=http://localhost:3000,http://localhost:8080, http://test-api:8000
+      - API_URL=http://test-api:8000
+      - EMAIL_TEST_MODE=true
+      - EMAIL_VERIFICATION_ENABLED=false  # Disable for easier testing
+      - DISABLE_EMAIL_VERIFICATION=true   # Additional flag
+      # Celery Beat specific
+      - CELERY_BROKER_URL=redis://test-redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://test-redis:6379/0
+      - CELERY_ACCEPT_CONTENT=json
+      - CELERY_TASK_SERIALIZER=json
+      - CELERY_RESULT_SERIALIZER=json
+      - CELERY_TIMEZONE=UTC
+      - INTERNAL_API_TOKEN=your_internal_api_token_here
+    networks:
+      - test-network
+    working_dir: /app
+    command: celery -A app.worker beat --loglevel=info
 
 
 networks:

@@ -2,10 +2,12 @@ import logging
 from datetime import datetime, timedelta
 from typing import Dict, Any, Optional, List
 import uuid
+import os
 
 from ocr_engine.config.dependencies import get_database_service
 
 from business_operations.models.usage_models import BillingInvoice, UsageRecord
+from business_operations.services.payment_gateway import PaymentGateway
 
 logger = logging.getLogger("business.operations.billing")
 
@@ -87,7 +89,12 @@ class BillingService:
             # Save to database
             # Ensure usage_records list uses the computed ids (could be empty for pending overage invoices)
             invoice.usage_records = usage_record_ids
-            result = await db.billing_invoices.insert_one(invoice.model_dump(by_alias=True))
+            # Add initial status and attempts to invoice doc
+            invoice_doc = invoice.model_dump(by_alias=True)
+            invoice_doc.setdefault('status', 'draft')
+            invoice_doc.setdefault('payment_attempts', [])
+
+            result = await db.billing_invoices.insert_one(invoice_doc)
 
             logger.info(f"Invoice generated for user {user_id}", extra={
                 "user_id": user_id,
@@ -103,6 +110,31 @@ class BillingService:
                     await db.subscriptions.update_one({"user_id": user_id}, {"$set": {"pending_overage_amount": 0, "pending_overage_units": 0}})
             except Exception:
                 logger.warning(f"Failed to reset pending overage for user {user_id}")
+
+            # Payment attempt flow (rudimentary)
+            billing_enabled = os.getenv('BILLING_ENABLED', 'false').lower() == 'true'
+            if billing_enabled:
+                try:
+                    gateway = PaymentGateway()
+                    charge_result = gateway.charge(user_id, float(total_amount), invoice_doc.get('currency', 'USD'))
+                    # Record attempt
+                    attempt = {
+                        'timestamp': datetime.now(),
+                        'success': bool(charge_result.get('success')),
+                        'transaction_id': charge_result.get('transaction_id'),
+                        'error': charge_result.get('error')
+                    }
+                    await db.billing_invoices.update_one({'_id': result.inserted_id}, {'$push': {'payment_attempts': attempt}})
+
+                    if attempt['success']:
+                        await db.billing_invoices.update_one({'_id': result.inserted_id}, {'$set': {'status': 'paid'}})
+                        invoice.status = 'paid'
+                    else:
+                        # leave as due
+                        await db.billing_invoices.update_one({'_id': result.inserted_id}, {'$set': {'status': 'due'}})
+                        invoice.status = 'due'
+                except Exception as e:
+                    logger.exception(f"Payment attempt failed for invoice {invoice.invoice_number}: {e}")
 
             return invoice
 
