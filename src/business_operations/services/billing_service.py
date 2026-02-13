@@ -115,7 +115,15 @@ class BillingService:
             billing_enabled = os.getenv('BILLING_ENABLED', 'false').lower() == 'true'
             if billing_enabled:
                 try:
-                    gateway = PaymentGateway()
+                    # Instantiate PaymentGateway dynamically so tests can monkeypatch the module
+                    try:
+                        import importlib
+                        pgmod = importlib.import_module('business_operations.services.payment_gateway')
+                        gateway = pgmod.PaymentGateway()
+                    except Exception:
+                        # Fallback to statically imported class
+                        gateway = PaymentGateway()
+
                     charge_result = gateway.charge(user_id, float(total_amount), invoice_doc.get('currency', 'USD'))
                     # Record attempt
                     attempt = {
