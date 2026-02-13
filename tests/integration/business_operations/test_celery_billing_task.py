@@ -35,15 +35,8 @@ async def test_celery_task_generates_invoice_and_records_payment():
     await db.users.insert_one({"_id": user_id, "email": "celery@test.local"})
     await db.subscriptions.insert_one({"user_id": user_id, "tier": "starter", "pending_overage_amount": 55.0, "pending_overage_units": 1})
 
-    # Prepare BillingService instance with injected db
-    from business_operations.services.billing_service import BillingService
-    svc = BillingService()
-    svc.db = db
-
-    # Monkeypatch the task module to return our svc when instantiated
     import importlib
     celery_tasks = importlib.import_module('business_operations.tasks.celery_tasks')
-    celery_tasks.BillingService = lambda: svc
 
     # Monkeypatch PaymentGateway to simulate success
     import business_operations.services.payment_gateway as pgmod
@@ -55,7 +48,8 @@ async def test_celery_task_generates_invoice_and_records_payment():
     pgmod.PaymentGateway = FakeGateway
 
     # Call the task (it's synchronous and creates its own loop) via thread to avoid blocking pytest event loop
-    res = await asyncio.to_thread(celery_tasks.generate_monthly_invoices, billing_cycle)
+    # Pass mongodb_uri and mongodb_db so the task creates its own Motor client inside its event loop
+    res = await asyncio.to_thread(celery_tasks.generate_monthly_invoices, billing_cycle, mongodb_uri, mongodb_db)
 
     # Check DB for invoice
     invoice = await db.billing_invoices.find_one({"user_id": user_id, "billing_cycle": billing_cycle})
@@ -69,4 +63,3 @@ async def test_celery_task_generates_invoice_and_records_payment():
     await db.subscriptions.delete_many({"user_id": user_id})
     await db.billing_invoices.delete_many({"user_id": user_id})
     await db.users.delete_many({"_id": user_id})
-
