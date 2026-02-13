@@ -31,3 +31,4 @@ async def test_generate_invoices_from_pending_overage(test_mongodb_client, initi
     inv = await test_mongodb_client.billing_invoices.find_one({'user_id': user_id, 'billing_cycle': '2026-02'})
     assert inv is not None
     assert inv.get('total_amount', 0) >= 25.0
+
