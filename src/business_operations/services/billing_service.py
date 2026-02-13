@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from typing import Dict, Any, Optional, List
 import uuid
 import os
+import math
 
 from ocr_engine.config.dependencies import get_database_service
 
@@ -240,10 +241,15 @@ class BillingService:
             except Exception:
                 gateway = PaymentGateway()
 
+            # Determine attempt number (1-based)
+            attempts = invoice_doc.get('payment_attempts', []) or []
+            attempt_number = len(attempts) + 1
+
             charge_result = gateway.charge(invoice_doc.get('user_id'), float(invoice_doc.get('total_amount', 0)), invoice_doc.get('currency', 'USD'))
 
             attempt = {
                 'timestamp': datetime.now(),
+                'attempt_number': attempt_number,
                 'success': bool(charge_result.get('success')),
                 'transaction_id': charge_result.get('transaction_id'),
                 'error': charge_result.get('error')
@@ -268,6 +274,21 @@ class BillingService:
         - max_retries: if set, only retry invoices with fewer than this number of attempts.
         Returns summary {'retried': int, 'paid': int, 'failed': int}
         """
+        # Read config from environment if not provided
+        env_max = os.getenv('BILLING_MAX_RETRIES')
+        env_backoff = os.getenv('BILLING_RETRY_BACKOFF_SECONDS')
+        try:
+            cfg_max_retries = int(env_max) if env_max is not None else 3
+        except Exception:
+            cfg_max_retries = 3
+        try:
+            cfg_backoff = int(env_backoff) if env_backoff is not None else 3600  # default 1 hour
+        except Exception:
+            cfg_backoff = 3600
+
+        if max_retries is None:
+            max_retries = cfg_max_retries
+
         db = getattr(self, 'db', None)
         if db is None:
             try:
@@ -276,6 +297,7 @@ class BillingService:
                 logger.error("Database not available for retrying invoices")
                 return {'retried': 0, 'paid': 0, 'failed': 0}
 
+        # Fetch candidate due invoices
         cursor = db.billing_invoices.find({'status': 'due'})
         invoices = await cursor.to_list(length=1000)
 
@@ -283,9 +305,38 @@ class BillingService:
         paid = 0
         failed = 0
 
+        now = datetime.now()
+
         for inv in invoices:
             attempts = inv.get('payment_attempts', []) or []
-            if max_retries is not None and len(attempts) >= max_retries:
+            num_attempts = len(attempts)
+            # Skip if exceeded max retries
+            if num_attempts >= max_retries:
+                logger.debug(f"Skipping invoice {inv.get('invoice_number')} - reached max retries ({num_attempts})")
+                continue
+
+            # Determine exponential backoff delay (seconds) based on attempts so far
+            # Use: delay = base * (2 ** (num_attempts - 1)) where if num_attempts==0 use 1
+            base = cfg_backoff
+            # Next attempt number is num_attempts + 1
+            # Compute allowed_time = last_attempt_time + base * (2 ** (num_attempts))
+            allowed = True
+            if num_attempts > 0:
+                last_attempt = attempts[-1].get('timestamp')
+                # If timestamp stored as datetime, use directly; if string, attempt parse
+                if isinstance(last_attempt, str):
+                    try:
+                        last_attempt = datetime.fromisoformat(last_attempt)
+                    except Exception:
+                        last_attempt = None
+                if last_attempt:
+                    delay_seconds = base * (2 ** (num_attempts - 1))
+                    next_allowed_time = last_attempt + timedelta(seconds=delay_seconds)
+                    if now < next_allowed_time:
+                        allowed = False
+                        logger.debug(f"Invoice {inv.get('invoice_number')} next attempt at {next_allowed_time}")
+
+            if not allowed:
                 continue
 
             retried += 1
