@@ -18,7 +18,6 @@ class DummyUser:
 async def test_api_quota_allowed(monkeypatch):
     req = MagicMock(spec=Request)
     req.url = URL('http://test/api/resource')
-    req.url.path = '/api/resource'
     req.state = MagicMock()
     req.state.current_user = DummyUser('user1')
 
@@ -37,7 +36,6 @@ async def test_api_quota_allowed(monkeypatch):
 async def test_api_quota_hard_limit(monkeypatch):
     req = MagicMock(spec=Request)
     req.url = URL('http://test/api/resource')
-    req.url.path = '/api/resource'
     req.state = MagicMock()
     req.state.current_user = DummyUser('user1')
 
@@ -55,7 +53,6 @@ async def test_api_quota_hard_limit(monkeypatch):
 async def test_api_quota_allow_overage(monkeypatch):
     req = MagicMock(spec=Request)
     req.url = URL('http://test/api/resource')
-    req.url.path = '/api/resource'
     req.state = MagicMock()
     req.state.current_user = DummyUser('user1')
 
@@ -69,4 +66,3 @@ async def test_api_quota_allow_overage(monkeypatch):
             res = await api_quota_middleware(req, dummy_next)
             assert res.status_code == 200
             mock_record.assert_awaited()
-
