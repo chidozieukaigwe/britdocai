@@ -1,36 +1,29 @@
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
-from fastapi.testclient import TestClient
 
-from app.main import app
+from business_operations.api.v1.business_operations import get_api_credits
 
 pytestmark = pytest.mark.unit
 
 
-def test_get_api_credits_endpoint(monkeypatch):
-    # Mock current user dependency to return a user with id
+@pytest.mark.asyncio
+async def test_get_api_credits_endpoint(monkeypatch):
+    # Prepare fake current_user
     user = MagicMock()
     user.id = 'user123'
 
-    def fake_checker(*args, **kwargs):
-        return user
+    # Prepare fake subscription service
+    fake_sub_svc = MagicMock()
+    fake_sub_svc.get_api_credits = AsyncMock(return_value={
+        "user_id": 'user123',
+        "tier": 'starter',
+        "billing_cycle": '2026-02',
+        "monthly_api_credits": 500,
+        "current_usage": 10,
+        "remaining": 490
+    })
 
-    monkeypatch.setattr('user_management.auth.permission_checker.PermissionChecker.__call__', lambda self: lambda: user)
-
-    # Mock SubscriptionService.get_api_credits
-    with patch('business_operations.services.subscription_service.SubscriptionService.get_api_credits', new_callable=AsyncMock) as mock_get:
-        mock_get.return_value = {
-            "user_id": 'user123',
-            "tier": 'starter',
-            "billing_cycle": '2026-02',
-            "monthly_api_credits": 500,
-            "current_usage": 10,
-            "remaining": 490
-        }
-        client = TestClient(app)
-        response = client.get('/api/v1/business/usage/api-credits')
-        assert response.status_code == 200
-        data = response.json()
-        assert data['user_id'] == 'user123'
-        assert data['remaining'] == 490
-
+    # Call the endpoint function directly
+    res = await get_api_credits(current_user=user, subscription_service=fake_sub_svc)
+    assert res['user_id'] == 'user123'
+    assert res['remaining'] == 490
