@@ -36,6 +36,8 @@ async def test_generate_invoices_creates_invoice_and_resets_pending():
     await db.subscriptions.insert_one(sub_doc)
 
     svc = BillingService()
+    # Use the same motor DB client for the service to avoid dependency bootstrap in test process
+    svc.db = db
     summary = await svc.generate_invoices_for_billing_cycle(billing_cycle)
 
     # Assert invoice created
