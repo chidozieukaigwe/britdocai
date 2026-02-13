@@ -1,0 +1,74 @@
+version: '3.8'
+
+services:
+  celery-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: britdocai:celery-worker
+    container_name: britdocai-celery-worker
+    environment:
+      # Broker / backend (set via env or override file)
+      - CELERY_BROKER_URL=${CELERY_BROKER_URL:-redis://redis:6379/0}
+      - CELERY_BACKEND_URL=${CELERY_BACKEND_URL:-redis://redis:6379/1}
+      - MONGODB_URI=${MONGODB_URI}
+      - MONGODB_DB=${MONGODB_DB}
+      - REDIS_URL=${REDIS_URL}
+      - BILLING_ENABLED=${BILLING_ENABLED:-false}
+      - INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN}
+      - ENVIRONMENT=${ENVIRONMENT:-development}
+    volumes:
+      - ./:/app:ro
+    working_dir: /app
+    command: celery -A src.business_operations.tasks.celery_tasks:celery_app worker --loglevel=info --concurrency=2
+    restart: unless-stopped
+    depends_on:
+      - redis
+      - mongodb
+
+  celery-beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: britdocai:celery-beat
+    container_name: britdocai-celery-beat
+    environment:
+      - CELERY_BROKER_URL=${CELERY_BROKER_URL:-redis://redis:6379/0}
+      - CELERY_BACKEND_URL=${CELERY_BACKEND_URL:-redis://redis:6379/1}
+      - MONGODB_URI=${MONGODB_URI}
+      - MONGODB_DB=${MONGODB_DB}
+      - REDIS_URL=${REDIS_URL}
+      - INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN}
+      - ENVIRONMENT=${ENVIRONMENT:-development}
+    volumes:
+      - ./:/app:ro
+    working_dir: /app
+    command: celery -A src.business_operations.tasks.celery_tasks:celery_app beat --loglevel=info
+    restart: unless-stopped
+    depends_on:
+      - redis
+      - mongodb
+
+  # Example minimal infra services for local/development use only
+  redis:
+    image: redis:7-alpine
+    container_name: britdocai-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+
+  mongodb:
+    image: mongo:6
+    container_name: britdocai-mongodb
+    environment:
+      - MONGO_INITDB_DATABASE=${MONGODB_DB:-britdocai}
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+
+volumes:
+  redis-data:
+  mongo-data:
+
