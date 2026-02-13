@@ -227,3 +227,72 @@ class BillingService:
                 errors.append({"user_id": s.get('user_id'), "error": str(e)})
 
         return {"created": created, "errors": errors}
+
+    async def _attempt_charge_invoice(self, invoice_doc: Dict[str, Any], db: Any) -> Dict[str, Any]:
+        """Attempt to charge an invoice and record the payment attempt in the DB.
+
+        Returns a dict with keys: success (bool), transaction_id (str|None), error (str|None)
+        """
+        try:
+            try:
+                from business_operations.services.payment_gateway import get_default_gateway
+                gateway = get_default_gateway()
+            except Exception:
+                gateway = PaymentGateway()
+
+            charge_result = gateway.charge(invoice_doc.get('user_id'), float(invoice_doc.get('total_amount', 0)), invoice_doc.get('currency', 'USD'))
+
+            attempt = {
+                'timestamp': datetime.now(),
+                'success': bool(charge_result.get('success')),
+                'transaction_id': charge_result.get('transaction_id'),
+                'error': charge_result.get('error')
+            }
+            await db.billing_invoices.update_one({'_id': invoice_doc['_id']}, {'$push': {'payment_attempts': attempt}})
+
+            if attempt['success']:
+                await db.billing_invoices.update_one({'_id': invoice_doc['_id']}, {'$set': {'status': 'paid'}})
+                return {'success': True, 'transaction_id': attempt['transaction_id'], 'error': None}
+            else:
+                # leave as 'due'
+                await db.billing_invoices.update_one({'_id': invoice_doc['_id']}, {'$set': {'status': 'due'}})
+                return {'success': False, 'transaction_id': attempt['transaction_id'], 'error': attempt['error']}
+
+        except Exception as e:
+            logger.exception(f"Payment attempt exception for invoice {invoice_doc.get('invoice_number')}: {e}")
+            return {'success': False, 'transaction_id': None, 'error': str(e)}
+
+    async def retry_due_invoices(self, max_retries: int = None) -> Dict[str, Any]:
+        """Retry charging invoices that are currently in 'due' status.
+
+        - max_retries: if set, only retry invoices with fewer than this number of attempts.
+        Returns summary {'retried': int, 'paid': int, 'failed': int}
+        """
+        db = getattr(self, 'db', None)
+        if db is None:
+            try:
+                db = get_database_service().database
+            except Exception:
+                logger.error("Database not available for retrying invoices")
+                return {'retried': 0, 'paid': 0, 'failed': 0}
+
+        cursor = db.billing_invoices.find({'status': 'due'})
+        invoices = await cursor.to_list(length=1000)
+
+        retried = 0
+        paid = 0
+        failed = 0
+
+        for inv in invoices:
+            attempts = inv.get('payment_attempts', []) or []
+            if max_retries is not None and len(attempts) >= max_retries:
+                continue
+
+            retried += 1
+            res = await self._attempt_charge_invoice(inv, db)
+            if res.get('success'):
+                paid += 1
+            else:
+                failed += 1
+
+        return {'retried': retried, 'paid': paid, 'failed': failed}
