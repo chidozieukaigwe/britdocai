@@ -36,12 +36,25 @@ class BillingService:
                 "billing_cycle": billing_cycle
             }).to_list(length=1000)
 
+            # If no usage records exist, check subscription for pending overage and create invoice from that
             if not usage_records:
-                logger.info(f"No usage records found for user {user_id} in cycle {billing_cycle}")
-                return None
+                logger.info(f"No usage records found for user {user_id} in cycle {billing_cycle}, checking subscription pending overage")
+                sub = await db.subscriptions.find_one({"user_id": user_id})
+                pending_amount = 0
+                if sub:
+                    pending_amount = sub.get("pending_overage_amount", 0) or 0
 
-            # Calculate total amount
-            total_amount = sum(record["total_cost"] for record in usage_records)
+                if pending_amount <= 0:
+                    logger.info(f"No chargeable usage or pending overage for user {user_id} in cycle {billing_cycle}")
+                    return None
+
+                # Build a synthetic usage record list from pending overage
+                total_amount = float(pending_amount)
+                usage_record_ids = []
+            else:
+                # Calculate total amount from usage records
+                total_amount = sum(record["total_cost"] for record in usage_records)
+                usage_record_ids = [str(record["_id"]) for record in usage_records]
 
             if total_amount <= 0:
                 logger.info(f"No chargeable usage for user {user_id} in cycle {billing_cycle}")
@@ -72,6 +85,8 @@ class BillingService:
             )
 
             # Save to database
+            # Ensure usage_records list uses the computed ids (could be empty for pending overage invoices)
+            invoice.usage_records = usage_record_ids
             result = await db.billing_invoices.insert_one(invoice.model_dump(by_alias=True))
 
             logger.info(f"Invoice generated for user {user_id}", extra={
@@ -81,6 +96,13 @@ class BillingService:
                 "billing_cycle": billing_cycle,
                 "action": "invoice_generated"
             })
+
+            # If this invoice was created from pending overage, clear pending fields
+            try:
+                if usage_record_ids == []:
+                    await db.subscriptions.update_one({"user_id": user_id}, {"$set": {"pending_overage_amount": 0, "pending_overage_units": 0}})
+            except Exception:
+                logger.warning(f"Failed to reset pending overage for user {user_id}")
 
             return invoice
 
