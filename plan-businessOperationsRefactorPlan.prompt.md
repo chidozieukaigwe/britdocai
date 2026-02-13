@@ -41,6 +41,19 @@ High-level decisions (validated in earlier discussion)
 - No public API access until app stability is proven; however provide a rudimentary guarded API for tiers (see API policy options below).
 - Add an "internal header" hardening: `X-INTERNAL-TOKEN` validated against env var `INTERNAL_API_TOKEN` for admin endpoints.
 
+Developer testing & code-change policy (NEW - add to workflow)
+- Principle: Never change application code solely to make a test pass.
+  - Application code must be changed only when the edit fixes a legitimate bug, corrects incorrect logic, or improves an implementation that is inconsistent with the system design.
+  - Tests should be adapted to use proper dependency injection, mocking, or test fixtures. The test harness should not drive application design decisions.
+- Best-practice guidelines:
+  - Prefer dependency injection: design services so tests can inject fake or in-memory dependencies rather than changing app code to accept test-only parameters.
+  - Use monkeypatching, fixtures, or test doubles to isolate and control external dependencies (DB, cache, external APIs).
+  - Keep production code minimal, idiomatic, and easy to read: follow Pythonic conventions (PEP8, clear function names, docstrings, small functions).
+  - If a test requires changing application behavior, open a short design note explaining why the production code change is necessary and how it improves correctness (not just testability).
+- Enforcement in workflow:
+  - Pull requests must include a checklist item confirming that no production code was modified solely to support tests. If production code was changed, include justification in PR description.
+  - During the sprint gating step (before merge to `develop`), run `make test-unit` and inspect any changes to application modules — changes that exist only for tests must be reviewed and reverted or redesigned.
+
 Rudimentary API policy (basic implementation)
 - Each tier gets a per-minute/per-day API quota enforced by existing rate-limiting middleware.
 - Free tier: limited endpoint access and rate-limited more strictly (e.g., 5 requests/minute). Starter+ tiers: higher limits.
@@ -76,7 +89,7 @@ Sprint breakdown (suggested)
     - Implement rudimentary API policy: store API call credits, record API_CALL usage, enforce via middleware.
     - Implement overage billing choice B behavior (monthly aggregation only).
     - Implement billing UI hooks for invoices and payments.
-    - Run full test-suite (unit+integration+e2e) if code changed.
+    - Run full test-suite (unit+integration+e2e) if application code was changed.
 
 - Sprint 3 (production readiness)
   Goals:
@@ -108,6 +121,3 @@ Notes / assumptions
 - No migration required now (no users in DB).
 - Branch to work from: `develop` -> `feature/billing-refactor` (you confirmed branch exists).
 - `BILLING_ENABLED=true` is set in environment for dev/testing per your instruction.
-
-
-

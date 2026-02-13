@@ -6,7 +6,7 @@ import os
 
 from ocr_engine.config.dependencies import get_database_service
 
-from business_operations.models.usage_models import BillingInvoice, UsageRecord
+from business_operations.models.usage_models import BillingInvoice
 from business_operations.services.payment_gateway import PaymentGateway
 
 logger = logging.getLogger("business.operations.billing")
