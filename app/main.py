@@ -113,8 +113,18 @@ app.add_middleware(
 
 try:
     app.middleware("http")(security_headers_middleware)
-    # Ensure auth middleware runs before quota middleware
-    app.middleware("http")(auth_middleware)
+    # Optionally register global auth middleware in production or when explicitly requested via env
+    # Controlled global registration: enable global auth middleware only in production or when
+    # AUTH_MIDDLEWARE_GLOBAL environment variable is set to 'true'. This allows ops to enable
+    # a global safety net while keeping development and testing permissive.
+    try:
+        register_global_auth = os.getenv('AUTH_MIDDLEWARE_GLOBAL', 'false').lower() == 'true' or config.is_production()
+    except Exception:
+        register_global_auth = False
+
+    if register_global_auth:
+        app.middleware("http")(auth_middleware)
+
     if config.api.rate_limit_per_minute > 0 and not config.is_testing():
         app.middleware("http")(rate_limit_middleware)
     # Add API quota middleware for /api/ routes (requires auth to set request.state.current_user)

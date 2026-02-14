@@ -1,0 +1,49 @@
+import os
+from fastapi import Request, HTTPException, status
+from business_operations.services.subscription_service import SubscriptionService
+from business_operations.services.usage_tracking_service import UsageTrackingService
+from ocr_engine.config.dependencies import get_database_service
+
+
+async def require_api_quota(request: Request):
+    """Dependency to enforce API quota at the route level.
+
+    Usage: Add `quota_ok: bool = Depends(require_api_quota)` to a route signature.
+    - Reserves 1 API call for the current billing cycle using SubscriptionService.check_and_reserve_api_calls.
+    - If allowed: records usage via UsageTrackingService.record_api_call.
+    - If not allowed: consults API_OVERAGE_POLICY; if allow_overage -> record usage as overage; if hard_limit -> raise 429.
+    - Sets request.state.api_quota_checked = True so middleware will not double-reserve.
+
+    Note: The calling route should depend on an authenticated `current_user` dependency (e.g., get_current_user)
+    so that `request.state.current_user` is available. This function will attempt to read user id from that.
+    """
+    # Initialize services locally to avoid complex DI and circular import issues
+    subscription_service = SubscriptionService()
+    usage_service = UsageTrackingService()
+
+    current_user = getattr(request.state, 'current_user', None)
+    user_id = getattr(current_user, 'id', None) if current_user else None
+
+    if not user_id:
+        # No authenticated user on request state — enforce fail-closed for route-level dependency
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Authentication required')
+
+    # Reserve 1 API call
+    reserve = await subscription_service.check_and_reserve_api_calls(str(user_id), calls=1)
+    if reserve.get('allowed'):
+        # Record API call
+        await usage_service.record_api_call(str(user_id), route=str(request.url.path))
+        # Mark that this route already checked quota to avoid middleware double-reserving
+        setattr(request.state, 'api_quota_checked', True)
+        return True
+
+    # Not allowed — consult policy
+    api_policy = (os.getenv('API_OVERAGE_POLICY') or '').lower()
+    if api_policy in ('allow_overage', 'allow'):
+        # Record usage as overage (UsageTrackingService.record_api_call will call record_overage indirectly)
+        await usage_service.record_api_call(str(user_id), route=str(request.url.path))
+        setattr(request.state, 'api_quota_checked', True)
+        return True
+
+    # hard limit
+    raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail='API quota exceeded')

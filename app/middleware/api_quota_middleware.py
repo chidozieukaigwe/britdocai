@@ -36,6 +36,12 @@ async def api_quota_middleware(request: Request, call_next):
     if not user_id:
         return await call_next(request)
 
+    # If a route-level dependency already checked quota, skip middleware reservation to avoid double billing
+    api_checked_val = getattr(request.state, 'api_quota_checked', False)
+    # Only treat as pre-checked if it's explicitly a boolean True; avoids MagicMock/placeholder truthiness in tests
+    if isinstance(api_checked_val, bool) and api_checked_val:
+        return await call_next(request)
+
     try:
         sub_svc = SubscriptionService()
         usage_svc = UsageTrackingService()
@@ -60,4 +66,3 @@ async def api_quota_middleware(request: Request, call_next):
         logger.exception(f"API quota middleware error for user {user_id}: {e}")
         # Fail open
         return await call_next(request)
-

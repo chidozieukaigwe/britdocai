@@ -13,6 +13,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, UploadFile, File, Form, status, Query
 from fastapi.responses import JSONResponse
+from business_operations.api.v1.dependencies import require_api_quota
 
 from ocr_engine.utils.file_path_sanitizer import FilePathSanitizer
 from orchestrator.models.job_models import JobStatusResponse
@@ -83,6 +84,8 @@ async def process_invoice(
         background_tasks: BackgroundTasks,
         file: UploadFile = File(..., description="PDF invoice file"),
         current_user: UserDB = Depends(get_current_active_user),
+        # Route-level quota dependency ensures an atomic reservation of 1 API credit for this processing request
+        quota_ok: bool = Depends(require_api_quota),
         orchestrator: PipelineOrchestrator = Depends(get_pipeline_orchestrator),
         subscription_service: SubscriptionService = Depends(get_subscription_service),
 ):
