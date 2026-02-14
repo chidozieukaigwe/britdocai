@@ -262,6 +262,14 @@ class BillingService:
             else:
                 # leave as 'due'
                 await db.billing_invoices.update_one({'_id': invoice_doc['_id']}, {'$set': {'status': 'due'}})
+                # Notify about failed attempt (fire-and-forget)
+                try:
+                    from business_operations.services.notification_service import NotificationService
+                    notif = NotificationService()
+                    # schedule notification asynchronously if running inside event loop; here we'll await
+                    await notif.notify_payment_failed(invoice_doc.get('user_id'), invoice_doc.get('invoice_number'), attempt_number, float(invoice_doc.get('total_amount', 0)), attempt.get('error'))
+                except Exception:
+                    logger.warning("Failed to send payment failure notification")
                 return {'success': False, 'transaction_id': attempt['transaction_id'], 'error': attempt['error']}
 
         except Exception as e:

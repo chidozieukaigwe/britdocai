@@ -3,6 +3,7 @@ import logging
 from motor.motor_asyncio import AsyncIOMotorClient as AsyncMongoClient
 from ocr_engine.config.app_bootstrap.base import ComponentInitializer
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
+import inspect
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +97,10 @@ class DatabaseInitializer(ComponentInitializer):
                 # Check if it has a close method
                 if hasattr(client_to_close, 'close') and callable(client_to_close.close):
                     try:
-                        await client_to_close.close()
+                        # Call close(); if it returns an awaitable, await it. Many clients' close() is sync and returns None.
+                        res = client_to_close.close()
+                        if inspect.isawaitable(res):
+                            await res
                         logger.info("MongoDB connection closed")
                     except Exception as close_error:
                         logger.warning(f"Error during MongoDB close: {close_error}")

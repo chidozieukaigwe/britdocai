@@ -61,6 +61,13 @@ def event_loop():
     """Create event loop for async tests"""
     loop = asyncio.get_event_loop_policy().new_event_loop()
     yield loop
+    # Ensure async generators are shutdown before closing the loop to avoid
+    # 'Event loop is closed' and 'async_finalizer was never awaited' warnings
+    try:
+        loop.run_until_complete(loop.shutdown_asyncgens())
+    except Exception:
+        # If shutdown_asyncgens isn't available or fails, proceed to close the loop
+        pass
     loop.close()
 
 

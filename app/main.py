@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.abspath(src_path))
 from app.middleware.audit_middleware import audit_middleware
 from app.middleware.rate_limiting import rate_limit_middleware
 from app.middleware.security_headers import security_headers_middleware
+from app.middleware.api_quota_middleware import api_quota_middleware
 
 # routes
 from user_management.api.v1 import auth
@@ -113,6 +114,9 @@ try:
     app.middleware("http")(security_headers_middleware)
     if config.api.rate_limit_per_minute > 0 and not config.is_testing():
         app.middleware("http")(rate_limit_middleware)
+    # Add API quota middleware for /api/ routes (requires auth to set request.state.current_user)
+    if not config.is_testing():
+        app.middleware("http")(api_quota_middleware)
     app.middleware("http")(audit_middleware)
 except Exception as e:
     logger.error(f"Middleware loading failed {e}")
