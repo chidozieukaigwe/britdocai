@@ -224,6 +224,7 @@ ocr_pipeline_cache.db
 jupyter_notebook_example_files/logs
 notes.txt
 notes.feature.txt
+billing_refactor_summary.txt
 debug
 .DS_Store
 .idea/
