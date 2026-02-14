@@ -37,17 +37,19 @@ class SubscriptionService:
             return None
         return Subscription(**doc)
 
-    async def create_subscription(self, user_id: str, tier: str, monthly_quota: int = 100, metadata: Optional[Dict[str, Any]] = None) -> Subscription:
+    async def create_subscription(self, user_id: str, tier: str, monthly_quota: int = 100, monthly_api_credits: int = 100, metadata: Optional[Dict[str, Any]] = None) -> Subscription:
         sub = Subscription(
             user_id=user_id,
             tier=tier,
             monthly_quota_documents=monthly_quota,
+            monthly_api_credits=monthly_api_credits,
             metadata=metadata or {}
         )
         db = self._get_db()
         if db is None:
             # If DB not available, return the subscription model without persisting (tests may mock behavior)
             return sub
+
         await db.subscriptions.insert_one(sub.model_dump(by_alias=True))
 
         # Seed quota_limits for current billing cycle so reservations can occur immediately
@@ -64,6 +66,19 @@ class SubscriptionService:
         try:
             if db is not None:
                 await db.quota_limits.update_one({"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle}, {"$setOnInsert": quota_doc}, upsert=True)
+
+                # Also seed API_CALL quota based on subscription setting
+                api_limit = int(getattr(sub, 'monthly_api_credits', monthly_api_credits))
+                api_quota_doc = {
+                    "user_id": user_id,
+                    "usage_type": UsageType.API_CALL,
+                    "limit_value": api_limit,
+                    "current_usage": 0,
+                    "billing_cycle": billing_cycle,
+                    "reset_date": self._billing_cycle_reset_date(billing_cycle),
+                    "is_hard_limit": True
+                }
+                await db.quota_limits.update_one({"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle}, {"$setOnInsert": api_quota_doc}, upsert=True)
         except Exception:
             # Non-critical if seeding fails
             logger.warning(f"Failed to seed quota_limits for user {user_id} at subscription creation")

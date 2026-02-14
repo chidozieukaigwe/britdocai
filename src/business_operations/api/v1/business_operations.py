@@ -14,10 +14,10 @@ from business_operations.services.billing_service import BillingService
 from business_operations.services.subscription_service import SubscriptionService
 
 TIER_DEFAULTS = {
-    "free": {"monthly_quota_documents": 100, "price": 0.0},
-    "starter": {"monthly_quota_documents": 500, "price": 29.99},
-    "professional": {"monthly_quota_documents": 2000, "price": 99.0},
-    "business": {"monthly_quota_documents": 10000, "price": 299.0}
+    "free": {"monthly_quota_documents": 100, "monthly_api_credits": 100, "price": 0.0},
+    "starter": {"monthly_quota_documents": 500, "monthly_api_credits": 1000, "price": 29.99},
+    "professional": {"monthly_quota_documents": 2000, "monthly_api_credits": 5000, "price": 99.0},
+    "business": {"monthly_quota_documents": 10000, "monthly_api_credits": 20000, "price": 299.0}
 }
 
 logger = logging.getLogger("business.operations.api")
@@ -143,7 +143,8 @@ async def subscribe(
         # Update existing
         await subscription_service.db.subscriptions.update_one({"user_id": str(current_user.id)}, {"$set": {"tier": tier, "monthly_quota_documents": defaults["monthly_quota_documents"]}})
     else:
-        await subscription_service.create_subscription(str(current_user.id), tier, monthly_quota=defaults["monthly_quota_documents"])
+        api_credits = defaults.get("monthly_api_credits", 100)
+        await subscription_service.create_subscription(str(current_user.id), tier, monthly_quota=defaults["monthly_quota_documents"], monthly_api_credits=api_credits)
 
     return {"status": "ok", "tier": tier, "monthly_quota": defaults["monthly_quota_documents"]}
 
