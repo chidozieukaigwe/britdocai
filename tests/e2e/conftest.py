@@ -259,6 +259,7 @@ def patch_auth_for_tests(test_user_data, test_auth_token):
     This avoids token validation issues in test environment.
     """
     import user_management.auth.auth as auth_module
+    import os
 
     # Store original functions
     original_decode = auth_module.decode_jwt_token
@@ -274,7 +275,7 @@ def patch_auth_for_tests(test_user_data, test_auth_token):
         # For other tokens, use original (or raise)
         return original_decode(token)
 
-    async def mock_get_current_user():
+    async def mock_get_current_user(*args, **kwargs):
         """Mock current user retrieval"""
         return mock_user
 
@@ -282,16 +283,95 @@ def patch_auth_for_tests(test_user_data, test_auth_token):
     auth_module.decode_jwt_token = mock_decode_jwt_token
     auth_module.get_current_active_user = mock_get_current_user
 
-    # Also patch in the pipeline API module
+    # Also patch in the pipeline API module (best-effort)
     import orchestrator.api.v1.pipeline_orchestrator_api as pipeline_api
-    pipeline_api.get_current_active_user = mock_get_current_user
+    try:
+        pipeline_api.get_current_active_user = mock_get_current_user
+    except Exception:
+        pass
+
+    # Also patch auth middleware's decode_jwt_token reference so middleware uses our mock
+    try:
+        import app.middleware.auth_middleware as auth_mw
+        original_mw_decode = getattr(auth_mw, 'decode_jwt_token', None)
+        auth_mw.decode_jwt_token = mock_decode_jwt_token
+    except Exception:
+        original_mw_decode = None
+
+    # Ensure middleware is in lenient mode for tests (fail-open)
+    # Force explicitly to 'false' so CI / env won't flip it on us
+    os.environ['AUTH_MIDDLEWARE_STRICT'] = 'false'
+
+    # IMPORTANT: Override FastAPI dependencies so existing Depends() references are satisfied
+    try:
+        # app is imported at module level earlier
+        from app.main import app as fastapi_app
+        # Override both the auth module function and any local references
+        fastapi_app.dependency_overrides[auth_module.get_current_active_user] = lambda: mock_user
+        if hasattr(auth_module, 'get_current_user'):
+            fastapi_app.dependency_overrides[auth_module.get_current_user] = lambda: mock_user
+
+        # Also attempt to override any local names imported into route modules
+        try:
+            import orchestrator.api.v1.pipeline_orchestrator_api as pipeline_api
+            if hasattr(pipeline_api, 'get_current_active_user'):
+                fastapi_app.dependency_overrides[pipeline_api.get_current_active_user] = lambda: mock_user
+            if hasattr(pipeline_api, 'get_current_user'):
+                fastapi_app.dependency_overrides[pipeline_api.get_current_user] = lambda: mock_user
+        except Exception:
+            # ignore if module not importable in this context
+            pass
+
+    except Exception:
+        # If we cannot set dependency overrides, continue with the other patches
+        pass
 
     yield
 
     # Restore original functions
     auth_module.decode_jwt_token = original_decode
     auth_module.get_current_active_user = original_get_user
-    pipeline_api.get_current_active_user = original_get_user
+    try:
+        pipeline_api.get_current_active_user = original_get_user
+    except Exception:
+        pass
+    # Restore middleware decode reference
+    try:
+        if original_mw_decode is not None:
+            auth_mw.decode_jwt_token = original_mw_decode
+    except Exception:
+        pass
+
+    # Cleanup dependency_overrides
+    try:
+        from app.main import app as fastapi_app
+        try:
+            del fastapi_app.dependency_overrides[auth_module.get_current_active_user]
+        except Exception:
+            pass
+        if hasattr(auth_module, 'get_current_user'):
+            try:
+                del fastapi_app.dependency_overrides[auth_module.get_current_user]
+            except Exception:
+                pass
+
+        try:
+            import orchestrator.api.v1.pipeline_orchestrator_api as pipeline_api
+            if hasattr(pipeline_api, 'get_current_active_user'):
+                try:
+                    del fastapi_app.dependency_overrides[pipeline_api.get_current_active_user]
+                except Exception:
+                    pass
+            if hasattr(pipeline_api, 'get_current_user'):
+                try:
+                    del fastapi_app.dependency_overrides[pipeline_api.get_current_user]
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+    except Exception:
+        pass
 
 @pytest_asyncio.fixture(scope="session")
 async def test_auth_token(test_user_data):
