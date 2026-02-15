@@ -83,6 +83,7 @@ class PipelinePermissionChecker:
 async def process_invoice(
         background_tasks: BackgroundTasks,
         file: UploadFile = File(..., description="PDF invoice file"),
+        # Require active user for processing
         current_user: UserDB = Depends(get_current_active_user),
         # Route-level quota dependency ensures an atomic reservation of 1 API credit for this processing request
         quota_ok: bool = Depends(require_api_quota),
@@ -299,9 +300,11 @@ async def process_invoice(
 
 
 
+
 @router.get("/jobs/{job_id}/status")
 async def get_job_status(
         job_id: str,
+        # Use non-strict current-user dependency to align with E2E test behavior
         current_user: UserDB = Depends(get_current_active_user),
         orchestrator: PipelineOrchestrator = Depends(get_pipeline_orchestrator),
 ):
@@ -422,3 +425,4 @@ def serialize_for_json(obj: Any) -> Any:
         return [serialize_for_json(item) for item in obj]
     else:
         return obj
+

@@ -142,6 +142,72 @@ async def test_user_data(test_mongodb_client):
 
     logger.info(f"Creating test user: {test_email}")
 
+    # Detect external API configuration - if tests are running against external API container,
+    # create the user via the API so it's stored in the API container's DB.
+    import os
+    external_api = os.environ.get('API_URL') or os.environ.get('TEST_API_URL') or None
+    use_external = os.environ.get('E2E_ONLY', 'false').lower() == 'true' or bool(os.environ.get('USE_EXTERNAL_API')) or bool(external_api)
+
+    if use_external and external_api:
+        # Try to register the user via external API
+        try:
+            import httpx
+            async with httpx.AsyncClient(base_url=external_api, timeout=20.0) as client:
+                reg_payload = {
+                    "email": test_email,
+                    "password": test_password,
+                    "full_name": "E2E Test User",
+                    "company": "Test Company Ltd"
+                }
+                resp = await client.post('/api/auth/register', json=reg_payload, timeout=20.0)
+                if resp.status_code in (200, 201):
+                    # Attempt to login to ensure account active
+                    login_resp = await client.post('/api/auth/login', json={"email": test_email, "password": test_password}, timeout=20.0)
+                    if login_resp.status_code == 200:
+                        logger.info(f"Registered and logged in test user via external API: {test_email}")
+                        # Try to fetch user via API if available
+                        user_doc = None
+                        try:
+                            me_resp = await client.get('/api/auth/me', timeout=10.0, headers={})
+                        except Exception:
+                            me_resp = None
+
+                        # Build minimal user DB object for tests (will be filled later if needed)
+                        user_doc = {
+                            "_id": None,
+                            "email": test_email.lower(),
+                            "full_name": "E2E Test User",
+                            "company": "Test Company Ltd",
+                            "role": "END_USER",
+                            "status": "ACTIVE",
+                            "email_verified": True,
+                            "hashed_password": get_password_hash(test_password),
+                            "created_at": datetime.now(),
+                            "updated_at": datetime.now()
+                        }
+
+                        # Insert placeholder into local test_mongodb_client as well for test helpers that read DB directly
+                        try:
+                            result = await test_mongodb_client.users.insert_one(user_doc)
+                            user_id = str(result.inserted_id)
+                            user_doc['_id'] = result.inserted_id
+                        except Exception:
+                            # If cannot insert locally, leave _id None - many tests don't need it
+                            user_id = None
+
+                        user_db = UserService._convert_mongo_doc_to_userdb(user_doc)
+
+                        return {
+                            "user": user_db,
+                            "email": test_email,
+                            "password": test_password,
+                            "user_id": user_id,
+                            "user_doc": user_doc
+                        }
+        except Exception as e:
+            logger.warning(f"External API user registration failed: {e} - falling back to DB insertion")
+
+    # Fallback: Insert into test MongoDB directly
     # Create user document directly - USE UPPERCASE ENUM VALUES
     user_doc = {
         "email": test_email.lower(),
@@ -391,14 +457,54 @@ def patch_auth_for_tests(test_user_data, test_auth_token):
 async def test_auth_token(test_user_data):
     """
     Create a real JWT token for the test user.
-    This avoids login API calls and async issues.
+    Prefer obtaining the token by calling the application's /api/auth/login so the token is signed by the running app.
+    Fallback to local JWT creation only if the login call fails.
     """
     try:
-        # Get configuration for token creation
+        # First, try to obtain a token by calling the running API (external or in-process).
+        import os
+        from httpx import AsyncClient
+        from fastapi.testclient import TestClient
+
+        # Build credentials payload
+        creds = {"email": test_user_data["email"], "password": test_user_data["password"]}
+
+        # Detect external API configuration
+        external_api = os.environ.get('API_URL') or os.environ.get('TEST_API_URL') or None
+        use_external = os.environ.get('E2E_ONLY', 'false').lower() == 'true' or bool(os.environ.get('USE_EXTERNAL_API')) or bool(external_api)
+
+        token = None
+
+        if use_external and external_api:
+            # Try to login against external API
+            try:
+                async with AsyncClient(base_url=external_api, timeout=20.0) as client:
+                    resp = await client.post('/api/auth/login', json=creds, timeout=20.0)
+                    if resp.status_code == 200:
+                        token = resp.json().get('access_token') or resp.json().get('token')
+            except Exception:
+                token = None
+
+        if not token:
+            # Try in-process login using TestClient(app)
+            try:
+                from app.main import app as fastapi_app
+                # Use TestClient which runs the app in-process (will execute lifespan)
+                with TestClient(fastapi_app) as tc:
+                    resp = tc.post('/api/auth/login', json=creds)
+                    if resp.status_code == 200:
+                        token = resp.json().get('access_token') or resp.json().get('token')
+            except Exception:
+                token = None
+
+        if token:
+            logger.info(f"Acquired token via login for test user: {test_user_data['email']}")
+            return token
+
+        # Fallback: create token locally (least-preferred)
         from ocr_engine.config.factory import get_config
         config = get_config()
 
-        # Create token payload
         payload = {
             "sub": test_user_data["user_id"],
             "email": test_user_data["email"],
@@ -409,7 +515,6 @@ async def test_auth_token(test_user_data):
             "exp": datetime.now() + timedelta(hours=1)
         }
 
-        # Create JWT token
         secret_key = config.secret_key or "test-secret-key-for-jwt"
         algorithm = config.api.algorithm if hasattr(config, 'api') else "HS256"
 
@@ -419,12 +524,12 @@ async def test_auth_token(test_user_data):
             algorithm=algorithm
         )
 
-        logger.info(f"Created JWT token for test user: {test_user_data['email']}")
+        logger.info(f"Created fallback JWT token for test user: {test_user_data['email']}")
         return token
 
     except Exception as e:
         logger.error(f"Failed to create test token: {e}")
-        # Fallback to simple token
+        # Final fallback
         return jwt.encode(
             {"sub": test_user_data["user_id"], "exp": datetime.now() + timedelta(hours=1)},
             "test-secret-key",
