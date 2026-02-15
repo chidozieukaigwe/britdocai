@@ -1,14 +1,24 @@
 import os
+from types import SimpleNamespace
 from fastapi import Request, HTTPException, status, Depends
 from business_operations.services.subscription_service import SubscriptionService
 from business_operations.services.usage_tracking_service import UsageTrackingService
 from ocr_engine.config.dependencies import get_database_service
-from types import SimpleNamespace
 
 # NOTE: Import auth dependency lazily inside function to avoid circular imports at module import time.
 
+# Try to import the active-user dependency at module import time; fall back to a no-op placeholder to
+# avoid import-time circular dependency failures in some test setups. The placeholder will be ignored
+# at runtime because we also attempt multiple fallbacks inside `require_api_quota`.
+try:
+    from user_management.auth.auth import get_current_active_user
+except Exception:
+    # Fallback placeholder - will not provide a user, but keeps the symbol available for Depends
+    async def get_current_active_user():
+        return None
 
-async def require_api_quota(request: Request, current_user=Depends(lambda: None)):
+
+async def require_api_quota(request: Request, current_user=Depends(get_current_active_user)):
     """Dependency to enforce API quota at the route level.
 
     Usage: Add `quota_ok: bool = Depends(require_api_quota)` to a route signature.
@@ -23,6 +33,12 @@ async def require_api_quota(request: Request, current_user=Depends(lambda: None)
     here, the function falls back to reading `request.state.current_user` for compatibility with middleware-based
     authentication.
     """
+    # If middleware already checked quota for this request, avoid double-reserving.
+    api_checked_val = getattr(request.state, 'api_quota_checked', False)
+    # Only treat as pre-checked if it's explicitly a boolean True; avoids MagicMock/placeholder truthiness in tests
+    if isinstance(api_checked_val, bool) and api_checked_val:
+        return True
+
     # Initialize services locally to avoid complex DI and circular import issues
     subscription_service = SubscriptionService()
     usage_service = UsageTrackingService()
@@ -128,6 +144,14 @@ async def require_api_quota(request: Request, current_user=Depends(lambda: None)
 
     # Reserve 1 API call
     reserve = await subscription_service.check_and_reserve_api_calls(str(user_id), calls=1)
+    # Debug logging to help diagnose E2E failures where quota responses differ from expectations
+    try:
+        import logging as _logging
+        _logger = _logging.getLogger('business_operations.api.v1.dependencies')
+        _logger.debug(f"Quota reserve result for user_id={user_id}: {reserve}")
+        _logger.debug(f"API_OVERAGE_POLICY={os.getenv('API_OVERAGE_POLICY')}")
+    except Exception:
+        pass
     if reserve.get('allowed'):
         # Record API call
         await usage_service.record_api_call(str(user_id), route=str(request.url.path))
@@ -135,7 +159,14 @@ async def require_api_quota(request: Request, current_user=Depends(lambda: None)
         setattr(request.state, 'api_quota_checked', True)
         return True
 
-    # Not allowed — consult policy
+    # Not allowed — check tier first for specific handling (keep consistency with route-level checks elsewhere)
+    tier = reserve.get('tier')
+    if tier == 'free':
+        # Free tier exceeded - return 402 Payment Required to match business behavior
+        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                            detail='Free-tier quota exceeded. Upgrade to continue processing.')
+
+    # consult policy for paid tiers
     api_policy = (os.getenv('API_OVERAGE_POLICY') or '').lower()
     if api_policy in ('allow_overage', 'allow'):
         # Record usage as overage (UsageTrackingService.record_api_call will call record_overage indirectly)

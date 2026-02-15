@@ -427,6 +427,16 @@ def patch_auth_for_tests(test_user_data, test_auth_token):
             # ignore if module not importable in this context
             pass
 
+        # ADDITIONAL: Also set overrides directly for the functions defined in the auth module
+        # This covers cases where other modules import auth functions under different names/objects
+        try:
+            if hasattr(auth_module, 'get_current_active_user'):
+                fastapi_app.dependency_overrides[auth_module.get_current_active_user] = lambda: mock_user
+            if hasattr(auth_module, 'get_current_user'):
+                fastapi_app.dependency_overrides[auth_module.get_current_user] = lambda: mock_user
+        except Exception:
+            pass
+
     except Exception:
         # If we cannot set dependency overrides, continue with the other patches
         pass
@@ -476,6 +486,18 @@ def patch_auth_for_tests(test_user_data, test_auth_token):
                     del fastapi_app.dependency_overrides[pipeline_api.get_current_user]
             except Exception:
                 pass
+        except Exception:
+            pass
+
+        # Also remove any direct auth_module overrides we added
+        try:
+            if hasattr(auth_module, 'get_current_active_user') and auth_module.get_current_active_user in fastapi_app.dependency_overrides:
+                del fastapi_app.dependency_overrides[auth_module.get_current_active_user]
+        except Exception:
+            pass
+        try:
+            if hasattr(auth_module, 'get_current_user') and auth_module.get_current_user in fastapi_app.dependency_overrides:
+                del fastapi_app.dependency_overrides[auth_module.get_current_user]
         except Exception:
             pass
 
