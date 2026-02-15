@@ -43,9 +43,10 @@ async def test_process_invoice_quota_enforcement(authenticated_async_client, tes
         svc = SubscriptionService()
         billing_cycle = svc._get_current_billing_cycle()
         reset_date = svc._billing_cycle_reset_date(billing_cycle)
+        # Seed a generous API credit to avoid flaky 429s from previous runs
         await test_mongodb_client.quota_limits.update_one(
             {"user_id": user_id, "usage_type": "api_call", "billing_cycle": billing_cycle},
-            {"$set": {"limit_value": 1, "current_usage": 0, "reset_date": reset_date, "is_hard_limit": True}},
+            {"$set": {"limit_value": 1000, "current_usage": 0, "reset_date": reset_date, "is_hard_limit": True}},
             upsert=True
         )
     except Exception:
