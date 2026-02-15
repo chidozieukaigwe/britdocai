@@ -34,6 +34,15 @@ def test_worker_generate_monthly_invoices_end_to_end():
         'pending_overage_units': 2
     })
 
+    # Seed at least one usage record so the billing job has chargeable usage
+    db.usage_records.insert_one({
+        'user_id': 'worker-integ-user',
+        'billing_cycle': cycle,
+        'total_cost': 21.0,
+        'details': {'pages': 2, 'source': 'test'},
+        'created_at': pymongo.datetime.datetime.utcnow()
+    })
+
     # Ensure billing enabled for the worker environment
     os.environ['BILLING_ENABLED'] = 'true'
 

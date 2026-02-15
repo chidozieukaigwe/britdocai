@@ -7,35 +7,29 @@ import math
 
 from ocr_engine.config.dependencies import get_database_service
 
-from business_operations.models.usage_models import BillingInvoice
-from business_operations.services.payment_gateway import PaymentGateway
+from business_operations.models.usage_models import BillingInvoice, UsageRecord
 
 logger = logging.getLogger("business.operations.billing")
 
 
 class BillingService:
-    """Service for handling billing and invoicing (async Motor-only).
+    """Service for handling billing and invoicing"""
 
-    This class expects an async Motor `db` (e.g., `AsyncIOMotorDatabase`) with awaitable collection methods.
-    Tests should provide an async Motor client (or call helper wrappers) rather than altering production code.
-    """
+    def _get_db(self):
+        """Return the database to use for operations.
 
-    async def generate_invoice(self, user_id: str, billing_cycle: str, db: Optional[Any] = None) -> Optional[BillingInvoice]:
-        """Generate invoice for a user's billing cycle
-
-        If `db` is provided use it (integration tests pass a Motor client). Otherwise fall back to configured DB.
+        Preference order:
+        1. self.db (allows tests or Celery tasks to inject an AsyncIOMotorDatabase)
+        2. the application DatabaseService via get_database_service().database
         """
-        try:
-            # Prefer passed-in db, then self.db, then dependency
-            if db is None:
-                try:
-                    db = get_database_service().database
-                except Exception:
-                    db = getattr(self, 'db', None)
+        if getattr(self, 'db', None):
+            return self.db
+        return get_database_service().database
 
-            if db is None:
-                logger.error("Database not available for invoicing")
-                return None
+    async def generate_invoice(self, user_id: str, billing_cycle: str, db: Any = None) -> Optional[BillingInvoice]:
+        """Generate invoice for a user's billing cycle"""
+        try:
+            db = db or self._get_db()
 
             # Get usage records for the billing cycle
             usage_records = await db.usage_records.find({
@@ -162,7 +156,7 @@ class BillingService:
     async def get_invoice(self, invoice_number: str) -> Optional[BillingInvoice]:
         """Get invoice by number"""
         try:
-            db = get_database_service().database
+            db = self._get_db()
 
             invoice_data = await db.billing_invoices.find_one({"invoice_number": invoice_number})
             if invoice_data:
@@ -176,7 +170,7 @@ class BillingService:
     async def get_user_invoices(self, user_id: str, limit: int = 10) -> List[BillingInvoice]:
         """Get invoices for a user"""
         try:
-            db = get_database_service().database
+            db = self._get_db()
 
             invoices_data = await db.billing_invoices.find({
                 "user_id": user_id
