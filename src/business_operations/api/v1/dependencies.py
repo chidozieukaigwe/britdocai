@@ -3,6 +3,7 @@ from fastapi import Request, HTTPException, status, Depends
 from business_operations.services.subscription_service import SubscriptionService
 from business_operations.services.usage_tracking_service import UsageTrackingService
 from ocr_engine.config.dependencies import get_database_service
+from types import SimpleNamespace
 
 # NOTE: Import auth dependency lazily inside function to avoid circular imports at module import time.
 
@@ -96,6 +97,29 @@ async def require_api_quota(request: Request, current_user=Depends(lambda: None)
 
         except Exception:
             # If auth module isn't importable or something else goes wrong, ignore and continue fallback
+            pass
+
+    # New fallback: if still no user_id, attempt to read and decode Authorization header as a last resort.
+    # This supports external E2E tests where global auth middleware isn't registered but requests include
+    # a valid Bearer token signed by the running API.
+    if not user_id:
+        try:
+            auth_header = request.headers.get('Authorization') or request.headers.get('authorization')
+            if auth_header:
+                parts = auth_header.split()
+                if len(parts) == 2 and parts[0].lower() == 'bearer':
+                    token = parts[1]
+                    try:
+                        import user_management.auth.auth as auth_module
+                        payload = auth_module.decode_jwt_token(token)
+                        user_id = payload.get('sub')
+                        if user_id:
+                            # Set minimal current_user for downstream compatibility
+                            request.state.current_user = SimpleNamespace(id=str(user_id))
+                    except Exception:
+                        # If decoding fails, keep user_id as None and fall through to 401
+                        pass
+        except Exception:
             pass
 
     if not user_id:
