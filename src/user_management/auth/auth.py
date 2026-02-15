@@ -300,20 +300,25 @@ async def is_token_blacklisted(token: str, db = None) -> bool:
         return False
 
 async def get_current_active_user(current_user: UserDB = Depends(get_current_user)):
-    if current_user.status != 'active':
-        logger.warning("Inactive user attempted access", extra={
-            "user_id": current_user.id,
-            "user_email": current_user.email,
-            "user_status": current_user.status,
-            "action": "inactive_user_access",
-            "security_level": "medium"
-        })
-        raise HTTPException(status_code=400, detail="Inactive user")
+    """Return current user only if their status is ACTIVE.
 
-    logger.debug("Active user verified", extra={
-        "user_id": current_user.id,
-        "user_email": current_user.email,
-        "action": "active_user_verified"
-    })
+    The previous implementation compared against the string 'active' which
+    fails when user.status is an enum (UserStatus.ACTIVE). Compare against
+    the enum member instead to correctly identify active users.
+    """
+    # If current_user is not provided, raise 401
+    if current_user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid authentication credentials")
+
+    # Correct enum comparison
+    try:
+        if current_user.status != UserStatus.ACTIVE:
+            logger.warning("get_current_active_user: user is not active: %s", getattr(current_user, 'id', None))
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Inactive user")
+    except Exception:
+        # Defensive: if status attribute is unexpected, raise 401
+        logger.exception("get_current_active_user: unexpected status value for user %s", getattr(current_user, 'id', None))
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid user status")
 
     return current_user
+
