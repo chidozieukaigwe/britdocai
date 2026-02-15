@@ -40,6 +40,7 @@ services:
       - SECRET_KEY=test_secret_key_for_jwt_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF
       - ALGORITHM=HS256
       - FRONTEND_URL=http://localhost:3000  # Added missing frontend URL
+      - AUTH_MIDDLEWARE_STRICT=false
 
     ports:
       - "8001:8000"  # Different port from dev
