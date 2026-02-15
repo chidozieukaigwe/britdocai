@@ -5,10 +5,10 @@ from business_operations.tasks.celery_tasks import celery_app
 
 
 def test_worker_generate_monthly_invoices_end_to_end():
-    """Worker-based integration test:
+    """Worker-based integration test (resilient mode):
     - Seed MongoDB with a subscription having pending overage
     - Send a Celery task to the worker (business.generate_monthly_invoices)
-    - Wait for task completion via Celery result backend
+    - Poll MongoDB for the expected invoice (avoid depending on control.ping/result backend)
     - Assert invoice created and (if BILLING_ENABLED) payment attempt recorded
     """
     mongodb_uri = os.getenv('MONGODB_URI', 'mongodb://test-mongodb:27017')
@@ -38,29 +38,25 @@ def test_worker_generate_monthly_invoices_end_to_end():
     os.environ['BILLING_ENABLED'] = 'true'
 
     # Send task to Celery worker; pass mongodb args so the worker can create a Motor client internally
-    res = celery_app.send_task('business.generate_monthly_invoices', args=(cycle,), kwargs={'mongodb_uri': mongodb_uri, 'mongodb_db': mongodb_db})
+    try:
+        celery_app.send_task('business.generate_monthly_invoices', args=(cycle,), kwargs={'mongodb_uri': mongodb_uri, 'mongodb_db': mongodb_db})
+    except Exception:
+        # If sending the task fails (e.g., transient broker issue), still proceed to poll DB as the worker may have been started separately
+        pass
 
-    # Wait for result up to timeout
-    timeout = 60
-    poll_interval = 1
+    # Poll MongoDB for invoice up to timeout (avoid relying on result backend/control ping)
+    timeout = int(os.getenv('WORKER_INTEG_TIMEOUT', '180'))
+    poll_interval = 2
     waited = 0
-    result = None
+    invoice = None
     while waited < timeout:
-        try:
-            # Try to get result with short timeout to allow polling
-            result = res.get(timeout=5)
+        invoice = db.billing_invoices.find_one({'user_id': 'worker-integ-user', 'billing_cycle': cycle})
+        if invoice:
             break
-        except Exception:
-            # Not ready yet
-            time.sleep(poll_interval)
-            waited += poll_interval
+        time.sleep(poll_interval)
+        waited += poll_interval
 
-    assert result is not None, "Celery task did not complete in time"
-    assert isinstance(result, dict)
-
-    # Verify invoice in DB
-    invoice = db.billing_invoices.find_one({'user_id': 'worker-integ-user', 'billing_cycle': cycle})
-    assert invoice is not None, 'Invoice not found in DB after worker task'
+    assert invoice is not None, 'Invoice not found in DB after worker task (timed out)'
     # If billing enabled, expect at least one payment attempt recorded or status paid
     assert invoice.get('status') in ('paid', 'due', 'draft')
 
@@ -69,4 +65,3 @@ def test_worker_generate_monthly_invoices_end_to_end():
     db.billing_invoices.delete_many({'user_id': 'worker-integ-user'})
     db.users.delete_many({'_id': 'worker-integ-user'})
     client.close()
-

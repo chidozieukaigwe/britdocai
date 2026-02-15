@@ -2,12 +2,22 @@ from celery import Celery
 from datetime import datetime
 import os
 import json
+import logging
+
+logger = logging.getLogger(__name__)
 
 from business_operations.services.billing_service import BillingService
 
 # Celery app config - minimal. In production, configure broker and backend via env vars
-CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', 'redis://test-redis:6379/0')
-CELERY_BACKEND_URL = os.getenv('CELERY_BACKEND_URL', 'redis://test-redis:6379/1')
+# Support multiple env var names commonly used in docker-compose and deployment.
+# Priority: explicit CELERY_BROKER_URL > REDIS_URL (broker DB 0) > default test redis
+CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL') or (
+    (os.getenv('REDIS_URL') + '/0') if os.getenv('REDIS_URL') else 'redis://test-redis:6379/0'
+)
+# For result backend, accept CELERY_BACKEND_URL or CELERY_RESULT_BACKEND, then REDIS_URL (db 1) fallback
+CELERY_BACKEND_URL = os.getenv('CELERY_BACKEND_URL') or os.getenv('CELERY_RESULT_BACKEND') or (
+    (os.getenv('REDIS_URL') + '/1') if os.getenv('REDIS_URL') else 'redis://test-redis:6379/1'
+)
 
 celery_app = Celery('business_operations_tasks', broker=CELERY_BROKER_URL, backend=CELERY_BACKEND_URL)
 
@@ -52,6 +62,7 @@ if celery_beat_schedule_json:
 
 @celery_app.task(name='business.generate_monthly_invoices')
 def generate_monthly_invoices(cycle: str = None, mongodb_uri: str = None, mongodb_db: str = None):
+    logger.info("Task generate_monthly_invoices called with cycle=%s mongodb_uri=%s mongodb_db=%s", cycle, bool(mongodb_uri), mongodb_db)
     """Celery task to generate invoices for a given billing cycle.
 
     This is synchronous to keep Celery compatibility; it instantiates the async BillingService and runs the coroutine via asyncio.
@@ -72,14 +83,19 @@ def generate_monthly_invoices(cycle: str = None, mongodb_uri: str = None, mongod
         dbname = mongodb_db or os.getenv('MONGODB_DB')
         if uri and dbname:
             try:
+                logger.info("Task creating Motor client inside worker: uri=%s dbname=%s", uri, dbname)
                 from motor.motor_asyncio import AsyncIOMotorClient
                 client = AsyncIOMotorClient(uri)
                 svc.db = client[dbname]
-            except Exception:
+            except Exception as e:
+                logger.exception("Failed to create Motor client inside Celery task: %s", e)
                 # If motor isn't available or connection fails, fall back to letting BillingService try dependency
                 pass
         # In production, we'd let the service obtain the DB via dependencies. Here we just call the async method.
-        return await svc.generate_invoices_for_billing_cycle(cycle)
+        logger.info("Task calling BillingService.generate_invoices_for_billing_cycle for cycle=%s", cycle)
+        res = await svc.generate_invoices_for_billing_cycle(cycle)
+        logger.info("Task BillingService.generate_invoices_for_billing_cycle completed: %s", bool(res))
+        return res
 
     loop = asyncio.new_event_loop()
     try:
@@ -87,10 +103,12 @@ def generate_monthly_invoices(cycle: str = None, mongodb_uri: str = None, mongod
     finally:
         loop.close()
 
+    logger.info("Task generate_monthly_invoices completed for cycle=%s", cycle)
     return result
 
 @celery_app.task(name='business.retry_due_invoices')
 def retry_due_invoices_task(max_retries: int = None, mongodb_uri: str = None, mongodb_db: str = None):
+    logger.info("Task retry_due_invoices called max_retries=%s mongodb_uri=%s mongodb_db=%s", max_retries, bool(mongodb_uri), mongodb_db)
     """Celery task wrapper to call BillingService.retry_due_invoices synchronously in a new event loop."""
     import asyncio
 
@@ -101,12 +119,17 @@ def retry_due_invoices_task(max_retries: int = None, mongodb_uri: str = None, mo
         dbname = mongodb_db or os.getenv('MONGODB_DB')
         if uri and dbname:
             try:
+                logger.info("retry_due_invoices: creating Motor client inside worker: uri=%s dbname=%s", uri, dbname)
                 from motor.motor_asyncio import AsyncIOMotorClient
                 client = AsyncIOMotorClient(uri)
                 svc.db = client[dbname]
             except Exception:
+                logger.exception("retry_due_invoices: failed to create Motor client inside Celery task")
                 pass
-        return await svc.retry_due_invoices(max_retries=max_retries)
+        logger.info("retry_due_invoices: calling BillingService.retry_due_invoices")
+        res = await svc.retry_due_invoices(max_retries=max_retries)
+        logger.info("retry_due_invoices: BillingService.retry_due_invoices completed: %s", bool(res))
+        return res
 
     loop = asyncio.new_event_loop()
     try:
@@ -114,6 +137,7 @@ def retry_due_invoices_task(max_retries: int = None, mongodb_uri: str = None, mo
     finally:
         loop.close()
 
+    logger.info("Task retry_due_invoices completed")
     return result
 
 # No schedule hardcoded in this module; deploy should set CELERY_BEAT_SCHEDULE_JSON in docker-compose or k8s.
