@@ -207,7 +207,8 @@ async def process_invoice(
                 "scan_details": scan_result,
                 "action": "virus_skip",
                 "user_id": current_user.id,
-                "filename": sanitized_filename
+                "file_name": sanitized_filename
+
             })
 
             # Decision: In test environment, we might want to continue
@@ -252,11 +253,16 @@ async def process_invoice(
             raise HTTPException(status_code=500, detail="Failed to reserve quota")
 
         # Start pipeline processing with job-specific path
-        job_id = await orchestrator.process_invoice(
-            pdf_file_path=job_temp_path,  # Use persistent copy
-            user_id=current_user.id,
-            original_filename=sanitized_filename
-        )
+        try:
+            job_id = await orchestrator.process_invoice(
+                pdf_file_path=job_temp_path,  # Use persistent copy
+                user_id=current_user.id,
+                original_filename=sanitized_filename
+            )
+        except Exception as e:
+            # Log full exception with stack trace for debugging failing E2E tests
+            logger.exception(f"Orchestrator failed to start processing for user {current_user.id}, file {sanitized_filename}: {e}")
+            raise
 
         # Add cleanup task for job_temp_path
         background_tasks.add_task(
@@ -270,7 +276,7 @@ async def process_invoice(
             "user_id": current_user.id,
             "user_email": current_user.email,
             "user_role": current_user.role.value,
-            "filename": sanitized_filename,
+            "file_name": sanitized_filename,
             "file_size": file_size,
             "virus_scan": scan_result
         })

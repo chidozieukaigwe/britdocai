@@ -59,7 +59,7 @@ class PDFProcessingService:
         """
 
         logger.info(f"Processing PDF with orchestrator integration", extra={
-            "filename": original_filename,
+            "file_name": original_filename,
         })
 
         # 1. Validate file
@@ -115,7 +115,7 @@ class PDFProcessingService:
         if not self.mvp_mode and job_id:
             logger.debug(f"Starting in-memory PDF processing", extra={
                 "job_id": job_id,
-                "filename": original_filename,
+                "file_name": original_filename,
                 "processing_mode": "in_memory_with_temp_files"
             })
         else:
@@ -426,3 +426,4 @@ class PDFProcessingService:
             return {"error": "psutil not installed"}
         except Exception as e:
             return {"error": str(e)}
+
