@@ -109,6 +109,7 @@ services:
       - COVERAGE_FILE=/app/.coverage
       - COVERAGE_HTML_DIR=/app/htmlcov
       - SECRET_KEY=test_secret_key_for_jwt_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF
+      - PYTHONPATH=/app/src
     volumes:
       - ./tests:/app/tests
       - ./src:/app/src
@@ -179,6 +180,7 @@ services:
       - COVERAGE_FILE=/app/.coverage
       - COVERAGE_HTML_DIR=/app/htmlcov
       - SECRET_KEY=test_secret_key_for_jwt_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF
+      - PYTHONPATH=/app/src
     volumes:
       - ./tests:/app/tests
       - ./src:/app/src
@@ -288,7 +290,7 @@ services:
       - CELERY_RESULT_SERIALIZER=json
       - CELERY_TIMEZONE=UTC
       - INTERNAL_API_TOKEN=your_internal_api_token_here
-      - PYTHONPATH=/app
+      - PYTHONPATH=/app/src
     networks:
       - test-network
     working_dir: /app
@@ -345,7 +347,7 @@ services:
       - CELERY_RESULT_SERIALIZER=json
       - CELERY_TIMEZONE=UTC
       - INTERNAL_API_TOKEN=your_internal_api_token_here
-      - PYTHONPATH=/app
+      - PYTHONPATH=/app/src
     networks:
       - test-network
     working_dir: /app
