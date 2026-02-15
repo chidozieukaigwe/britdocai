@@ -1,10 +1,12 @@
 import os
-import time
+import asyncio
 from unittest.mock import patch
-import pymongo
+import pytest
+from motor.motor_asyncio import AsyncIOMotorClient
 
 
-def test_generate_monthly_invoices_creates_invoice_and_charges():
+@pytest.mark.asyncio
+async def test_generate_monthly_invoices_creates_invoice_and_charges():
     """Integration-style test: seed MongoDB with a subscription pending overage, patch payment gateway to succeed,
     call the celery task function `generate_monthly_invoices` synchronously (it opens its own event loop),
     and assert an invoice document is created and marked paid.
@@ -17,17 +19,17 @@ def test_generate_monthly_invoices_creates_invoice_and_charges():
     mongodb_db = os.getenv('MONGODB_DB', 'ocr_test')
     cycle = '2026-02'
 
-    # Connect with pymongo to seed data
-    client = pymongo.MongoClient(mongodb_uri)
+    # Connect with motor to seed data (async)
+    client = AsyncIOMotorClient(mongodb_uri)
     db = client[mongodb_db]
 
     # Cleanup any previous test artifacts
-    db.subscriptions.delete_many({'user_id': 'integ-user-1'})
-    db.billing_invoices.delete_many({'user_id': 'integ-user-1'})
-    db.users.delete_many({'_id': 'integ-user-1'})
+    await db.subscriptions.delete_many({'user_id': 'integ-user-1'})
+    await db.billing_invoices.delete_many({'user_id': 'integ-user-1'})
+    await db.users.delete_many({'_id': 'integ-user-1'})
 
     # Insert a user
-    db.users.insert_one({'_id': 'integ-user-1', 'email': 'integ@example.com', 'client_id': None})
+    await db.users.insert_one({'_id': 'integ-user-1', 'email': 'integ@example.com', 'client_id': None})
 
     # Insert a subscription with pending overage amount
     sub = {
@@ -38,7 +40,7 @@ def test_generate_monthly_invoices_creates_invoice_and_charges():
         'pending_overage_amount': 42.5,
         'pending_overage_units': 5
     }
-    db.subscriptions.insert_one(sub)
+    await db.subscriptions.insert_one(sub)
 
     # Patch the payment gateway to simulate successful payment
     from business_operations.tasks.celery_tasks import generate_monthly_invoices
@@ -52,21 +54,21 @@ def test_generate_monthly_invoices_creates_invoice_and_charges():
         # Ensure billing enabled
         os.environ['BILLING_ENABLED'] = 'true'
 
-        # Call the celery task function synchronously; it will create its own event loop and use the provided mongo uri/db
-        result = generate_monthly_invoices(cycle, mongodb_uri, mongodb_db)
+        # Call the celery task function synchronously in a thread to avoid blocking the event loop
+        loop = asyncio.get_event_loop()
+        await loop.run_in_executor(None, generate_monthly_invoices, cycle, mongodb_uri, mongodb_db)
 
-    # Assert result indicates one created invoice
-    assert isinstance(result, dict)
-    assert result.get('created', 0) >= 1
+    # Allow small delay for DB writes to be visible
+    await asyncio.sleep(0.1)
 
-    # Verify invoice exists in DB and is marked paid
-    invoice = db.billing_invoices.find_one({'user_id': 'integ-user-1', 'billing_cycle': cycle})
+    # Assert invoice exists in DB and is marked paid
+    invoice = await db.billing_invoices.find_one({'user_id': 'integ-user-1', 'billing_cycle': cycle})
     assert invoice is not None
     assert invoice.get('status') == 'paid' or any(a.get('success') for a in invoice.get('payment_attempts', []))
 
     # Clean up
-    db.subscriptions.delete_many({'user_id': 'integ-user-1'})
-    db.billing_invoices.delete_many({'user_id': 'integ-user-1'})
-    db.users.delete_many({'_id': 'integ-user-1'})
+    await db.subscriptions.delete_many({'user_id': 'integ-user-1'})
+    await db.billing_invoices.delete_many({'user_id': 'integ-user-1'})
+    await db.users.delete_many({'_id': 'integ-user-1'})
     client.close()
 

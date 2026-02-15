@@ -14,7 +14,11 @@ logger = logging.getLogger("business.operations.billing")
 
 
 class BillingService:
-    """Service for handling billing and invoicing"""
+    """Service for handling billing and invoicing (async Motor-only).
+
+    This class expects an async Motor `db` (e.g., `AsyncIOMotorDatabase`) with awaitable collection methods.
+    Tests should provide an async Motor client (or call helper wrappers) rather than altering production code.
+    """
 
     async def generate_invoice(self, user_id: str, billing_cycle: str, db: Optional[Any] = None) -> Optional[BillingInvoice]:
         """Generate invoice for a user's billing cycle
@@ -108,7 +112,7 @@ class BillingService:
             # If this invoice was created from pending overage, clear pending fields
             try:
                 if usage_record_ids == []:
-                    await db.subscriptions.update_one({"user_id": user_id}, {"$set": {"pending_overage_amount": 0, "pending_overage_units": 0}})
+                   await db.subscriptions.update_one({"user_id": user_id}, {"$set": {"pending_overage_amount": 0, "pending_overage_units": 0}})
             except Exception:
                 logger.warning(f"Failed to reset pending overage for user {user_id}")
 
@@ -135,8 +139,8 @@ class BillingService:
                     await db.billing_invoices.update_one({'_id': result.inserted_id}, {'$push': {'payment_attempts': attempt}})
 
                     if attempt['success']:
-                        await db.billing_invoices.update_one({'_id': result.inserted_id}, {'$set': {'status': 'paid'}})
-                        invoice.status = 'paid'
+                     await db.billing_invoices.update_one({'_id': result.inserted_id}, {'$set': {'status': 'paid'}})
+                     invoice.status = 'paid'
                     else:
                         # leave as due
                         await db.billing_invoices.update_one({'_id': result.inserted_id}, {'$set': {'status': 'due'}})
