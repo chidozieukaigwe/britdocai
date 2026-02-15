@@ -115,11 +115,14 @@ app.add_middleware(
 try:
     app.middleware("http")(security_headers_middleware)
     # Optionally register global auth middleware in production or when explicitly requested via env
-    # Controlled global registration: enable global auth middleware only in production or when
-    # AUTH_MIDDLEWARE_GLOBAL environment variable is set to 'true'. This allows ops to enable
-    # a global safety net while keeping development and testing permissive.
+    # Controlled global registration: enable global auth middleware only when
+    # AUTH_MIDDLEWARE_GLOBAL environment variable is set to 'true'. Avoid relying on
+    # config.is_production() at import time because tests set APP_ENV later which causes
+    # a race condition where middleware may be registered unintentionally.
     try:
-        register_global_auth = os.getenv('AUTH_MIDDLEWARE_GLOBAL', 'false').lower() == 'true' or config.is_production()
+        register_global_auth = os.getenv('AUTH_MIDDLEWARE_GLOBAL', 'false').lower() == 'true'
+        # Log the decision for easier debugging in CI/tests
+        logger.debug(f"Register global auth middleware: {register_global_auth} (AUTH_MIDDLEWARE_GLOBAL={os.getenv('AUTH_MIDDLEWARE_GLOBAL')})")
     except Exception:
         register_global_auth = False
 
