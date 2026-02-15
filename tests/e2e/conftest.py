@@ -24,10 +24,13 @@ from datetime import datetime, timedelta
 # Ensure auth middleware is not registered globally when importing the app during tests.
 # Tests should control authentication via fixtures/patching, not by relying on global middleware behavior.
 import os
-os.environ.setdefault('AUTH_MIDDLEWARE_GLOBAL', 'false')
-os.environ.setdefault('AUTH_MIDDLEWARE_STRICT', 'false')
-# Allow test harness to access API endpoints without token by default during e2e runs
-os.environ.setdefault('AUTH_MIDDLEWARE_WHITELIST', '/api/')
+# Force test environment to control auth middleware behaviour.
+# Use explicit assignments (not setdefault) so CI / container env vars don't unexpectedly enable global auth
+# during import-time app initialization. Tests expect middleware to be disabled or lenient.
+os.environ['AUTH_MIDDLEWARE_GLOBAL'] = 'false'
+os.environ['AUTH_MIDDLEWARE_STRICT'] = 'false'
+# Whitelist API paths so middleware (if registered) will allow test requests to /api/ endpoints
+os.environ['AUTH_MIDDLEWARE_WHITELIST'] = '/api/'
 
 from fastapi.testclient import TestClient
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -338,6 +341,7 @@ def patch_auth_for_tests(test_user_data, test_auth_token):
     # Store original functions
     original_decode = auth_module.decode_jwt_token
     original_get_user = auth_module.get_current_active_user
+    original_get_current_user = getattr(auth_module, 'get_current_user', None)
 
     # Create mock user
     mock_user = test_user_data["user"]
@@ -385,18 +389,32 @@ def patch_auth_for_tests(test_user_data, test_auth_token):
     try:
         # app is imported at module level earlier
         from app.main import app as fastapi_app
-        # Override both the auth module function and any local references
-        fastapi_app.dependency_overrides[auth_module.get_current_active_user] = lambda: mock_user
-        if hasattr(auth_module, 'get_current_user'):
-            fastapi_app.dependency_overrides[auth_module.get_current_user] = lambda: mock_user
+        # Override the original auth functions (captured earlier) so FastAPI routes that depend on
+        # those functions will pick up our mock user. It's important to use the original function
+        # objects as keys; using the patched functions won't match the dependency objects stored
+        # in the route definitions.
+        if original_get_user is not None:
+            fastapi_app.dependency_overrides[original_get_user] = lambda: mock_user
+        if original_get_current_user is not None:
+            fastapi_app.dependency_overrides[original_get_current_user] = lambda: mock_user
 
-        # Also attempt to override any local names imported into route modules
+        # Also attempt to override by looking up the functions on the pipeline module; use the
+        # originals if available there as well.
         try:
             import orchestrator.api.v1.pipeline_orchestrator_api as pipeline_api
+            # If pipeline module captured the original functions at import time, they will match
+            # either original_get_user or original_get_current_user above. For completeness, also
+            # attempt to set overrides keyed by attributes on the module if they reference the
+            # original functions.
             if hasattr(pipeline_api, 'get_current_active_user'):
-                fastapi_app.dependency_overrides[pipeline_api.get_current_active_user] = lambda: mock_user
+                fn = pipeline_api.get_current_active_user
+                # If fn hasn't already been overridden, set dependency override keyed by fn
+                if fn not in fastapi_app.dependency_overrides:
+                    fastapi_app.dependency_overrides[fn] = lambda: mock_user
             if hasattr(pipeline_api, 'get_current_user'):
-                fastapi_app.dependency_overrides[pipeline_api.get_current_user] = lambda: mock_user
+                fn2 = pipeline_api.get_current_user
+                if fn2 not in fastapi_app.dependency_overrides:
+                    fastapi_app.dependency_overrides[fn2] = lambda: mock_user
         except Exception:
             # ignore if module not importable in this context
             pass
@@ -410,15 +428,16 @@ def patch_auth_for_tests(test_user_data, test_auth_token):
     # Restore original functions
     auth_module.decode_jwt_token = original_decode
     auth_module.get_current_active_user = original_get_user
+    if original_get_current_user is not None:
+        try:
+            auth_module.get_current_user = original_get_current_user
+        except Exception:
+            pass
     try:
         if pipeline_api is not None:
             pipeline_api.get_current_active_user = original_get_user
-    except Exception:
-        pass
-    # Restore middleware decode reference
-    try:
-        if original_mw_decode is not None and auth_mw is not None:
-            auth_mw.decode_jwt_token = original_mw_decode
+            if original_get_current_user is not None and hasattr(pipeline_api, 'get_current_user'):
+                pipeline_api.get_current_user = original_get_current_user
     except Exception:
         pass
 
@@ -426,27 +445,29 @@ def patch_auth_for_tests(test_user_data, test_auth_token):
     try:
         from app.main import app as fastapi_app
         try:
-            del fastapi_app.dependency_overrides[auth_module.get_current_active_user]
+            if original_get_user is not None and original_get_user in fastapi_app.dependency_overrides:
+                del fastapi_app.dependency_overrides[original_get_user]
         except Exception:
             pass
-        if hasattr(auth_module, 'get_current_user'):
+        if original_get_current_user is not None:
             try:
-                del fastapi_app.dependency_overrides[auth_module.get_current_user]
+                if original_get_current_user in fastapi_app.dependency_overrides:
+                    del fastapi_app.dependency_overrides[original_get_current_user]
             except Exception:
                 pass
 
         try:
             import orchestrator.api.v1.pipeline_orchestrator_api as pipeline_api
-            if hasattr(pipeline_api, 'get_current_active_user'):
-                try:
+            try:
+                if hasattr(pipeline_api, 'get_current_active_user') and pipeline_api.get_current_active_user in fastapi_app.dependency_overrides:
                     del fastapi_app.dependency_overrides[pipeline_api.get_current_active_user]
-                except Exception:
-                    pass
-            if hasattr(pipeline_api, 'get_current_user'):
-                try:
+            except Exception:
+                pass
+            try:
+                if hasattr(pipeline_api, 'get_current_user') and pipeline_api.get_current_user in fastapi_app.dependency_overrides:
                     del fastapi_app.dependency_overrides[pipeline_api.get_current_user]
-                except Exception:
-                    pass
+            except Exception:
+                pass
         except Exception:
             pass
 
