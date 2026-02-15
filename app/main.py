@@ -19,6 +19,7 @@ from app.middleware.auth_middleware import auth_middleware
 from user_management.api.v1 import auth
 from orchestrator.api.v1 import pipeline_orchestrator_api
 from business_operations.api.v1 import business_operations as business_operations_api
+from business_operations.api.v1.admin_billing import router as admin_billing_router
 
 from fastapi import FastAPI, Depends, HTTPException, Response, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -159,6 +160,8 @@ app.include_router(
     prefix="/api/v1/business",
     tags=["business_operations"],
 )
+
+app.include_router(admin_billing_router, prefix='/api/v1')
 
 
 # Root endpoint

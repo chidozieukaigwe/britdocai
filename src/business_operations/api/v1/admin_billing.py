@@ -1,11 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Header
+from fastapi import APIRouter, Depends, HTTPException, status, Header, Request
 from pydantic import BaseModel
 from typing import Optional
 import os
+import logging
+from datetime import datetime
+
 from business_operations.services.billing_service import BillingService
 from user_management.auth.auth import get_current_user
 from business_operations.services.subscription_service import SubscriptionService
-from datetime import datetime
+
+logger = logging.getLogger("business.operations.admin_billing")
 
 router = APIRouter()
 
@@ -88,3 +92,36 @@ async def topup_credits(
         return {"status": "ok", "user_id": request.user_id, "added_credits": request.credits}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+def _validate_internal_token(request: Request):
+    token = request.headers.get("X-INTERNAL-TOKEN") or request.headers.get("x-internal-token")
+    expected = os.getenv("INTERNAL_API_TOKEN")
+    if not expected:
+        # If token not set in env, disallow
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Internal API token not configured")
+    if not token or token != expected:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid internal API token")
+    return True
+
+
+@router.post("/generate-invoices")
+async def admin_generate_invoices(request: Request, cycle: str | None = None):
+    """Run invoice generation synchronously. Protected by X-INTERNAL-TOKEN header.
+
+    This endpoint is intended for internal use only (CI / admin). It will call
+    BillingService.generate_invoices_for_billing_cycle synchronously and return
+    a summary of created invoices and errors.
+
+    Provide optional `cycle` (YYYY-MM) as query param or JSON body.
+    """
+    _ = _validate_internal_token(request)
+
+    svc = BillingService()
+    try:
+        # If cycle is falsy, BillingService will use the current month
+        summary = await svc.generate_invoices_for_billing_cycle(cycle)
+        return {"ok": True, "summary": summary}
+    except Exception as e:
+        logger.exception("Admin generate invoices failed: %s", e)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))

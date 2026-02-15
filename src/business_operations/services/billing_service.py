@@ -1,19 +1,22 @@
 import logging
 from datetime import datetime, timedelta
-from typing import Dict, Any, Optional, List
+from typing import Any, Dict, Optional, List
 import uuid
 import os
-import math
 
 from ocr_engine.config.dependencies import get_database_service
 
-from business_operations.models.usage_models import BillingInvoice, UsageRecord
+from business_operations.models.usage_models import BillingInvoice
+from business_operations.services.payment_gateway import PaymentGateway
 
 logger = logging.getLogger("business.operations.billing")
 
 
 class BillingService:
     """Service for handling billing and invoicing"""
+
+    # Optional injected DB (tests/Celery tasks can set this)
+    db: Any = None
 
     def _get_db(self):
         """Return the database to use for operations.
@@ -187,6 +190,8 @@ class BillingService:
 
         Returns a summary dict {created: int, errors: list}
         """
+        logger.info("Starting generate_invoices_for_billing_cycle", extra={"billing_cycle": billing_cycle})
+
         # Allow caller to inject db by setting svc.db or passing a param in future; try self.db then dependency
         db = getattr(self, 'db', None)
         if db is None:
@@ -199,13 +204,16 @@ class BillingService:
         # Find subscriptions with pending overage or paid tiers
         cursor = db.subscriptions.find({"$or": [{"pending_overage_amount": {"$gt": 0}}, {"tier": {"$ne": "free"}}]})
         subs = await cursor.to_list(length=1000)
+        logger.info("Found subscriptions for invoicing", extra={"billing_cycle": billing_cycle, "subscriptions": len(subs)})
 
         created = 0
-        errors = []
+        errors: List[Dict[str, Any]] = []
 
         for s in subs:
             try:
+                logger.info("Processing subscription for invoicing", extra={"user_id": s.get('user_id'), "tier": s.get('tier'), "pending_overage_amount": s.get('pending_overage_amount')})
                 uid = s.get("user_id")
+
                 # Avoid duplicate invoices
                 existing = await db.billing_invoices.find_one({"user_id": uid, "billing_cycle": billing_cycle})
                 if existing:
@@ -213,11 +221,8 @@ class BillingService:
                     continue
 
                 # Build items from usage_records or pending_overage_amount
-                items = []
                 pending = s.get("pending_overage_amount", 0) or 0
-                if pending > 0:
-                    items.append({"description": "overage", "units": s.get("pending_overage_units", 0), "unit_price": pending, "amount": pending})
-
+                # Invoice generation will check usage_records or pending overage
                 invoice = await self.generate_invoice(uid, billing_cycle, db=db)
                 if invoice:
                     created += 1
