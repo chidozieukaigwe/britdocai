@@ -1,9 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Header, Request
 from pydantic import BaseModel
 from typing import Optional
+from datetime import datetime, timezone
 import os
 import logging
-from datetime import datetime
 
 from business_operations.services.billing_service import BillingService
 from user_management.auth.auth import get_current_user
@@ -81,7 +81,7 @@ async def topup_credits(
                 "admin_user_id": getattr(current_user, 'id', None),
                 "target_user_id": request.user_id,
                 "credits_added": int(request.credits),
-                "timestamp": datetime.utcnow(),
+                "timestamp": datetime.now(timezone.utc),
                 "meta": {}
             }
             await db.billing_audit.insert_one(audit_doc)
@@ -106,7 +106,7 @@ def _validate_internal_token(request: Request):
 
 
 @router.post("/generate-invoices")
-async def admin_generate_invoices(request: Request, cycle: str | None = None):
+async def admin_generate_invoices(request: Request, cycle: Optional[str] = None):
     """Run invoice generation synchronously. Protected by X-INTERNAL-TOKEN header.
 
     This endpoint is intended for internal use only (CI / admin). It will call

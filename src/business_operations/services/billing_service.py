@@ -25,14 +25,17 @@ class BillingService:
         1. self.db (allows tests or Celery tasks to inject an AsyncIOMotorDatabase)
         2. the application DatabaseService via get_database_service().database
         """
-        if getattr(self, 'db', None):
+        # Explicitly check for None to avoid evaluating Motor/PyMongo DB objects in a boolean context
+        if getattr(self, 'db', None) is not None:
             return self.db
         return get_database_service().database
 
     async def generate_invoice(self, user_id: str, billing_cycle: str, db: Any = None) -> Optional[BillingInvoice]:
         """Generate invoice for a user's billing cycle"""
         try:
-            db = db or self._get_db()
+            # Avoid evaluating DB objects in boolean context (Motor/PyMongo raise on bool())
+            if db is None:
+                db = self._get_db()
 
             # Get usage records for the billing cycle
             usage_records = await db.usage_records.find({
@@ -45,7 +48,7 @@ class BillingService:
                 logger.info(f"No usage records found for user {user_id} in cycle {billing_cycle}, checking subscription pending overage")
                 sub = await db.subscriptions.find_one({"user_id": user_id})
                 pending_amount = 0
-                if sub:
+                if sub is not None:
                     pending_amount = sub.get("pending_overage_amount", 0) or 0
 
                 if pending_amount <= 0:
@@ -66,7 +69,7 @@ class BillingService:
 
             # Get user to determine client context
             user = await db.users.find_one({"_id": user_id})
-            client_id = user.get('client_id') if user else None
+            client_id = user.get('client_id') if user is not None else None
 
             # Calculate period dates
             period_start = datetime.strptime(billing_cycle + "-01", "%Y-%m-%d")

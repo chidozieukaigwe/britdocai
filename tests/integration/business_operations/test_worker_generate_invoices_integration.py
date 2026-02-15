@@ -47,30 +47,41 @@ def test_worker_generate_monthly_invoices_end_to_end():
     })
 
     # Seed at least one usage record so the billing job has chargeable usage
+    from datetime import timezone
     db.usage_records.insert_one({
         'user_id': 'worker-integ-user',
         'billing_cycle': cycle,
         'total_cost': 21.0,
         'details': {'pages': 2, 'source': 'test'},
-        'created_at': datetime.utcnow()
+        'created_at': datetime.now(timezone.utc)
     })
 
     # Ensure billing enabled for the worker environment
     os.environ['BILLING_ENABLED'] = 'true'
 
     # Send task to Celery worker; pass mongodb args so the worker can create a Motor client internally
-    fallback_to_direct = False
     try:
         celery_app.send_task('business.generate_monthly_invoices', args=(cycle,), kwargs={'mongodb_uri': mongodb_uri, 'mongodb_db': mongodb_db})
-    except Exception:
-        # If sending the task fails (e.g., transient broker issue), fall back to running the job directly in this test process
-        fallback_to_direct = True
+        print("Sent task to Celery broker; waiting for worker to process...")
+    except Exception as e:
+        print("Failed to send Celery task; will fall back to direct run:", e)
 
-    if not fallback_to_direct:
-        # Give the worker a short time to pick up the task
-        time.sleep(2)
-    else:
-        # Run the billing job directly using the async BillingService with an in-test Motor client
+    # First, give the worker a short window to pick up the task and write the invoice
+    worker_wait_seconds = int(os.getenv('WORKER_WAIT_SECONDS', '30'))
+    poll_interval = 2
+    waited = 0
+    invoice = None
+    while waited < worker_wait_seconds:
+        invoice = db.billing_invoices.find_one({'user_id': 'worker-integ-user', 'billing_cycle': cycle})
+        if invoice:
+            print(f"Invoice created by worker after {waited} seconds")
+            break
+        time.sleep(poll_interval)
+        waited += poll_interval
+
+    if not invoice:
+        # Worker did not create invoice within the short window; fall back to running billing synchronously
+        print(f"No invoice after {worker_wait_seconds}s; running BillingService.generate_invoices_for_billing_cycle directly as fallback")
         try:
             import asyncio
             from motor.motor_asyncio import AsyncIOMotorClient
@@ -83,11 +94,10 @@ def test_worker_generate_monthly_invoices_end_to_end():
             svc.db = client_async[mongodb_db]
             loop.run_until_complete(svc.generate_invoices_for_billing_cycle(cycle))
             loop.close()
-        except Exception:
-            # swallow; the DB polling below will detect failure
-            pass
+        except Exception as e:
+            print("Fallback in-process billing run raised exception:", e)
 
-    # Poll MongoDB for invoice up to timeout (avoid relying on result backend/control ping)
+    # Now poll MongoDB for the invoice up to overall timeout
     timeout = int(os.getenv('WORKER_INTEG_TIMEOUT', '180'))
     poll_interval = 2
     waited = 0

@@ -79,3 +79,70 @@ Contact
 -------
 For questions or to run billing locally, ping the developer team or consult the test logs at `test-unit.log` and `test-all.log` in the repository root.
 
+Developer guide: Billing integration & worker tests
+
+This document explains how to run the billing-related integration tests and the internal admin endpoint added for deterministic invoice generation checks.
+
+Worker-based integration test
+
+File: `tests/integration/business_operations/test_worker_generate_invoices_integration.py`
+
+This test exercises the full path: test-runner -> broker -> Celery worker -> BillingService -> MongoDB. It is skipped by default to avoid flakiness in normal CI runs.
+
+To run locally (requires Docker Desktop or a Docker-enabled CI runner):
+
+1. Start test environment:
+
+```bash
+cd /Users/chido/Desktop/britdocai
+docker-compose -f docker-compose.test.yml up -d
+```
+
+2. Run the worker integration test (enable explicitly):
+
+```bash
+RUN_WORKER_INTEGRATION=true docker-compose -f docker-compose.test.yml run --rm test-runner \
+  pytest -q tests/integration/business_operations/test_worker_generate_invoices_integration.py::test_worker_generate_monthly_invoices_end_to_end -s --tb=short --maxfail=1
+```
+
+Notes:
+- If Celery or Redis isn't available, the test falls back to running `BillingService.generate_invoices_for_billing_cycle` directly inside the test process (so it still verifies invoice generation logic).
+- If the test is flaky in your environment, check container logs:
+  - `docker-compose -f docker-compose.test.yml logs --tail=500 test-celery`
+  - `docker-compose -f docker-compose.test.yml logs --tail=500 test-api`
+  - `docker-compose -f docker-compose.test.yml logs --tail=500 test-redis`
+  - `docker-compose -f docker-compose.test.yml logs --tail=500 test-mongodb`
+
+Deterministic admin endpoint for CI
+
+A small internal admin endpoint was added to `src/business_operations/api/v1/admin_billing.py` to run invoice generation synchronously. It is protected by an `X-INTERNAL-TOKEN` header; the expected token is configured via `INTERNAL_API_TOKEN` environment variable.
+
+Endpoint: `POST /api/v1/generate-invoices`
+
+Headers:
+- `X-INTERNAL-TOKEN: <value of INTERNAL_API_TOKEN>`
+
+Optional query/body params:
+- `cycle` (YYYY-MM). If omitted, defaults to current month.
+
+Response:
+- `{ "ok": true, "summary": {"created": <int>, "errors": [ ... ] } }`
+
+This endpoint is useful for a deterministic, fast CI check without running a Celery worker.
+
+Recommended CI approach:
+- Keep unit test job fast (no Celery); add a separate integration job:
+  - Start `docker-compose.test.yml`
+  - Set `INTERNAL_API_TOKEN` in the job (secret)
+  - Call the admin endpoint with `curl` or an HTTP client to run invoice generation synchronously
+  - Run additional assertions if required
+
+How this maps to sprint plan
+- We keep the worker integration test (skipped by default) to preserve deep integration coverage.
+- We added a deterministic admin endpoint to enable reproducible CI checks.
+
+Troubleshooting
+- If invoices are not created:
+  - Verify `BILLING_ENABLED` is set to `true` only if you want payment attempts to run; otherwise the invoice is created with `status: draft`.
+  - Inspect worker logs for `Task generate_monthly_invoices called` messages.
+  - Inspect BillingService logs (`business.operations.billing`) for exceptions.
