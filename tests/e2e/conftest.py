@@ -279,16 +279,21 @@ def patch_auth_for_tests(test_user_data, test_auth_token):
         """Mock current user retrieval"""
         return mock_user
 
+    # Initialize variables used in later cleanup
+    auth_mw = None
+    original_mw_decode = None
+    pipeline_api = None
+
     # Apply patches
     auth_module.decode_jwt_token = mock_decode_jwt_token
     auth_module.get_current_active_user = mock_get_current_user
 
     # Also patch in the pipeline API module (best-effort)
-    import orchestrator.api.v1.pipeline_orchestrator_api as pipeline_api
     try:
+        import orchestrator.api.v1.pipeline_orchestrator_api as pipeline_api
         pipeline_api.get_current_active_user = mock_get_current_user
     except Exception:
-        pass
+        pipeline_api = None
 
     # Also patch auth middleware's decode_jwt_token reference so middleware uses our mock
     try:
@@ -332,12 +337,13 @@ def patch_auth_for_tests(test_user_data, test_auth_token):
     auth_module.decode_jwt_token = original_decode
     auth_module.get_current_active_user = original_get_user
     try:
-        pipeline_api.get_current_active_user = original_get_user
+        if pipeline_api is not None:
+            pipeline_api.get_current_active_user = original_get_user
     except Exception:
         pass
     # Restore middleware decode reference
     try:
-        if original_mw_decode is not None:
+        if original_mw_decode is not None and auth_mw is not None:
             auth_mw.decode_jwt_token = original_mw_decode
     except Exception:
         pass
