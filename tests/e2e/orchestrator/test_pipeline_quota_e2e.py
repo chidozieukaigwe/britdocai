@@ -1,5 +1,5 @@
 import pytest
-import io
+import os
 from fastapi import status
 
 pytestmark = pytest.mark.e2e
@@ -31,6 +31,9 @@ async def test_process_invoice_quota_enforcement(authenticated_async_client, tes
     # Now upgrade to paid tier with 0 quota (simulate paid tier allowing overage)
     await test_mongodb_client.subscriptions.update_one({"user_id": user_id}, {"$set": {"tier": "starter", "monthly_quota_documents": 0}})
 
+    # Ensure API overage policy allows paid tiers to proceed when credits are 0
+    os.environ['API_OVERAGE_POLICY'] = 'allow_overage'
+
     # Upload PDF again - expect processing to start (200)
     with open(str(sample_invoice_pdf), 'rb') as f:
         files = {'file': ('test_invoice.pdf', f.read(), 'application/pdf')}
@@ -39,3 +42,8 @@ async def test_process_invoice_quota_enforcement(authenticated_async_client, tes
         data = response.json()
         assert 'job_id' in data
 
+    # Cleanup any env changes
+    try:
+        del os.environ['API_OVERAGE_POLICY']
+    except KeyError:
+        pass
