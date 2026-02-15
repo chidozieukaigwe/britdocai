@@ -24,6 +24,9 @@ from datetime import datetime, timedelta
 # Ensure auth middleware is not registered globally when importing the app during tests.
 # Tests should control authentication via fixtures/patching, not by relying on global middleware behavior.
 import os
+
+from business_operations.services.subscription_service import SubscriptionService
+
 # Force test environment to control auth middleware behaviour.
 # Use explicit assignments (not setdefault) so CI / container env vars don't unexpectedly enable global auth
 # during import-time app initialization. Tests expect middleware to be disabled or lenient.
@@ -31,6 +34,11 @@ os.environ['AUTH_MIDDLEWARE_GLOBAL'] = 'false'
 os.environ['AUTH_MIDDLEWARE_STRICT'] = 'false'
 # Whitelist API paths so middleware (if registered) will allow test requests to /api/ endpoints
 os.environ['AUTH_MIDDLEWARE_WHITELIST'] = '/api/'
+# Ensure application config treats this as a testing import-time environment so middleware like
+# api_quota_middleware is not registered during import. This prevents double-reserving quota
+# (middleware + route-dependency) in E2E tests. Setting APP_ENV here mirrors how the
+# initialize_infrastructure fixture sets it later but ensures import-time behavior is correct.
+os.environ['APP_ENV'] = 'testing'
 
 from fastapi.testclient import TestClient
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -576,34 +584,14 @@ def authenticated_client(test_auth_token, test_user_data):
         # For sync tests that must call external API, construct a simple wrapper using httpx
         try:
             import httpx
-            # Try to login to get a token for the external API (preferred)
-            temp_client = httpx.Client(base_url=base_url, timeout=10.0)
-            try:
-                login_resp = temp_client.post(
-                    "/api/auth/login",
-                    json={
-                        "email": test_user_data["email"],
-                        "password": test_user_data["password"]
-                    },
-                    timeout=10.0
-                )
-                if login_resp.status_code == 200:
-                    token = login_resp.json().get("access_token") or login_resp.json().get("token") or test_auth_token
-                else:
-                    token = test_auth_token
-            except Exception:
-                token = test_auth_token
-            finally:
-                try:
-                    temp_client.close()
-                except Exception:
-                    pass
-
+            # Use the provided test_auth_token directly instead of attempting external login which may
+            # return a different token and cause our patched decode_jwt_token to reject it.
+            token = test_auth_token
             ext_client = httpx.Client(base_url=base_url, headers={
                 "Authorization": f"Bearer {token}",
                 "Content-Type": "application/json"
             }, timeout=30.0)
-            logger.debug(f"External test client configured for {base_url}")
+            logger.debug(f"External test client configured for {base_url} using test token")
             # Return httpx Client for external calls
             return ext_client
         except Exception:
@@ -643,23 +631,11 @@ async def authenticated_async_client(test_auth_token, initialize_infrastructure,
 
     if use_external:
         base_url = external_api or "http://test-api:8000"
-        # When talking to an external API (docker container), try to obtain a valid token by logging in
-        async with httpx.AsyncClient(base_url=base_url, timeout=20.0) as temp_client:
-            token = test_auth_token
-            try:
-                resp = await temp_client.post(
-                    "/api/auth/login",
-                    json={"email": test_user_data["email"], "password": test_user_data["password"]},
-                    timeout=20.0
-                )
-                if resp.status_code == 200:
-                    token = resp.json().get("access_token") or resp.json().get("token") or token
-            except Exception:
-                # fallback to provided token
-                pass
+        # When talking to an external API (docker container), prefer using the provided test token
+        token = test_auth_token
 
         async with httpx.AsyncClient(base_url=base_url, headers={"Authorization": f"Bearer {token}"}, timeout=60.0) as client:
-            logger.debug(f"Using external async client for E2E tests: {base_url}")
+            logger.debug(f"Using external async client for E2E tests: {base_url} (using test token)")
             yield client
     else:
         async with httpx.AsyncClient(
@@ -706,24 +682,48 @@ async def clean_test_environment(test_mongodb_client, test_user_data):
         "pipeline_orchestration_jobs",
         "pipeline_orchestration_job_artifacts",
         "token_blacklist",
-        "refresh_tokens"
+        "refresh_tokens",
+        # Ensure quota and subscription state do not leak between tests
+        "quota_limits",
+        "subscriptions",
     ]
 
     for collection in collections_to_clear:
-        await test_mongodb_client[collection].delete_many({})
+        try:
+            await test_mongodb_client[collection].delete_many({})
+        except Exception:
+            # Best-effort cleanup; continue even if a collection doesn't exist
+            pass
 
     yield
 
     # Cleanup after test
     for collection in collections_to_clear:
-        await test_mongodb_client[collection].delete_many({})
+        try:
+            await test_mongodb_client[collection].delete_many({})
+        except Exception:
+            pass
 
     # Reset user usage if modified
-    await test_mongodb_client.users.update_one(
-        {"_id": ObjectId(user_id)},
-        {"$set": {"current_usage": 0, "updated_at": datetime.now()}}
-    )
+    try:
+        await test_mongodb_client.users.update_one(
+            {"_id": ObjectId(user_id)},
+            {"$set": {"current_usage": 0, "updated_at": datetime.now()}}
+        )
+    except Exception:
+        # If updating user fails, ignore (best-effort)
+        pass
 
+    # Additionally, ensure any per-billing-cycle quota documents for this user are reset (if present)
+    try:
+        billing_cycle = SubscriptionService()._get_current_billing_cycle() if hasattr(SubscriptionService(), '_get_current_billing_cycle') else None
+        if billing_cycle:
+            await test_mongodb_client.quota_limits.update_many(
+                {"user_id": user_id, "billing_cycle": billing_cycle},
+                {"$set": {"current_usage": 0}}
+            )
+    except Exception:
+        pass
 
 @pytest.fixture
 def sample_invoice_pdf():

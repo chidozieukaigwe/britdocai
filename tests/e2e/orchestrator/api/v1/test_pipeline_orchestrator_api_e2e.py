@@ -57,6 +57,26 @@ class TestFullPipelineE2E:
             files=files
         )
 
+        # Debugging: if upload fails, dump request/response for investigation
+        if response.status_code != status.HTTP_200_OK:
+            try:
+                # Attempt to show request headers (httpx Response has .request)
+                req_headers = dict(response.request.headers) if hasattr(response, 'request') and getattr(response.request, 'headers', None) else {}
+            except Exception:
+                req_headers = {}
+            try:
+                resp_text = await response.text()
+            except Exception:
+                try:
+                    resp_text = response.text
+                except Exception:
+                    resp_text = '<unavailable>'
+
+            print("DEBUG UPLOAD FAILURE:")
+            print("  status:", response.status_code)
+            print("  request headers:", req_headers)
+            print("  response body:", resp_text)
+
         assert response.status_code == status.HTTP_200_OK
         upload_response = response.json()
         job_id = upload_response["job_id"]
@@ -1529,6 +1549,4 @@ class TestFullPipelineE2E:
             else:
                 print("   ✗ High volume test failed")
                 pytest.fail(f"High volume test failed: success rate {success_rate:.1f}%")
-
-
 
