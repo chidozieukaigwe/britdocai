@@ -11,6 +11,12 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 import time
 import logging
+import os
+
+# Ensure module-level APP_ENV does not short-circuit the middleware in these unit tests.
+# The application code skips rate limiting when APP_ENV contains "test"; the unit tests
+# rely on exercising the middleware behavior, so set a neutral env value here.
+os.environ.setdefault("APP_ENV", "dev")
 
 # Test the RateLimiter class directly
 from app.middleware.rate_limiting import RateLimiter, rate_limit_middleware
