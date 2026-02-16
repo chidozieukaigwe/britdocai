@@ -2,7 +2,7 @@ from typing import List
 import logging
 from fastapi import Depends, HTTPException, status
 
-from user_management.auth.auth import get_current_user
+from user_management.auth.auth import get_current_active_user
 from user_management.models.permissions import Permission
 from user_management.models.tokens import TokenData
 
@@ -15,7 +15,8 @@ class PermissionChecker:
         self.required_permissions = required_permissions
         self.permission_names = [perm.value for perm in required_permissions]
 
-    def __call__(self, token_data: TokenData = Depends(get_current_user)):
+    def __call__(self, token_data: TokenData = Depends(get_current_active_user)):
+        # token_data should be an active user's token payload
 
         user_id = getattr(token_data, "user_id", 'unknown')
         user_email = getattr(token_data, "email", 'unknown')
