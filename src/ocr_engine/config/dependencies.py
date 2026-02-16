@@ -42,16 +42,6 @@ def get_database_service() -> DatabaseService:
             status_code=503,
             detail="Database service temporarily unavailable"
         )
-    except NotImplementedError as e:
-        # This is the specific error from PyMongo
-        import logging
-        logger = logging.getLogger(__name__)
-        logger.error(f"PyMongo compatibility error: {e}")
-
-        raise HTTPException(
-            status_code=503,
-            detail="Database service configuration error"
-        )
 
 async def get_cache_service() -> CacheService:
     """Create CacheService instance - business logic only"""
@@ -106,4 +96,3 @@ def get_file_virus_scanner() -> FileVirusScanner:
     except Exception as e:
         logger.error(f"Failed to create VirusScanner: {e}")
         raise
-
