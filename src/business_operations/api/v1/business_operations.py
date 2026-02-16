@@ -34,7 +34,8 @@ try:
 except Exception as _import_exc:
     logger.warning(f"Admin billing router not importable at module import-time: {_import_exc}. Registering lazy proxy endpoints.")
     # Lazy proxy: delegate to admin_billing handlers when called
-    from user_management.auth.auth import get_current_user as _get_current_user
+    # Use active-user dependency for admin/internal operations to ensure only active accounts can call these
+    from user_management.auth.auth import get_current_active_user as _get_current_user
 
     async def _lazy_call_admin_generate(cycle: Optional[str] = None, current_user = Depends(_get_current_user), internal_token: Optional[str] = Header(None, alias="X-INTERNAL-TOKEN")):
         try:
@@ -179,7 +180,7 @@ async def stripe_webhook(request: Request):
             user_id = metadata.get('user_id')
             tx_id = data_obj.get('id') or data_obj.get('payment_intent')
 
-            if db:
+            if db is not None:
                 invoice = None
                 if invoice_number:
                     invoice = await db.billing_invoices.find_one({'invoice_number': invoice_number})
@@ -199,7 +200,7 @@ async def stripe_webhook(request: Request):
             user_id = metadata.get('user_id')
             tx_id = data_obj.get('id') or data_obj.get('payment_intent')
 
-            if db:
+            if db is not None:
                 invoice = None
                 if invoice_number:
                     invoice = await db.billing_invoices.find_one({'invoice_number': invoice_number})
@@ -222,7 +223,7 @@ async def stripe_webhook(request: Request):
                 except Exception:
                     plan = None
 
-            if db and user_id:
+            if db is not None and user_id:
                 update = {}
                 if status:
                     update['payment_status'] = status

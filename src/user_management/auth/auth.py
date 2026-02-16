@@ -201,6 +201,12 @@ def decode_jwt_token(token: str) -> dict:
         )
 
 async def get_current_user(token: str = Depends(oauth2_scheme), db = Depends(get_database_service)):
+    """Return the authenticated user based on bearer token. Does NOT enforce active status.
+
+    This function should only validate the token, ensure the user exists, and return the
+    UserDB object. Any checks for whether the user is 'active' should be performed by
+    `get_current_active_user` which depends on this function.
+    """
 
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -246,11 +252,11 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db = Depends(get
         # Fetch user from database
         user = await user_service.get_user_by_id(user_id)
 
-        if user is None or user.status != UserStatus.ACTIVE:
-            logger.warning("user not found or inactive", extra={
+        # Only require that the user exists; do not enforce active status here.
+        if user is None:
+            logger.warning("user not found", extra={
                 "user_id": user_id,
-                "user_status": getattr(user, "status", "not_found"),
-                "action": "user_invalid",
+                "action": "user_not_found",
                 "security_level": "medium"
             })
             raise credentials_exception
@@ -258,7 +264,7 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db = Depends(get
         logger.info(f"Current user retrieved successfully", extra={
             "user_id": user_id,
             "user_email": user.email,
-            "user_role": user.role.value,
+            "user_role": getattr(user, 'role', None) and getattr(user.role, 'value', None),
             "action": "user_retrieved"
         })
 
