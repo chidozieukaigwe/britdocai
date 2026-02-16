@@ -9,6 +9,7 @@ from audit_compliance.services.audit_service import AuditService
 
 async def audit_middleware(request: Request, call_next):
     """Middleware to log all API requests"""
+    response = None
     try:
         start_time = time.time()
         response = await call_next(request)
@@ -27,7 +28,7 @@ async def audit_middleware(request: Request, call_next):
             if action:  # Only log if we can determine the action
                 # Get db from infrastructure registry
                 db = get_db_from_request(request)
-                if db:
+                if db is not None:
                     await AuditService.log_action_with_db(
                         db=db,
                         action=action,
