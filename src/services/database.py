@@ -190,7 +190,8 @@ class DatabaseService:
 
     def _convert_objectid(self, document: Dict) -> Dict:
         """Convert ObjectId to string - UTILITY"""
-        if document and '_id' in document:
+        # Avoid truthiness evaluation on DB-returned objects; compare explicitly to None
+        if document is not None and '_id' in document:
             document['_id'] = str(document['_id'])
         return document
 

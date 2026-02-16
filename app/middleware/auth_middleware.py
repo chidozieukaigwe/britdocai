@@ -1,107 +1,94 @@
-from types import SimpleNamespace
-from fastapi import Request
+from typing import Optional
 import logging
-from ocr_engine.config.dependencies import get_database_service
-from user_management.auth.auth import decode_jwt_token
 import os
+from fastapi import Request
+from starlette.middleware.base import BaseHTTPMiddleware
+from user_management.auth.auth import decode_jwt_token  # decode helper from auth module
+from user_management.services.user_service import UserService
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.middleware.auth")
 
 
-async def auth_middleware(request: Request, call_next):
-    """Lightweight auth middleware.
+class AuthParsingMiddleware(BaseHTTPMiddleware):
+    """Middleware that parses the Authorization header and attaches a user (if found)
+    to request.state.user but does not enforce active status or raise HTTP errors.
 
-    Behavior:
-    - If an Authorization: Bearer <token> header is present, attempt to decode it
-      and attach a minimal `request.state.current_user` object (best-effort DB lookup).
-    - If no token is present or token is invalid, do not block the request; set
-      `request.state.current_user` to None and let route-level dependencies enforce
-      required auth/active-user semantics.
+    This middleware's purpose is to centralize token decoding in one place while
+    leaving enforcement (is_active, quota checks, etc.) to route dependencies.
 
-    This removes the previous global strict/whitelist environment flags and
-    keeps middleware responsibility limited to token decoding and attaching
-    the identity to the request context.
+    This removes the previous global AUTH_MIDDLEWARE_STRICT/AUTH_MIDDLEWARE_WHITELIST
+    flags and avoids protecting routes by default. Tests and routes should use
+    dependencies like get_current_active_user when they need strict enforcement.
     """
 
-    # Default: no authenticated user attached
-    request.state.current_user = None
-
-    try:
-        auth_header = request.headers.get('Authorization') or request.headers.get('authorization')
-        if not auth_header:
-            # No token present - proceed (fail-open)
-            return await call_next(request)
-
-        parts = auth_header.split()
-        if len(parts) != 2 or parts[0].lower() != 'bearer':
-            # Malformed header - proceed without user
-            logger.debug("Auth middleware: malformed Authorization header")
-            return await call_next(request)
-
-        token = parts[1]
+    async def dispatch(self, request: Request, call_next):
         try:
-            payload = decode_jwt_token(token)
-        except Exception as e:
-            # Token invalid or expired - do not block at middleware level
-            logger.debug(f"Auth middleware: token decode failed: {e}")
-            return await call_next(request)
+            auth_header: Optional[str] = request.headers.get("authorization")
+            request.state.user = None
 
-        user_id = payload.get('sub')
-        if not user_id:
-            # No subject in token - proceed without user
-            logger.debug("Auth middleware: token missing subject claim")
-            return await call_next(request)
-
-        # Best-effort DB lookup for minimal user info
-        try:
-            db_service = get_database_service()
-            if db_service is None:
-                raise RuntimeError('Database service not available')
-
-            # Defensive access: database may be attribute or property
-            db = getattr(db_service, 'database', None) or getattr(db_service, 'client', None) or db_service
-
-            # Lookup by ObjectId if possible, fall back to string
-            try:
-                from bson import ObjectId
-                query_id = ObjectId(user_id) if ObjectId.is_valid(user_id) else user_id
-            except Exception:
-                query_id = user_id
-
-            user_doc = None
-            try:
-                # Motor returns a coroutine for find_one
-                maybe_coro = db.users.find_one({"_id": query_id})
-                if hasattr(maybe_coro, '__await__'):
-                    user_doc = await maybe_coro
+            if auth_header:
+                # Expecting Bearer <token>
+                parts = auth_header.split()
+                if len(parts) == 2 and parts[0].lower() == "bearer":
+                    token = parts[1]
+                    try:
+                        # Decode token to get claims (do not raise to caller)
+                        payload = decode_jwt_token(token)
+                        user_id = payload.get("sub")
+                        if user_id:
+                            # Use UserService to fetch user by id
+                            user_service = UserService()
+                            user = await user_service.get_user_by_id(user_id)
+                            request.state.user = user
+                    except Exception as e:
+                        # Do not raise here; route deps should enforce auth.
+                        logger.debug(f"Auth parsing middleware: token decode failed: {e}")
                 else:
-                    user_doc = maybe_coro
-            except Exception:
-                # Some db layers expose sync API
-                try:
-                    user_doc = db.users.find_one({"_id": query_id})
-                except Exception:
-                    user_doc = None
-
-            if user_doc is not None:
-                current_user = SimpleNamespace(
-                    id=str(user_doc.get('_id')),
-                    email=user_doc.get('email'),
-                    role=user_doc.get('role'),
-                    is_active=user_doc.get('is_active', True)
-                )
-            else:
-                current_user = SimpleNamespace(id=str(user_id), email=None, role=None, is_active=False)
-
-            request.state.current_user = current_user
+                    logger.debug("Auth parsing middleware: malformed authorization header")
 
         except Exception as e:
-            # DB not available or lookup failed; attach minimal identity from token subject
-            logger.debug(f"Auth middleware: DB lookup failed or not available: {e}")
-            request.state.current_user = SimpleNamespace(id=str(user_id), email=None, role=None, is_active=False)
+            logger.exception(f"Unexpected error in AuthParsingMiddleware: {e}")
+
+        response = await call_next(request)
+        return response
+
+
+# Backwards-compat helper used by some tests/plugins that monkeypatch the module-level
+# symbol. Expose a simple function that dependencies/tests may import.
+async def parse_request_for_user(request: Request):
+    return getattr(request.state, "user", None)
+
+
+# Backwards-compatible functional middleware for code (and tests) that import
+# `auth_middleware` from this module and register it via `app.middleware("http")(auth_middleware)`.
+# Keep behavior identical to the class-based implementation above.
+async def auth_middleware(request: Request, call_next):
+    try:
+        auth_header: Optional[str] = request.headers.get("authorization")
+        request.state.user = None
+
+        if auth_header:
+            # Expecting Bearer <token>
+            parts = auth_header.split()
+            if len(parts) == 2 and parts[0].lower() == "bearer":
+                token = parts[1]
+                try:
+                    # Decode token to get claims (do not raise to caller)
+                    payload = decode_jwt_token(token)
+                    user_id = payload.get("sub")
+                    if user_id:
+                        # Use UserService to fetch user by id
+                        user_service = UserService()
+                        user = await user_service.get_user_by_id(user_id)
+                        request.state.user = user
+                except Exception as e:
+                    # Do not raise here; route deps should enforce auth.
+                    logger.debug(f"Auth parsing middleware: token decode failed: {e}")
+            else:
+                logger.debug("Auth parsing middleware: malformed authorization header")
 
     except Exception as e:
-        logger.exception(f"Unexpected error in auth middleware: {e}")
-        # Do not block requests at middleware level for unexpected errors
+        logger.exception(f"Unexpected error in auth_middleware: {e}")
 
-    return await call_next(request)
+    response = await call_next(request)
+    return response
