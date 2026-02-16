@@ -50,6 +50,11 @@ async def api_quota_middleware(request: Request, call_next):
         if reserve.get('allowed'):
             # Record the API call usage
             await usage_svc.record_api_call(str(user_id), route=path)
+            # Mark that quota has been checked to avoid duplicate reservations downstream
+            try:
+                setattr(request.state, 'api_quota_checked', True)
+            except Exception:
+                pass
             return await call_next(request)
 
         # Not allowed - check policy
@@ -57,6 +62,10 @@ async def api_quota_middleware(request: Request, call_next):
         if api_policy in ('allow_overage', 'allow'):
             # Record usage and overage
             await usage_svc.record_api_call(str(user_id), route=path)
+            try:
+                setattr(request.state, 'api_quota_checked', True)
+            except Exception:
+                pass
             return await call_next(request)
 
         # Hard limit - deny
