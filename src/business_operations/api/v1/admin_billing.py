@@ -6,7 +6,7 @@ import os
 import logging
 
 from business_operations.services.billing_service import BillingService
-from user_management.auth.auth import get_current_active_user, get_current_user as _um_get_current_user
+from user_management.auth.auth import get_current_active_user
 from business_operations.services.subscription_service import SubscriptionService
 
 logger = logging.getLogger("business.operations.admin_billing")
