@@ -6,12 +6,18 @@ import os
 import logging
 
 from business_operations.services.billing_service import BillingService
-from user_management.auth.auth import get_current_user
+from user_management.auth.auth import get_current_active_user, get_current_user as _um_get_current_user
 from business_operations.services.subscription_service import SubscriptionService
 
 logger = logging.getLogger("business.operations.admin_billing")
 
 router = APIRouter()
+
+# Module-level dependency pointer. Default to requiring an active user,
+# but expose `get_current_user` so tests can override it via
+# `app.dependency_overrides[admin_billing.get_current_user]`.
+# We set it to the active-user dependency to preserve security semantics.
+get_current_user = get_current_active_user
 
 class GenerateResponse(BaseModel):
     created: int
