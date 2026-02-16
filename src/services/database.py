@@ -3,6 +3,7 @@ import logging
 import uuid
 from typing import Dict, Any, Optional, List
 from datetime import datetime, timezone
+import inspect
 
 try:
     from datetime import UTC
@@ -48,6 +49,14 @@ class DatabaseService:
         self.document_registry = self.database.document_registry
         self.training_data_batches = self.database.training_data_batches
         self.gdpr_audit_logs = self.database.gdpr_audit_logs
+
+        # Short-term Motor sanity checks: ensure collections expose async methods as expected
+        try:
+            self._ensure_async_collections()
+        except Exception:
+            # Don't fail init in test environments; just log the issue for visibility
+            logger.exception("Database collection async validation failed")
+
     # ============ DOCUMENT BUSINESS LOGIC ============
 
     async def save_document_metadata(self, document_data: Dict[str, Any]) -> str:
@@ -75,7 +84,7 @@ class DatabaseService:
         """Get document by ID - BUSINESS LOGIC"""
         try:
             document = await self.documents.find_one({"document_id": document_id})
-            return self._convert_objectid(document) if document else None
+            return self._convert_objectid(document) if document is not None else None
         except Exception as e:
             logger.error(f"Failed to get document {document_id}: {str(e)}")
             raise
@@ -164,7 +173,7 @@ class DatabaseService:
             user = await self.users.find_one(
                 {"api_key": api_key, "is_active": True}
             )
-            return self._convert_objectid(user) if user else None
+            return self._convert_objectid(user) if user is not None else None
         except Exception as e:
             logger.error(f"Failed to get user by API key: {str(e)}")
             raise
@@ -280,6 +289,45 @@ class DatabaseService:
             {"cloud_paths": 1, "original_filename": 1, "user_id": 1}
         )
 
-        if document and 'cloud_paths' in document:
+        if document is not None and 'cloud_paths' in document:
             return document['cloud_paths']
         return None
+
+    def _ensure_async_collections(self):
+        """Sanity-check collections to help ensure Motor (async) driver is in use.
+
+        This is a short-term diagnostic check that logs warnings if common collection
+        operations are not coroutine functions. It does not raise by default to avoid
+        breaking test harnesses that might use sync stubs; it surfaces issues to logs.
+        """
+        collections_to_check = [
+            'documents', 'ocr_results', 'users', 'audit_logs', 'pdf_jobs',
+            'ocr_cleaning_jobs', 'refresh_tokens', 'email_verification_tokens',
+            'password_reset_tokens', 'token_blacklist', 'usage_records',
+            'quota_limits', 'subscriptions', 'billing_invoices'
+        ]
+
+        for name in collections_to_check:
+            col = getattr(self, name, None)
+            if col is None:
+                logger.warning(f"Expected collection '{name}' not present on database object")
+                continue
+
+            insert_one = getattr(col, 'insert_one', None)
+            find_one = getattr(col, 'find_one', None)
+
+            if insert_one is None or find_one is None:
+                logger.warning(f"Collection '{name}' is missing expected async methods")
+                continue
+
+            # If functions are present, check whether they are coroutine functions.
+            # For Motor, these are coroutine functions that must be awaited.
+            try:
+                if not inspect.iscoroutinefunction(insert_one):
+                    logger.warning(
+                        f"Collection '{name}'.insert_one does not appear to be an async coroutine. "
+                        "If you're using a sync driver (PyMongo) this short-term fix expects Motor."
+                    )
+            except Exception:
+                # Some test doubles may not behave with inspect; skip gracefully
+                logger.debug(f"Could not determine coroutine-ness for collection '{name}'")
