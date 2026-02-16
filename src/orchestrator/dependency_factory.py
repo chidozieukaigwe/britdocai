@@ -114,14 +114,14 @@ class PipelineDependencyFactory:
                 db_service = self.get_database_service()
 
                 if "pipeline_orchestrator_mongo_collection" not in self._initialized_services:
-                    if db_service and hasattr(db_service, 'database'):
+                    if db_service is not None and hasattr(db_service, 'database'):
                         if hasattr(db_service.database, 'pipeline_orchestration_jobs'):
                             self._initialized_services["pipeline_orchestrator_mongo_collection"] = (
                                 db_service.database.pipeline_orchestration_jobs
                             )
 
                 if "pipeline_orchestrator_job_artifacts_collection" not in self._initialized_services:
-                    if db_service and hasattr(db_service, 'database'):
+                    if db_service is not None and hasattr(db_service, 'database'):
                         if hasattr(db_service.database, 'pipeline_orchestration_job_artifacts'):
                             self._initialized_services["pipeline_orchestrator_job_artifacts_collection"] = (
                                 db_service.database.pipeline_orchestration_job_artifacts
