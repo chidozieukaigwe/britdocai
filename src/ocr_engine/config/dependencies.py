@@ -1,5 +1,5 @@
 import logging
-from fastapi import Depends, HTTPException, status
+from fastapi import HTTPException, status
 
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
 from ocr_engine.ocr.ocr_engine import TesseractOCREngine
@@ -12,8 +12,13 @@ from services.storage import StorageService
 from ocr_engine.utils.virus_scanner import FileVirusScanner
 from ocr_engine.pdf_processor.services.pdf_processing_service import PDFProcessingService
 
+from typing import Optional
+
 
 logger = logging.getLogger("config.dependencies")
+
+# Module-level cache for expensive-to-create service singletons
+_database_service_singleton: Optional[DatabaseService] = None
 
 # Dependency for infrastructure health
 def get_infrastructure_health():
@@ -26,17 +31,26 @@ def get_infrastructure_health():
 
 # Dependency factories for business services
 def get_database_service() -> DatabaseService:
-    """Create DatabaseService instance - business logic only"""
+    """Return a cached DatabaseService instance (Motor async-only) or create one.
+
+    This keeps a single DatabaseService object in the process which holds
+    references to Motor collections. Creating multiple DatabaseService instances
+    can lead to subtle differences in how tests or background tasks resolve
+    the database object; caching reduces that risk for the short-term fix.
+    """
+    global _database_service_singleton
     try:
         if not infrastructure_registry.is_initialized():
             raise RuntimeError("Infrastructure not initialized. Run bootstrap first.")
 
-        return DatabaseService()
-    except (RuntimeError, KeyError) as e:
+        if _database_service_singleton is None:
+            # Create and cache the singleton
+            _database_service_singleton = DatabaseService()
+
+        return _database_service_singleton
+    except (RuntimeError, KeyError, Exception) as e:
         # Log the actual error for debugging
-        import logging
-        logger = logging.getLogger(__name__)
-        logger.error(f"DatabaseService creation failed: {e}")
+        logger.error(f"DatabaseService creation failed: {e}", exc_info=True)
 
         raise HTTPException(
             status_code=503,
