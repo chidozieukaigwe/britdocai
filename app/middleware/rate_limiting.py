@@ -62,10 +62,12 @@ rate_limiter = RateLimiter()
 
 async def rate_limit_middleware(request: Request, call_next):
     """Global rate limiting middleware - returns JSONResponse instead of raising HTTPException"""
-    # In test environment, skip rate limiting to avoid concurrency flakes in E2E tests
-    app_env = os.getenv("APP_ENV", "").lower()
-    if "test" in app_env:
-        return await call_next(request)
+    # NOTE: Do not short-circuit based on APP_ENV here — unit tests rely on the
+    # middleware being exercised. If test-specific skipping is required, use a
+    # dedicated environment flag (e.g. SKIP_RATE_LIMITING) or toggle in test fixtures.
+    # app_env = os.getenv("APP_ENV", "").lower()
+    # if "test" in app_env:
+    #     return await call_next(request)
 
     # Create key based on IP and endpoint
     client_ip = request.client.host if request.client else "unknown"
