@@ -6,6 +6,7 @@ from typing import Optional, Dict, Any
 from ocr_engine.config.dependencies import get_database_service
 from business_operations.models.subscription_models import Subscription, OverageRecord
 from business_operations.models.usage_models import UsageType
+from pymongo import ReturnDocument
 
 logger = logging.getLogger("business.operations.subscription")
 
@@ -41,6 +42,8 @@ class SubscriptionService:
         """Ensure both DOCUMENT_PROCESSING and API_CALL quota_limits exist and reflect subscription values for the billing_cycle.
 
         This centralizes the seeding/updating logic used by create/update subscription.
+        The implementation uses a single atomic upsert per usage type to reduce the race window
+        where `quota_limits` may be missing right after a subscription change.
         """
         # Document processing quota
         quota_doc = {
@@ -53,18 +56,12 @@ class SubscriptionService:
             "is_hard_limit": True
         }
         try:
-            # Seed if missing
+            # Single upsert that both sets persistent fields and seeds on insert
             await db.quota_limits.update_one(
                 {"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle},
-                {"$setOnInsert": quota_doc},
+                {"$set": {"limit_value": monthly_quota, "reset_date": self._billing_cycle_reset_date(billing_cycle), "is_hard_limit": True},
+                 "$setOnInsert": quota_doc},
                 upsert=True
-            )
-
-            # Also ensure existing quota documents reflect updated limit_value when subscription changes.
-            await db.quota_limits.update_one(
-                {"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle},
-                {"$set": {"limit_value": monthly_quota, "reset_date": self._billing_cycle_reset_date(billing_cycle), "is_hard_limit": True}},
-                upsert=False
             )
 
             # API calls quota
@@ -80,15 +77,9 @@ class SubscriptionService:
             }
             await db.quota_limits.update_one(
                 {"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle},
-                {"$setOnInsert": api_quota_doc},
+                {"$set": {"limit_value": api_limit, "reset_date": self._billing_cycle_reset_date(billing_cycle), "is_hard_limit": True},
+                 "$setOnInsert": api_quota_doc},
                 upsert=True
-            )
-
-            # Also update existing API_CALL quota limit if subscription changed
-            await db.quota_limits.update_one(
-                {"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle},
-                {"$set": {"limit_value": api_limit, "reset_date": self._billing_cycle_reset_date(billing_cycle), "is_hard_limit": True}},
-                upsert=False
             )
 
         except Exception:
@@ -189,6 +180,8 @@ class SubscriptionService:
         if db is None:
             # If DB not available, fail-open and allow the operation (but report allowed True)
             return {"allowed": True, "remaining": limit, "tier": tier}
+
+        # Use update_one with upsert (existing behavior) but keep rest of logic for robust handling of drivers/mocks
         result = await db.quota_limits.update_one(query, update, upsert=True)
 
         # If matched_count == 0 and upsert created a doc where current_usage might already be too high,
