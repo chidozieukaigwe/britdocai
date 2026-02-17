@@ -17,6 +17,8 @@ def test_subscribe_creates_subscription():
         svc = Mock()
         svc.get_subscription = AsyncMock(return_value=None)
         svc.create_subscription = AsyncMock(return_value=None)
+        # ensure update_subscription is async in tests (service may be sync in some contexts)
+        svc.update_subscription = AsyncMock(return_value=None)
         mock_dep.return_value = svc
 
         # Provide a fake DB service to satisfy any imports that reference get_database_service during module import

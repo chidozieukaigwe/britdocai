@@ -32,6 +32,8 @@ async def test_check_and_reserve_api_calls_denied(monkeypatch):
     # Simulate update_one matched_count 0 and existing quota heavy
     res_obj = MagicMock()
     res_obj.matched_count = 0
+    # Ensure upserted_id behaves like Motor UpdateResult when no upsert occurred
+    res_obj.upserted_id = None
     db.quota_limits.update_one = AsyncMock(return_value=res_obj)
     db.quota_limits.find_one = AsyncMock(return_value={"limit_value": 1, "current_usage": 1, "_id": 'q1'})
     db.subscriptions.find_one = AsyncMock(return_value={"user_id": "u1", "monthly_api_credits": 1, "tier": "free"})

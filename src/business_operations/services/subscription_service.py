@@ -37,6 +37,63 @@ class SubscriptionService:
             return None
         return Subscription(**doc)
 
+    async def _ensure_quota_limits_for_billing_cycle(self, db, user_id: str, billing_cycle: str, monthly_quota: int, monthly_api_credits: int):
+        """Ensure both DOCUMENT_PROCESSING and API_CALL quota_limits exist and reflect subscription values for the billing_cycle.
+
+        This centralizes the seeding/updating logic used by create/update subscription.
+        """
+        # Document processing quota
+        quota_doc = {
+            "user_id": user_id,
+            "usage_type": UsageType.DOCUMENT_PROCESSING,
+            "limit_value": monthly_quota,
+            "current_usage": 0,
+            "billing_cycle": billing_cycle,
+            "reset_date": self._billing_cycle_reset_date(billing_cycle),
+            "is_hard_limit": True
+        }
+        try:
+            # Seed if missing
+            await db.quota_limits.update_one(
+                {"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle},
+                {"$setOnInsert": quota_doc},
+                upsert=True
+            )
+
+            # Also ensure existing quota documents reflect updated limit_value when subscription changes.
+            await db.quota_limits.update_one(
+                {"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle},
+                {"$set": {"limit_value": monthly_quota, "reset_date": self._billing_cycle_reset_date(billing_cycle), "is_hard_limit": True}},
+                upsert=False
+            )
+
+            # API calls quota
+            api_limit = int(monthly_api_credits)
+            api_quota_doc = {
+                "user_id": user_id,
+                "usage_type": UsageType.API_CALL,
+                "limit_value": api_limit,
+                "current_usage": 0,
+                "billing_cycle": billing_cycle,
+                "reset_date": self._billing_cycle_reset_date(billing_cycle),
+                "is_hard_limit": True
+            }
+            await db.quota_limits.update_one(
+                {"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle},
+                {"$setOnInsert": api_quota_doc},
+                upsert=True
+            )
+
+            # Also update existing API_CALL quota limit if subscription changed
+            await db.quota_limits.update_one(
+                {"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle},
+                {"$set": {"limit_value": api_limit, "reset_date": self._billing_cycle_reset_date(billing_cycle), "is_hard_limit": True}},
+                upsert=False
+            )
+
+        except Exception:
+            logger.warning(f"Failed to seed or sync quota_limits for user {user_id} at subscription change")
+
     async def create_subscription(self, user_id: str, tier: str, monthly_quota: int = 100, monthly_api_credits: int = 100, metadata: Optional[Dict[str, Any]] = None) -> Subscription:
         sub = Subscription(
             user_id=user_id,
@@ -54,34 +111,40 @@ class SubscriptionService:
 
         # Seed quota_limits for current billing cycle so reservations can occur immediately
         billing_cycle = self._get_current_billing_cycle()
-        quota_doc = {
-            "user_id": user_id,
-            "usage_type": UsageType.DOCUMENT_PROCESSING,
-            "limit_value": monthly_quota,
-            "current_usage": 0,
-            "billing_cycle": billing_cycle,
-            "reset_date": self._billing_cycle_reset_date(billing_cycle),
-            "is_hard_limit": True
-        }
         try:
             if db is not None:
-                await db.quota_limits.update_one({"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle}, {"$setOnInsert": quota_doc}, upsert=True)
-
-                # Also seed API_CALL quota based on subscription setting
-                api_limit = int(getattr(sub, 'monthly_api_credits', monthly_api_credits))
-                api_quota_doc = {
-                    "user_id": user_id,
-                    "usage_type": UsageType.API_CALL,
-                    "limit_value": api_limit,
-                    "current_usage": 0,
-                    "billing_cycle": billing_cycle,
-                    "reset_date": self._billing_cycle_reset_date(billing_cycle),
-                    "is_hard_limit": True
-                }
-                await db.quota_limits.update_one({"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle}, {"$setOnInsert": api_quota_doc}, upsert=True)
+                await self._ensure_quota_limits_for_billing_cycle(db, user_id, billing_cycle, monthly_quota, monthly_api_credits)
         except Exception:
             # Non-critical if seeding fails
             logger.warning(f"Failed to seed quota_limits for user {user_id} at subscription creation")
+
+        return sub
+
+    async def update_subscription(self, user_id: str, tier: str, monthly_quota: int = 100, monthly_api_credits: int = 100, metadata: Optional[Dict[str, Any]] = None) -> Subscription:
+        """Create or update a subscription record and ensure quota_limits are seeded for current billing cycle.
+
+        This is a small, surgical helper used by the API layer to ensure quota_limits are present after subscription changes.
+        """
+        sub = Subscription(
+            user_id=user_id,
+            tier=tier,
+            monthly_quota_documents=monthly_quota,
+            monthly_api_credits=monthly_api_credits,
+            metadata=metadata or {}
+        )
+        db = self._get_db()
+        if db is None:
+            return sub
+
+        # Upsert the subscription document
+        await db.subscriptions.update_one({"user_id": user_id}, {"$set": sub.model_dump(by_alias=True)}, upsert=True)
+
+        # Ensure quota_limits seeded for the current billing cycle (both document processing and API calls)
+        billing_cycle = self._get_current_billing_cycle()
+        try:
+            await self._ensure_quota_limits_for_billing_cycle(db, user_id, billing_cycle, monthly_quota, monthly_api_credits)
+        except Exception:
+            logger.warning(f"Failed to seed or sync quota_limits for user {user_id} at subscription update")
 
         return sub
 
@@ -131,8 +194,24 @@ class SubscriptionService:
         # If matched_count == 0 and upsert created a doc where current_usage might already be too high,
         # we need to re-check the usage
         if result.matched_count == 0:
+            # If an upsert occurred (Motor returns upserted_id), treat it as created with the $setOnInsert values
+            upserted = getattr(result, 'upserted_id', None)
+            if upserted is not None:
+                # The quota doc was created with current_usage incremented by `documents` in update ($inc applied)
+                remaining = int(limit - documents)
+                allowed = remaining >= 0
+                if not allowed and tier == "free":
+                    return {"allowed": False, "remaining": 0, "tier": tier}
+                return {"allowed": True, "remaining": max(0, remaining), "tier": tier}
+
             # Re-fetch the quota doc
             quota = await db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle})
+            # If a quota doc exists but doesn't have room, deny rather than attempting a fallback insert
+            if quota is not None:
+                if quota.get("current_usage", 0) + documents > quota.get("limit_value", limit):
+                    # Over quota
+                    return {"allowed": False, "remaining": 0, "tier": tier}
+
             if quota and quota.get("current_usage", 0) + documents <= quota.get("limit_value", limit):
                 # Try to increment in a second atomic step
                 res2 = await db.quota_limits.update_one({
@@ -176,6 +255,7 @@ class SubscriptionService:
                         "_id": quota["_id"],
                         "current_usage": {"$lte": quota.get("limit_value", limit) - documents}
                     }, {"$inc": {"current_usage": documents}})
+
                     if res2.matched_count == 1:
                         remaining = quota.get("limit_value", limit) - (quota.get("current_usage", 0) + documents)
                         return {"allowed": True, "remaining": remaining, "tier": tier}
@@ -249,8 +329,22 @@ class SubscriptionService:
         result = await db.quota_limits.update_one(query, update, upsert=True)
 
         if result.matched_count == 0:
+            # If an upsert occurred (Motor returns upserted_id), treat it as created and compute remaining accordingly
+            upserted = getattr(result, 'upserted_id', None)
+            if upserted is not None:
+                remaining = int(limit - calls)
+                allowed = remaining >= 0
+                if not allowed and tier == "free":
+                    return {"allowed": False, "remaining": 0, "tier": tier}
+                return {"allowed": True, "remaining": max(0, remaining), "tier": tier}
+
             # Re-fetch the quota doc
             quota = await db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle})
+            # If a quota doc exists but doesn't have room, deny rather than attempting a fallback insert
+            if quota is not None:
+                if quota.get("current_usage", 0) + calls > quota.get("limit_value", limit):
+                    return {"allowed": False, "remaining": 0, "tier": tier}
+
             if quota and quota.get("current_usage", 0) + calls <= quota.get("limit_value", limit):
                 # Try to increment in a second atomic step
                 res2 = await db.quota_limits.update_one({
@@ -367,6 +461,7 @@ class SubscriptionService:
     async def get_api_credits(self, user_id: str) -> Dict[str, Any]:
         """Return API credits summary for a user: {monthly_api_credits, current_usage, remaining, tier}"""
         billing_cycle = self._get_current_billing_cycle()
+
         db = self._get_db()
 
         # Default values

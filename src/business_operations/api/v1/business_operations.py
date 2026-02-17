@@ -138,14 +138,9 @@ async def subscribe(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid tier")
 
     defaults = TIER_DEFAULTS[tier]
-    # Create subscription record
-    sub = await subscription_service.get_subscription(str(current_user.id))
-    if sub:
-        # Update existing
-        await subscription_service.db.subscriptions.update_one({"user_id": str(current_user.id)}, {"$set": {"tier": tier, "monthly_quota_documents": defaults["monthly_quota_documents"]}})
-    else:
-        api_credits = defaults.get("monthly_api_credits", 100)
-        await subscription_service.create_subscription(str(current_user.id), tier, monthly_quota=defaults["monthly_quota_documents"], monthly_api_credits=api_credits)
+    # Create or update subscription record using service helper that also seeds quota_limits
+    api_credits = defaults.get("monthly_api_credits", 100)
+    await subscription_service.update_subscription(str(current_user.id), tier, monthly_quota=defaults["monthly_quota_documents"], monthly_api_credits=api_credits)
 
     return {"status": "ok", "tier": tier, "monthly_quota": defaults["monthly_quota_documents"]}
 
