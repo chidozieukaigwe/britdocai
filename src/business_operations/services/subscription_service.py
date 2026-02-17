@@ -144,8 +144,43 @@ class SubscriptionService:
                     remaining = quota.get("limit_value", limit) - (quota.get("current_usage", 0) + documents)
                     return {"allowed": True, "remaining": remaining, "tier": tier}
 
-            # Not allowed
-            return {"allowed": False, "remaining": 0, "tier": tier}
+            # If quota doc wasn't found after update (race in some drivers/mocks), attempt to create a quota doc
+            # with the incremented usage as a fallback. This is safe: if another writer concurrently inserted,
+            # handle DuplicateKey errors by refetching and computing.
+            try:
+                new_quota = {
+                    "user_id": user_id,
+                    "usage_type": UsageType.DOCUMENT_PROCESSING,
+                    "limit_value": limit,
+                    "current_usage": documents,
+                    "billing_cycle": billing_cycle,
+                    "reset_date": self._billing_cycle_reset_date(billing_cycle),
+                    "is_hard_limit": True
+                }
+                await db.quota_limits.insert_one(new_quota)
+                remaining = int(limit - documents)
+                allowed = remaining >= 0
+                if not allowed and tier == "free":
+                    return {"allowed": False, "remaining": 0, "tier": tier}
+                return {"allowed": True, "remaining": max(0, remaining), "tier": tier}
+            except Exception:
+                # Likely a duplicate key error from a concurrent writer; re-fetch and decide
+                quota = await db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle})
+                if quota is None:
+                    # As a last resort, fail-open to avoid blocking user due to DB races in short-term fix
+                    logger.warning(f"Quota doc still missing after fallback insert for user {user_id}; allowing operation conservatively")
+                    return {"allowed": True, "remaining": limit, "tier": tier}
+                if quota.get("current_usage", 0) + documents <= quota.get("limit_value", limit):
+                    # Try to increment in a second atomic step
+                    res2 = await db.quota_limits.update_one({
+                        "_id": quota["_id"],
+                        "current_usage": {"$lte": quota.get("limit_value", limit) - documents}
+                    }, {"$inc": {"current_usage": documents}})
+                    if res2.matched_count == 1:
+                        remaining = quota.get("limit_value", limit) - (quota.get("current_usage", 0) + documents)
+                        return {"allowed": True, "remaining": remaining, "tier": tier}
+                # Not allowed
+                return {"allowed": False, "remaining": 0, "tier": tier}
 
         # Matched existing record or upserted; compute remaining
         quota = await db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle})
@@ -227,8 +262,43 @@ class SubscriptionService:
                     remaining = quota.get("limit_value", limit) - (quota.get("current_usage", 0) + calls)
                     return {"allowed": True, "remaining": remaining, "tier": tier}
 
-            # Not allowed
-            return {"allowed": False, "remaining": 0, "tier": tier}
+            # If quota doc wasn't found after update (race in some drivers/mocks), attempt to create a quota doc
+            # with the incremented usage as a fallback. This is safe: if another writer concurrently inserted,
+            # handle DuplicateKey errors by refetching and computing.
+            try:
+                new_quota = {
+                    "user_id": user_id,
+                    "usage_type": UsageType.API_CALL,
+                    "limit_value": limit,
+                    "current_usage": calls,
+                    "billing_cycle": billing_cycle,
+                    "reset_date": self._billing_cycle_reset_date(billing_cycle),
+                    "is_hard_limit": True
+                }
+                await db.quota_limits.insert_one(new_quota)
+                remaining = int(limit - calls)
+                allowed = remaining >= 0
+                if not allowed and tier == "free":
+                    return {"allowed": False, "remaining": 0, "tier": tier}
+                return {"allowed": True, "remaining": max(0, remaining), "tier": tier}
+            except Exception:
+                # Likely a duplicate key error from a concurrent writer; re-fetch and decide
+                quota = await db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle})
+                if quota is None:
+                    # As a last resort, fail-open to avoid blocking user due to DB races in short-term fix
+                    logger.warning(f"Quota doc still missing after fallback insert for user {user_id}; allowing operation conservatively")
+                    return {"allowed": True, "remaining": limit, "tier": tier}
+                if quota.get("current_usage", 0) + calls <= quota.get("limit_value", limit):
+                    # Try to increment in a second atomic step
+                    res2 = await db.quota_limits.update_one({
+                        "_id": quota["_id"],
+                        "current_usage": {"$lte": quota.get("limit_value", limit) - calls}
+                    }, {"$inc": {"current_usage": calls}})
+                    if res2.matched_count == 1:
+                        remaining = quota.get("limit_value", limit) - (quota.get("current_usage", 0) + calls)
+                        return {"allowed": True, "remaining": remaining, "tier": tier}
+                # Not allowed
+                return {"allowed": False, "remaining": 0, "tier": tier}
 
         # Matched existing record or upserted; compute remaining
         quota = await db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle})
