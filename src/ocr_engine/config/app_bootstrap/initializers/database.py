@@ -3,7 +3,10 @@ import logging
 from motor.motor_asyncio import AsyncIOMotorClient as AsyncMongoClient
 from ocr_engine.config.app_bootstrap.base import ComponentInitializer
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
-import inspect
+import asyncio
+
+# Note: We standardize on Motor (async) client for DB. Motor's `close()` is synchronous.
+# Avoid complex awaitable-detection logic; call close() synchronously and handle exceptions.
 
 logger = logging.getLogger(__name__)
 
@@ -97,12 +100,25 @@ class DatabaseInitializer(ComponentInitializer):
                 # Check if it has a close method
                 if hasattr(client_to_close, 'close') and callable(client_to_close.close):
                     try:
-                        # Call close(); if it returns an awaitable, await it. Many clients' close() is sync and returns None.
-                        res = client_to_close.close()
-                        if inspect.isawaitable(res):
-                            await res
-                        logger.info("MongoDB connection closed")
+                        # Attempt to call close(). It may be sync (Motor) or async (mocks/tests).
+                        close_result = None
+                        try:
+                            close_result = client_to_close.close()
+                        except Exception as call_err:
+                            # If calling close() itself raises, log and continue
+                            logger.warning(f"Error during MongoDB close: {call_err}")
+                        else:
+                            # If close() returned an awaitable/coroutine, await it to trigger exceptions
+                            if close_result is not None and hasattr(close_result, '__await__'):
+                                try:
+                                    await close_result
+                                except Exception as await_err:
+                                    logger.warning(f"Error during MongoDB close: {await_err}")
+                            else:
+                                # close() was synchronous and succeeded
+                                logger.info("MongoDB connection closed")
                     except Exception as close_error:
+                        # Catch any unexpected errors and log as warning
                         logger.warning(f"Error during MongoDB close: {close_error}")
                 else:
                     logger.warning(f"MongoDB client doesn't have a close method: {type(client_to_close)}")
