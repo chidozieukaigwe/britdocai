@@ -34,3 +34,29 @@ async def test_record_overage_triggers_immediate_invoice(monkeypatch):
 
             # Assert generate_invoice was awaited on the BillingService instance
             mock_instance.generate_invoice.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_record_overage_defers_when_policy_choice_b(monkeypatch):
+    db = type('DB', (), {})()
+
+    class Col:
+        async def insert_one(self, doc):
+            return None
+        async def update_one(self, q, u):
+            return None
+    db.overage_records = Col()
+    db.subscriptions = Col()
+
+    monkeypatch.setenv('BILLING_OVERAGE_POLICY', 'choice_b')
+    monkeypatch.setenv('BILLING_ENABLED', 'true')
+
+    with patch.object(SubscriptionService, '_get_db', return_value=db):
+        with patch('business_operations.services.billing_service.BillingService', autospec=True) as MockBillingClass:
+            mock_instance = MockBillingClass.return_value
+            mock_instance.generate_invoice = AsyncMock()
+
+            svc = SubscriptionService()
+            await svc.record_overage('user2', '2026-03', 1, 2.5, usage_type=UsageType.DOCUMENT_PROCESSING)
+
+            mock_instance.generate_invoice.assert_not_awaited()

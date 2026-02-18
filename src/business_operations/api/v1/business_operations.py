@@ -12,6 +12,7 @@ from user_management.models.user_models import UserDB
 from business_operations.services.usage_tracking_service import UsageTrackingService
 from business_operations.services.billing_service import BillingService
 from business_operations.services.subscription_service import SubscriptionService
+from business_operations.services.notification_service import NotificationService
 
 TIER_DEFAULTS = {
     "free": {"monthly_quota_documents": 100, "monthly_api_credits": 100, "price": 0.0},
@@ -188,6 +189,11 @@ async def stripe_webhook(request: Request):
                 if invoice:
                     attempt = {'timestamp': datetime.now(), 'success': True, 'transaction_id': tx_id, 'error': None}
                     await db.billing_invoices.update_one({'_id': invoice['_id']}, {'$push': {'payment_attempts': attempt}, '$set': {'status': 'paid'}})
+                    # If the invoice is paid, clear pending overage if present
+                    try:
+                        await db.subscriptions.update_one({'user_id': invoice.get('user_id')}, {'$set': {'pending_overage_amount': 0, 'pending_overage_units': 0}})
+                    except Exception:
+                        logger.debug("No subscription to clear pending overage for")
 
         elif event_type == 'invoice.payment_failed':
             metadata = data_obj.get('metadata', {}) or {}
@@ -202,8 +208,15 @@ async def stripe_webhook(request: Request):
                 if not invoice and user_id:
                     invoice = await db.billing_invoices.find_one({'user_id': user_id, 'billing_cycle': metadata.get('billing_cycle')})
                 if invoice:
-                    attempt = {'timestamp': datetime.now(), 'success': False, 'transaction_id': tx_id, 'error': 'payment_failed'}
+                    attempt_number = len(invoice.get('payment_attempts', []) or []) + 1
+                    attempt = {'timestamp': datetime.now(), 'success': False, 'transaction_id': tx_id, 'error': 'payment_failed', 'attempt_number': attempt_number}
                     await db.billing_invoices.update_one({'_id': invoice['_id']}, {'$push': {'payment_attempts': attempt}, '$set': {'status': 'due'}})
+                    # Notify dunning path (fire-and-forget best-effort)
+                    try:
+                        notif = NotificationService()
+                        await notif.notify_payment_failed(invoice.get('user_id'), invoice.get('invoice_number'), attempt_number, float(invoice.get('total_amount', 0)), attempt.get('error'))
+                    except Exception:
+                        logger.warning("Failed to send payment failure notification from webhook")
 
         elif event_type == 'customer.subscription.updated' or event_type == 'subscription.updated':
             # Update subscription record fields

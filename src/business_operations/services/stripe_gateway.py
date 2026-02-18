@@ -1,6 +1,7 @@
 import os
 import logging
-from typing import Optional
+import uuid
+from typing import Optional, Dict, Any, Tuple
 from business_operations.services.payment_gateway import PaymentResult
 
 logger = logging.getLogger("business.operations.stripe")
@@ -35,39 +36,77 @@ class StripeGateway:
                 self._stripe = None
         return self._stripe
 
-    def charge(self, user_id: str, amount: float, currency: str = 'GBP', payment_method: Optional[str] = None) -> PaymentResult:
-        """Attempt to charge a customer using Stripe. Returns dict with keys success, transaction_id, error.
+    def _build_intent_payload(
+        self,
+        user_id: str,
+        amount: float,
+        currency: str,
+        payment_method: Optional[str],
+        customer_id: Optional[str],
+        metadata: Optional[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        intent_data: Dict[str, Any] = {
+            'amount': int(round(amount * 100)),  # in minor units
+            'currency': currency.lower(),
+            'metadata': {'user_id': user_id, **(metadata or {})},
+            'confirm': True,
+            'capture_method': 'automatic',
+        }
+        if payment_method:
+            intent_data['payment_method'] = payment_method
+        if customer_id:
+            intent_data['customer'] = customer_id
+        return intent_data
 
-        payment_method is an optional identifier for a saved payment method. If not provided, the method
-        attempts to create a one-off PaymentIntent (requires additional confirmation in real-world).
+    def _extract_intent_fields(self, intent: Any) -> Tuple[Optional[str], Optional[str]]:
+        # Support dicts or stripe objects
+        status = getattr(intent, 'status', None)
+        tx_id = getattr(intent, 'id', None)
+        if status is None and isinstance(intent, dict):
+            status = intent.get('status')
+        if tx_id is None and isinstance(intent, dict):
+            tx_id = intent.get('id')
+        return status, tx_id
+
+    def charge(
+        self,
+        user_id: str,
+        amount: float,
+        currency: str = 'GBP',
+        *,
+        payment_method: Optional[str] = None,
+        customer_id: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> PaymentResult:
+        """Attempt to charge a customer using Stripe.
+
+        Returns dict with keys success, transaction_id, error.
+        payment_method/customer_id are optional identifiers for saved payment info. metadata is attached to the PaymentIntent.
+        idempotency_key may be provided; if absent we generate one for safety.
         """
         stripe = self._get_stripe()
         if not stripe:
             return {"success": False, "transaction_id": None, "error": "stripe-sdk-not-available"}
 
+        if amount <= 0:
+            return {"success": False, "transaction_id": None, "error": "invalid-amount"}
+
         try:
-            # Use PaymentIntents API (simplified). In production, you'd handle client confirmations and 3DS.
-            intent_data = {
-                'amount': int(round(amount * 100)),  # in pence
-                'currency': currency.lower(),
-                'metadata': {'user_id': user_id},
-                'confirm': True,
-                'capture_method': 'automatic'
-            }
-            if payment_method:
-                intent_data['payment_method'] = payment_method
-            # In many setups you'd set customer and use saved payment methods
+            intent_data = self._build_intent_payload(user_id, amount, currency, payment_method, customer_id, metadata)
+            request_opts: Dict[str, Any] = {'idempotency_key': idempotency_key or f"pi_{user_id}_{uuid.uuid4().hex}"}
 
-            intent = stripe.PaymentIntent.create(**intent_data)
-
-            status = getattr(intent, 'status', intent.get('status') if isinstance(intent, dict) else None)
-            tx = getattr(intent, 'id', intent.get('id') if isinstance(intent, dict) else None)
+            intent = stripe.PaymentIntent.create(**intent_data, **request_opts)
+            status, tx = self._extract_intent_fields(intent)
 
             if status in ('succeeded', 'requires_capture'):
                 return {"success": True, "transaction_id": tx, "error": None}
 
             return {"success": False, "transaction_id": tx, "error": f"unexpected_status:{status}"}
 
-        except Exception as e:
-            logger.exception(f"Stripe charge failed: {e}")
-            return {"success": False, "transaction_id": None, "error": str(e)}
+        except Exception as exc:  # pragma: no cover - defensive guard to avoid leaking stripe exceptions
+            # Stripe errors may have code/message attributes; fall back to str(exc)
+            error_code = getattr(exc, 'code', None) or getattr(exc, 'user_message', None)
+            message = error_code or str(exc)
+            logger.exception(f"Stripe charge failed: {message}")
+            return {"success": False, "transaction_id": None, "error": message}
