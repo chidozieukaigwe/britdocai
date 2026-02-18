@@ -60,3 +60,19 @@ async def test_check_and_reserve_block_free(monkeypatch):
         assert result['allowed'] is False
         assert result['tier'] == 'free'
 
+@pytest.mark.asyncio
+async def test_update_subscription_upserts_quota_limits(monkeypatch):
+    fake_db = MagicMock()
+
+    fake_db.subscriptions.update_one = AsyncMock(return_value=None)
+    fake_db.quota_limits.update_one = AsyncMock(return_value=None)
+
+    with patch('business_operations.services.subscription_service.get_database_service') as get_db:
+        get_db.return_value.database = fake_db
+
+        svc = SubscriptionService()
+        result = await svc.update_subscription("user123", tier="starter", monthly_quota=200, monthly_api_credits=300)
+
+    fake_db.subscriptions.update_one.assert_awaited_once()
+    assert fake_db.quota_limits.update_one.await_count == 2
+    assert isinstance(result, submod.Subscription)
