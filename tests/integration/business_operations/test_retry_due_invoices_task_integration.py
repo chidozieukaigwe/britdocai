@@ -43,7 +43,7 @@ async def test_retry_due_invoices_task_pays_invoice():
     import business_operations.services.payment_gateway as pgmod
 
     class FakeGateway:
-        def charge(self, user_id, amount, currency='USD'):
+        def charge(self, user_id, amount, currency='GBP'):
             return {"success": True, "transaction_id": "tx_retry_123", "error": None}
 
     pgmod.PaymentGateway = FakeGateway
@@ -63,4 +63,3 @@ async def test_retry_due_invoices_task_pays_invoice():
     db.subscriptions.delete_many({"user_id": user_id})
     db.billing_invoices.delete_many({"user_id": user_id, 'billing_cycle': billing_cycle})
     db.users.delete_many({"_id": user_id})
-

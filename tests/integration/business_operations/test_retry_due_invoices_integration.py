@@ -32,7 +32,7 @@ async def test_retry_due_invoices_marks_paid(monkeypatch):
 
     # Dummy gateway that succeeds
     class DummyGateway:
-        def charge(self, user_id, amount, currency='USD'):
+        def charge(self, user_id, amount, currency='GBP'):
             return {'success': True, 'transaction_id': 'tx-retry-1', 'error': None}
 
     # Patch get_default_gateway to return DummyGateway

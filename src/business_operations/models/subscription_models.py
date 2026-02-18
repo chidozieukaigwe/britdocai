@@ -14,7 +14,7 @@ class Subscription(BaseModel):
     monthly_api_credits: int = 100
     # Quick-access counters (kept for convenience; main source of truth is quota_limits)
     api_calls_used: int = 0
-    # Price per API call when billed as overage (GBP/USD as decided by pricing table)
+    # Price per API call when billed as overage (GBP only per current pricing)
     api_overage_unit_price: float = 0.01
     stripe_customer_id: Optional[str] = None
     stripe_subscription_id: Optional[str] = None

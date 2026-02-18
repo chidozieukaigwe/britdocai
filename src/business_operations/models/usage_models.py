@@ -58,7 +58,7 @@ class BillingInvoice(BaseModel):
     period_start: datetime
     period_end: datetime
     total_amount: float
-    currency: str = "USD"
+    currency: str = "GBP"
     status: str = "draft"  # draft, sent, paid, overdue
     usage_records: List[str] = Field(default_factory=list)  # List of usage record IDs
     created_at: datetime = Field(default_factory=datetime.now)

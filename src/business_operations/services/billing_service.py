@@ -128,7 +128,18 @@ class BillingService:
                     except Exception:
                         gateway = PaymentGateway()
 
-                    charge_result = gateway.charge(user_id, float(total_amount), invoice_doc.get('currency', 'USD'))
+                    charge_result = gateway.charge(
+                        user_id,
+                        float(total_amount),
+                        invoice_doc.get('currency', 'GBP'),
+                        metadata={
+                            'invoice_number': invoice.invoice_number,
+                            'billing_cycle': billing_cycle,
+                            'user_id': user_id,
+                            'client_id': client_id,
+                        },
+                        idempotency_key=invoice.invoice_number,
+                    )
                     # Record attempt
                     attempt = {
                         'timestamp': datetime.now(),
@@ -251,7 +262,18 @@ class BillingService:
             attempts = invoice_doc.get('payment_attempts', []) or []
             attempt_number = len(attempts) + 1
 
-            charge_result = gateway.charge(invoice_doc.get('user_id'), float(invoice_doc.get('total_amount', 0)), invoice_doc.get('currency', 'USD'))
+            charge_result = gateway.charge(
+                invoice_doc.get('user_id'),
+                float(invoice_doc.get('total_amount', 0)),
+                invoice_doc.get('currency', 'GBP'),
+                metadata={
+                    'invoice_number': invoice_doc.get('invoice_number'),
+                    'billing_cycle': invoice_doc.get('billing_cycle'),
+                    'user_id': invoice_doc.get('user_id'),
+                    'attempt_number': attempt_number,
+                },
+                idempotency_key=f"retry-{invoice_doc.get('invoice_number')}-{attempt_number}",
+            )
 
             attempt = {
                 'timestamp': datetime.now(),
