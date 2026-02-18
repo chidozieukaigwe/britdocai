@@ -1,6 +1,7 @@
 import os
 import logging
-from typing import Dict, Any
+from typing import Optional
+from business_operations.services.payment_gateway import PaymentResult
 
 logger = logging.getLogger("business.operations.stripe")
 
@@ -34,7 +35,7 @@ class StripeGateway:
                 self._stripe = None
         return self._stripe
 
-    def charge(self, user_id: str, amount: float, currency: str = 'GBP', payment_method: str = None) -> Dict[str, Any]:
+    def charge(self, user_id: str, amount: float, currency: str = 'GBP', payment_method: Optional[str] = None) -> PaymentResult:
         """Attempt to charge a customer using Stripe. Returns dict with keys success, transaction_id, error.
 
         payment_method is an optional identifier for a saved payment method. If not provided, the method
