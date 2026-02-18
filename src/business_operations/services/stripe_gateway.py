@@ -21,6 +21,9 @@ class StripeGateway:
         self._stripe = None
 
     def _get_stripe(self):
+        if not self.api_key:
+            logger.warning("Stripe API key missing; cannot initialize Stripe SDK")
+            return None
         if self._stripe is None:
             try:
                 import stripe
@@ -67,4 +70,3 @@ class StripeGateway:
         except Exception as e:
             logger.exception(f"Stripe charge failed: {e}")
             return {"success": False, "transaction_id": None, "error": str(e)}
-

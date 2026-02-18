@@ -80,3 +80,5 @@ def test_get_default_gateway_fallback(monkeypatch):
     gateway = pg.get_default_gateway()
 
     assert isinstance(gateway, pg.PaymentGateway)
+
+
