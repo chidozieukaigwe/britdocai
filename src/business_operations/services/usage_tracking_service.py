@@ -38,7 +38,32 @@ class UsageTrackingService:
                 "billing_cycle": billing_cycle,
             }
 
-            # Try to atomically increment when within limits, or when quota is soft (is_hard_limit=False)
+            # Normalize quantity
+            try:
+                quantity = float(quantity)
+            except Exception:
+                quantity = 0.0
+
+            # Read subscription early so we can include its values in the upsert atomically.
+            subscription = await db.subscriptions.find_one({"user_id": user_id})
+
+            # Derive limit and is_hard from subscription (if any)
+            limit_value = None
+            is_hard = True
+            if subscription:
+                if usage_type == UsageType.DOCUMENT_PROCESSING:
+                    limit_value = subscription.get("monthly_quota_documents")
+                elif usage_type == UsageType.API_CALL:
+                    limit_value = subscription.get("monthly_api_credits")
+                else:
+                    limit_value = None
+                is_hard = subscription.get("is_hard_limit", True)
+
+                # Quick denial: if single quantity exceeds a hard subscription limit
+                if limit_value is not None and is_hard and quantity > float(limit_value):
+                    return {"allowed": False, "limit": limit_value}
+
+            # Build filter allowing increment when within limits or when soft/unlimited
             atomic_filter = {
                 **query,
                 "$or": [
@@ -48,125 +73,50 @@ class UsageTrackingService:
                 ],
             }
 
-            # We'll attempt to increment; if document doesn't exist we'll handle creation/fallback below
-            update = {
+            # Build upsert update with subscription-derived values (or permissive defaults)
+            set_on_insert = {
+                "reset_date": datetime.now(timezone.utc) + timedelta(days=30),
+                "is_hard_limit": is_hard,
+            }
+            if limit_value is not None:
+                set_on_insert["limit_value"] = float(limit_value)
+            else:
+                set_on_insert["limit_value"] = None
+
+            upsert_update = {
                 "$inc": {"current_usage": quantity},
-                "$setOnInsert": {
-                    # placeholder values - will be filled from subscription fallback if needed
-                    "reset_date": datetime.now(timezone.utc) + timedelta(days=30),
-                },
+                "$setOnInsert": set_on_insert,
             }
 
+            # Attempt single atomic upsert+increment. This should be the common path and reduce race windows.
             result = await db.quota_limits.find_one_and_update(
                 atomic_filter,
-                update,
+                upsert_update,
+                upsert=True,
                 return_document=ReturnDocument.AFTER,
             )
 
             if result:
-                # Successfully incremented under allowed conditions
                 return {
                     "allowed": True,
                     "limit": result.get("limit_value"),
                     "current_usage": result.get("current_usage"),
                 }
 
-            # No document matched the atomic filter. Check if a quota doc exists at all.
+            # If we didn't get a result, re-check the existing document to determine outcome.
             existing = await db.quota_limits.find_one(query)
             if existing:
-                # Quota exists but increment would have exceeded a hard limit
                 limit_val = existing.get("limit_value")
-                is_hard = existing.get("is_hard_limit", True)
+                is_hard_existing = existing.get("is_hard_limit", True)
                 projected = existing.get("current_usage", 0) + quantity
-                allowed = not is_hard
+                allowed = not is_hard_existing
                 return {
                     "allowed": allowed,
                     "limit": limit_val,
                     "current_usage": existing.get("current_usage", 0),
                 }
 
-            # No quota doc exists: fall back to subscription values (if present) and create a quota doc atomically
-            subscription = await db.subscriptions.find_one({"user_id": user_id})
-
-            if subscription:
-                # Determine default limit based on usage type
-                # subscription is a dict-like object from DB; use get() for safety
-                if usage_type == UsageType.DOCUMENT_PROCESSING:
-                    limit_value = subscription.get("monthly_quota_documents")
-                elif usage_type == UsageType.API_CALL:
-                    limit_value = subscription.get("monthly_api_credits")
-                else:
-                    limit_value = None
-
-                is_hard = subscription.get("is_hard_limit", True)
-
-                # If subscription limit exists and this increment would exceed a hard limit, deny
-                if limit_value is not None and is_hard and quantity > limit_value:
-                    return {"allowed": False, "limit": limit_value}
-
-                # Perform an upsert that atomically creates the quota doc (if missing) and increments usage.
-                # The filter enforces existing-doc checks when present; upsert=True ensures only one creator.
-                upsert_filter = {
-                    **query,
-                    "$or": [
-                        {"$expr": {"$lte": [{"$add": ["$current_usage", quantity]}, "$limit_value"]}},
-                        {"is_hard_limit": False},
-                        {"limit_value": None},
-                    ],
-                }
-
-                upsert_update = {
-                    "$inc": {"current_usage": quantity},
-                    "$setOnInsert": {
-                        "limit_value": limit_value,
-                        "is_hard_limit": is_hard,
-                        "reset_date": datetime.now(timezone.utc) + timedelta(days=30),
-                    },
-                }
-
-                result = await db.quota_limits.find_one_and_update(
-                    upsert_filter,
-                    upsert_update,
-                    upsert=True,
-                    return_document=ReturnDocument.AFTER,
-                )
-
-                if result:
-                    return {"allowed": True, "limit": result.get("limit_value"), "current_usage": result.get("current_usage")}
-
-                # If upsert returned nothing it means another concurrent operation prevented the increment (hard limit)
-                existing = await db.quota_limits.find_one(query)
-                if existing:
-                    return {
-                        "allowed": not existing.get("is_hard_limit", True),
-                        "limit": existing.get("limit_value"),
-                        "current_usage": existing.get("current_usage", 0),
-                    }
-
-                # As a last resort, deny if we couldn't create or increment safely
-                return {"allowed": False, "limit": limit_value}
-
-            # No subscription and no quota: treat as unlimited (fail-open) and create a permissive quota doc atomically
-            permissive_update = {
-                "$inc": {"current_usage": quantity},
-                "$setOnInsert": {
-                    "limit_value": None,
-                    "current_usage": quantity,
-                    "is_hard_limit": False,
-                    "reset_date": datetime.now(timezone.utc) + timedelta(days=30),
-                },
-            }
-
-            result = await db.quota_limits.find_one_and_update(
-                {**query},
-                permissive_update,
-                upsert=True,
-                return_document=ReturnDocument.AFTER,
-            )
-
-            if result:
-                return {"allowed": True, "limit": None, "current_usage": result.get("current_usage")}
-
+            # As a last resort (shouldn't usually happen), treat as permissive and allow usage
             return {"allowed": True, "limit": None, "current_usage": quantity}
 
         except Exception as e:
