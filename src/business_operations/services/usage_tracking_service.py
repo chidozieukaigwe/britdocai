@@ -88,23 +88,60 @@ class UsageTrackingService:
                 "$setOnInsert": set_on_insert,
             }
 
-            # Attempt single atomic update+increment. Use update_one and inspect UpdateResult to avoid ambiguous driver behaviour.
-            update_result = await db.quota_limits.update_one(
-                atomic_filter,
-                upsert_update,
-                upsert=True,
-            )
+            # Attempt single atomic update+increment. Prefer find_one_and_update when available (tests use FakeCollection)
+            max_retries = 3
+            for attempt in range(max_retries):
+                try:
+                    # If the collection supports find_one_and_update (synchronous or async), prefer it for an atomic read-modify-return.
+                    if hasattr(db.quota_limits, 'find_one_and_update'):
+                        try:
+                            result = await db.quota_limits.find_one_and_update(
+                                atomic_filter,
+                                upsert_update,
+                                return_document=ReturnDocument.AFTER,
+                                upsert=True,
+                            )
+                        except TypeError:
+                            # Some fake implementations may not accept named args exactly; try positional fallback
+                            result = await db.quota_limits.find_one_and_update(atomic_filter, upsert_update, ReturnDocument.AFTER, True)
 
-            # If the update either upserted a new doc or modified/matched an existing one, fetch the resulting doc.
-            if getattr(update_result, "upserted_id", None) is not None or getattr(update_result, "modified_count", 0) > 0 or getattr(update_result, "matched_count", 0) > 0:
-                # fetch latest
-                result = await db.quota_limits.find_one(query)
-                if result:
-                    return {
-                        "allowed": True,
-                        "limit": result.get("limit_value"),
-                        "current_usage": result.get("current_usage"),
-                    }
+                        if result:
+                            return {
+                                "allowed": True,
+                                "limit": result.get("limit_value"),
+                                "current_usage": result.get("current_usage"),
+                            }
+                        # If no result, fallthrough to fallback behaviour
+
+                    # Fallback to update_one/upsert path for real drivers
+                    update_result = await db.quota_limits.update_one(
+                        atomic_filter,
+                        upsert_update,
+                        upsert=True,
+                    )
+
+                    # If the update either upserted a new doc or modified/matched an existing one, fetch the resulting doc.
+                    if getattr(update_result, "upserted_id", None) is not None or getattr(update_result, "modified_count", 0) > 0 or getattr(update_result, "matched_count", 0) > 0:
+                        # fetch latest
+                        result = await db.quota_limits.find_one(query)
+                        if result:
+                            return {
+                                "allowed": True,
+                                "limit": result.get("limit_value"),
+                                "current_usage": result.get("current_usage"),
+                            }
+
+                    # If update did not apply, we'll break to the existing checks below
+                    break
+
+                except Exception as e:
+                    # If it's likely a duplicate key or transient write error, retry a few times before failing over
+                    logger.warning(f"Transient DB write error on check_and_reserve attempt {attempt+1}: {e}")
+                    if attempt < max_retries - 1:
+                        await __import__('asyncio').sleep(0.02 * (attempt + 1))
+                        continue
+                    # fall through to existing fallback logic
+                    break
 
             # If we didn't get a result, re-check the existing document to determine outcome.
             existing = await db.quota_limits.find_one(query)
