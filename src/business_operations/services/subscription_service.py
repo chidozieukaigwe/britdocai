@@ -164,7 +164,86 @@ class SubscriptionService:
             tier = sub_doc.get("tier", "free")
             limit = sub_doc.get("monthly_quota_documents", 100)
 
-        # Attempt atomic reservation on quota_limits
+        # Normalize documents
+        try:
+            documents = int(documents)
+        except Exception:
+            documents = 0
+
+        if db is None:
+            # If DB not available, fail-open and allow the operation (but report allowed True)
+            return {"allowed": True, "remaining": limit, "tier": tier}
+
+        # First attempt: try a conditional atomic update using find_one_and_update (no upsert)
+        try:
+            conditional_filter = {
+                "user_id": user_id,
+                "usage_type": UsageType.DOCUMENT_PROCESSING,
+                "billing_cycle": billing_cycle,
+                "current_usage": {"$lte": limit - documents}
+            }
+            update_inc = {"$inc": {"current_usage": documents}}
+
+            # Try conditional increment first (best atomic path)
+            try:
+                updated = await db.quota_limits.find_one_and_update(
+                    conditional_filter,
+                    update_inc,
+                    return_document=ReturnDocument.AFTER,
+                    upsert=False,
+                )
+            except Exception:
+                updated = None
+
+            if updated is not None:
+                remaining = int(updated.get("limit_value", limit) - updated.get("current_usage", 0))
+                allowed = remaining >= 0
+                if not allowed and tier == "free":
+                    return {"allowed": False, "remaining": 0, "tier": tier}
+                return {"allowed": True, "remaining": max(0, remaining), "tier": tier}
+
+            # Second attempt: ensure quota doc exists and increment using an upsert path
+            base_filter = {
+                "user_id": user_id,
+                "usage_type": UsageType.DOCUMENT_PROCESSING,
+                "billing_cycle": billing_cycle,
+            }
+            upsert_update = {
+                "$setOnInsert": {
+                    "user_id": user_id,
+                    "usage_type": UsageType.DOCUMENT_PROCESSING,
+                    "limit_value": limit,
+                    "current_usage": 0,
+                    "billing_cycle": billing_cycle,
+                    "reset_date": self._billing_cycle_reset_date(billing_cycle),
+                    "is_hard_limit": True,
+                },
+                "$inc": {"current_usage": documents}
+            }
+
+            try:
+                upserted = await db.quota_limits.find_one_and_update(
+                    base_filter,
+                    upsert_update,
+                    upsert=True,
+                    return_document=ReturnDocument.AFTER,
+                )
+            except Exception:
+                upserted = None
+
+            if upserted is not None:
+                remaining = int(upserted.get("limit_value", limit) - upserted.get("current_usage", 0))
+                allowed = remaining >= 0
+                if not allowed and tier == "free":
+                    return {"allowed": False, "remaining": 0, "tier": tier}
+                return {"allowed": True, "remaining": max(0, remaining), "tier": tier}
+
+        except Exception:
+            # If any driver doesn't support the above atomic paths, fall back to the previous robust path
+            logger.debug("find_one_and_update atomic path not available, falling back to update_one flow")
+
+        # Fallback: Use existing update_one/upsert flow for drivers/mocks without find_one_and_update
+        # Attempt atomic reservation on quota_limits using update_one with conditional filter and upsert
         query = {
             "user_id": user_id,
             "usage_type": UsageType.DOCUMENT_PROCESSING,
@@ -182,11 +261,6 @@ class SubscriptionService:
             }
         }
 
-        if db is None:
-            # If DB not available, fail-open and allow the operation (but report allowed True)
-            return {"allowed": True, "remaining": limit, "tier": tier}
-
-        # Use update_one with upsert (existing behavior) but keep rest of logic for robust handling of drivers/mocks
         result = await db.quota_limits.update_one(query, update, upsert=True)
 
         # If matched_count == 0 and upsert created a doc where current_usage might already be too high,
