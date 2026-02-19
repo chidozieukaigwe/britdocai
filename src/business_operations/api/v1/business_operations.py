@@ -14,6 +14,7 @@ from business_operations.services.usage_tracking_service import UsageTrackingSer
 from business_operations.services.billing_service import BillingService
 from business_operations.services.subscription_service import SubscriptionService
 from business_operations.services.notification_service import NotificationService
+from business_operations.services.webhook_service import process_stripe_event
 
 TIER_DEFAULTS = {
     "free": {"monthly_quota_documents": 100, "monthly_api_credits": 100, "price": 0.0},
@@ -184,10 +185,7 @@ async def stripe_webhook(request: Request):
         except Exception:
             raise HTTPException(status_code=400, detail="Invalid JSON payload")
 
-    event_type = payload.get('type')
-    data_obj = payload.get('data', {}).get('object', {})
-
-    # Defensive DB access
+    # Delegate processing to service to keep router thin and make logic testable.
     try:
         from ocr_engine.config.dependencies import get_database_service
         db = get_database_service().database
@@ -195,80 +193,10 @@ async def stripe_webhook(request: Request):
         db = None
 
     try:
-        if event_type == 'invoice.payment_succeeded':
-            # Try to find invoice by invoice_number in metadata, then by user_id + billing_cycle
-            metadata = data_obj.get('metadata', {}) or {}
-            invoice_number = metadata.get('invoice_number') or data_obj.get('number')
-            user_id = metadata.get('user_id')
-            tx_id = data_obj.get('id') or data_obj.get('payment_intent')
-
-            if db is not None:
-                invoice = None
-                if invoice_number:
-                    invoice = await db.billing_invoices.find_one({'invoice_number': invoice_number})
-                if not invoice and user_id:
-                    invoice = await db.billing_invoices.find_one({'user_id': user_id, 'billing_cycle': metadata.get('billing_cycle')})
-                if not invoice and user_id:
-                    # fallback: most recent draft/due invoice for user
-                    invoice = await db.billing_invoices.find_one({'user_id': user_id, 'status': {'$in': ['due', 'draft']}}, sort=[('created_at', -1)])
-
-                if invoice:
-                    attempt = {'timestamp': datetime.now(), 'success': True, 'transaction_id': tx_id, 'error': None}
-                    await db.billing_invoices.update_one({'_id': invoice['_id']}, {'$push': {'payment_attempts': attempt}, '$set': {'status': 'paid'}})
-                    # If the invoice is paid, clear pending overage if present
-                    try:
-                        await db.subscriptions.update_one({'user_id': invoice.get('user_id')}, {'$set': {'pending_overage_amount': 0, 'pending_overage_units': 0}})
-                    except Exception:
-                        logger.debug("No subscription to clear pending overage for")
-
-        elif event_type == 'invoice.payment_failed':
-            metadata = data_obj.get('metadata', {}) or {}
-            invoice_number = metadata.get('invoice_number') or data_obj.get('number')
-            user_id = metadata.get('user_id')
-            tx_id = data_obj.get('id') or data_obj.get('payment_intent')
-
-            if db is not None:
-                invoice = None
-                if invoice_number:
-                    invoice = await db.billing_invoices.find_one({'invoice_number': invoice_number})
-                if not invoice and user_id:
-                    invoice = await db.billing_invoices.find_one({'user_id': user_id, 'billing_cycle': metadata.get('billing_cycle')})
-                if invoice:
-                    attempt_number = len(invoice.get('payment_attempts', []) or []) + 1
-                    attempt = {'timestamp': datetime.now(), 'success': False, 'transaction_id': tx_id, 'error': 'payment_failed', 'attempt_number': attempt_number}
-                    await db.billing_invoices.update_one({'_id': invoice['_id']}, {'$push': {'payment_attempts': attempt}, '$set': {'status': 'due'}})
-                    # Notify dunning path (fire-and-forget best-effort)
-                    try:
-                        notif = NotificationService()
-                        await notif.notify_payment_failed(invoice.get('user_id'), invoice.get('invoice_number'), attempt_number, float(invoice.get('total_amount', 0)), attempt.get('error'))
-                    except Exception:
-                        logger.warning("Failed to send payment failure notification from webhook")
-
-        elif event_type == 'customer.subscription.updated' or event_type == 'subscription.updated':
-            # Update subscription record fields
-            metadata = data_obj.get('metadata', {}) or {}
-            user_id = metadata.get('user_id') or data_obj.get('customer')
-            status = data_obj.get('status')
-            plan = None
-            if 'items' in data_obj and isinstance(data_obj['items'], dict):
-                # stripe structure may vary; try to extract plan id
-                try:
-                    plan = data_obj['items']['data'][0]['price']['id']
-                except Exception:
-                    plan = None
-
-            if db is not None and user_id:
-                update = {}
-                if status:
-                    update['payment_status'] = status
-                if plan:
-                    update['plan'] = plan
-                if update:
-                    await db.subscriptions.update_one({'user_id': user_id}, {'$set': update}, upsert=False)
-
-        # Accept everything to avoid retries; in prod verify signatures and respond 2xx only on valid events
-        return {'status': 'ok'}
-
+        await process_stripe_event(db, payload)
+        return {"status": "ok"}
+    except HTTPException:
+        raise
     except Exception as e:
         logger.exception(f"Failed to process Stripe webhook: {e}")
         raise HTTPException(status_code=500, detail=str(e))
