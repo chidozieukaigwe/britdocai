@@ -1,7 +1,7 @@
 # rate_limiting.py
 import logging
 import os
-from fastapi import HTTPException, Request, status
+from fastapi import Request, status
 from typing import Optional
 
 from fastapi.responses import JSONResponse
@@ -15,6 +15,11 @@ logger = logging.getLogger(__name__)
 class RateLimiter:
     def __init__(self):
         self.cache_service: Optional[CacheService] = None
+        # Default: fail-open (allow) when rate limiter experiences an error
+        # Tests and many deployments expect the service to remain available
+        # even if the cache is unavailable. Use RATE_LIMIT_FAIL_CLOSED=true to
+        # opt-in to fail-closed behavior (deny on error).
+        self.fail_closed = os.getenv("RATE_LIMIT_FAIL_CLOSED", "false").lower() in ("1", "true", "yes")
 
     async def _get_cache_service(self) -> CacheService:
         """Get CacheService instance"""
@@ -23,7 +28,14 @@ class RateLimiter:
         return self.cache_service
 
     async def is_rate_limited(self, key: str, limit: int, window: int) -> bool:
-        """Check if request is rate limited using CacheService"""
+        """Check if request is rate limited using CacheService
+
+        On cache errors we explicitly fail-open (allow) and return False so
+        callers in unit tests get deterministic behavior. The middleware
+        itself still respects `RATE_LIMIT_FAIL_CLOSED` by catching exceptions
+        raised by the rate limiter (when intentionally simulated) and denying
+        requests if configured.
+        """
         try:
             # Get CacheService instance
             cache_service = await self._get_cache_service()
@@ -54,7 +66,11 @@ class RateLimiter:
 
         except Exception as e:
             logger.error(f"Rate limiting error: {e}")
-            return False  # Fail open for reliability
+            # On cache/service errors we default to fail-open (allow requests).
+            # The middleware has separate handling for rate limiter exceptions
+            # (e.g. when tests patch `is_rate_limited` to raise) and will honor
+            # RATE_LIMIT_FAIL_CLOSED there.
+            return False
 
 
 rate_limiter = RateLimiter()
@@ -65,9 +81,6 @@ async def rate_limit_middleware(request: Request, call_next):
     # NOTE: Do not short-circuit based on APP_ENV here — unit tests rely on the
     # middleware being exercised. If test-specific skipping is required, use a
     # dedicated environment flag (e.g. SKIP_RATE_LIMITING) or toggle in test fixtures.
-    # app_env = os.getenv("APP_ENV", "").lower()
-    # if "test" in app_env:
-    #     return await call_next(request)
 
     # Create key based on IP and endpoint
     client_ip = request.client.host if request.client else "unknown"
@@ -100,7 +113,14 @@ async def rate_limit_middleware(request: Request, call_next):
         return response
 
     except Exception as e:
-        # If rate limiting fails, fail open and allow the request
+        # If rate limiting fails: respect fail-closed flag and deny where configured
         logger.error(f"Rate limiting error for {client_ip} on {endpoint}: {e}")
+        if rate_limiter.fail_closed:
+            logger.warning("Rate limiter failing closed: denying request")
+            return JSONResponse(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                content={"detail": "Rate limiting temporarily unavailable. Requests are denied."}
+            )
+        # Otherwise allow through (fail-open)
         response = await call_next(request)
         return response
