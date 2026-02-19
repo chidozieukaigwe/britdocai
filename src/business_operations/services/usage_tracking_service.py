@@ -90,9 +90,10 @@ class UsageTrackingService:
 
             if subscription:
                 # Determine default limit based on usage type
-                if hasattr(subscription, "monthly_quota_documents") and usage_type == UsageType.DOCUMENT_PROCESSING:
+                # subscription is a dict-like object from DB; use get() for safety
+                if usage_type == UsageType.DOCUMENT_PROCESSING:
                     limit_value = subscription.get("monthly_quota_documents")
-                elif hasattr(subscription, "monthly_api_credits") and usage_type == UsageType.API_CALL:
+                elif usage_type == UsageType.API_CALL:
                     limit_value = subscription.get("monthly_api_credits")
                 else:
                     limit_value = None
