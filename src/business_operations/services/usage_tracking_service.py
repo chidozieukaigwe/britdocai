@@ -1,6 +1,6 @@
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional
 from decimal import Decimal
 import os
 
@@ -90,9 +90,9 @@ class UsageTrackingService:
 
             if subscription:
                 # Determine default limit based on usage type
-                if hasattr(subscription, "monthly_quota_documents") and usage_type == UsageType.DOCUMENT:
+                if hasattr(subscription, "monthly_quota_documents") and usage_type == UsageType.DOCUMENT_PROCESSING:
                     limit_value = subscription.get("monthly_quota_documents")
-                elif hasattr(subscription, "monthly_api_credits") and usage_type == UsageType.API:
+                elif hasattr(subscription, "monthly_api_credits") and usage_type == UsageType.API_CALL:
                     limit_value = subscription.get("monthly_api_credits")
                 else:
                     limit_value = None
@@ -396,3 +396,13 @@ class UsageTrackingService:
             logger.exception(f"Failed to record API call for user {user_id}: {e}")
             return None
 
+    async def _derive_quota_from_subscription(self, subscription, usage_type: UsageType):
+        """Derive quota limit values from a subscription object for a given usage type."""
+        # Map subscription fields to usage types explicitly
+        if hasattr(subscription, "monthly_quota_documents") and usage_type == UsageType.DOCUMENT_PROCESSING:
+            return subscription.monthly_quota_documents
+        elif hasattr(subscription, "monthly_api_credits") and usage_type == UsageType.API_CALL:
+            return subscription.monthly_api_credits
+        else:
+            # fallback
+            return None
