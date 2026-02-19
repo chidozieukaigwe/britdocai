@@ -118,18 +118,21 @@ def test_process_invoice_blocks_free_tier(client):
                 # Ensure virus_scanner.scan_file is awaitable
                 mock_vs.scan_file = AsyncMock(return_value={"scanned": True, "infected": False})
 
-                # Now call the handler directly (avoid TestClient to prevent other middleware DB calls)
-                from orchestrator.api.v1.pipeline_orchestrator_api import process_invoice
-                import asyncio
-                from fastapi import HTTPException
+                # Stub PDF page counting to avoid PyPDF2 parsing of minimal test bytes
+                with patch('orchestrator.api.v1.pipeline_orchestrator_api.count_pdf_pages', return_value=1):
 
-                async def run():
-                    try:
-                        return await process_invoice(bg, upload, current_user=fake_user, orchestrator=orchestrator, subscription_service=sub)
-                    except HTTPException as e:
-                        raise e
+                    # Now call the handler directly (avoid TestClient to prevent other middleware DB calls)
+                    from orchestrator.api.v1.pipeline_orchestrator_api import process_invoice
+                    import asyncio
+                    from fastapi import HTTPException
 
-                with pytest.raises(HTTPException) as exc:
-                    asyncio.get_event_loop().run_until_complete(run())
+                    async def run():
+                        try:
+                            return await process_invoice(bg, upload, current_user=fake_user, orchestrator=orchestrator, subscription_service=sub)
+                        except HTTPException as e:
+                            raise e
 
-                assert exc.value.status_code == status.HTTP_402_PAYMENT_REQUIRED
+                    with pytest.raises(HTTPException) as exc:
+                        asyncio.get_event_loop().run_until_complete(run())
+
+                    assert exc.value.status_code == status.HTTP_402_PAYMENT_REQUIRED

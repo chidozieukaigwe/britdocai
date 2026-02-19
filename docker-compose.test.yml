@@ -43,7 +43,7 @@ services:
       - AUTH_MIDDLEWARE_STRICT=false
       - AUTH_MIDDLEWARE_WHITELIST=/api/
       - PAYMENT_GATEWAY=stripe
-      - STRIPE_SECRET_KEY=sk_test_placeholder
+      - STRIPE_SECRET_KEY=sk_test_51T27myEs99GiAHctwzX4yzHXx0wsqHDX5YAGDFYcniDsY5zWsCM3VyB7gJByD98GghapgjQyMjPwam4SbiDscFcy00DnL0VJwR
       - STRIPE_WEBHOOK_SECRET=whsec_test
 
     ports:
