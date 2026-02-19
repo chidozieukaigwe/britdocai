@@ -208,14 +208,13 @@ async def stripe_webhook(request: Request, processor: Callable[[Any, dict], Awai
         db = None
 
     try:
-        # If the injected `processor` is not a callable (for example when the
-        # route function is invoked directly in unit tests and a FastAPI Depends
-        # marker is passed), resolve the processor via the dependency provider.
-        if not callable(processor):
-            processor = await get_stripe_event_processor()
-
-        # Use the injected processor (tests may override this dependency to provide a fake)
-        await processor(db, payload)
+        # Resolve the actual processor via the dependency provider. This is
+        # deterministic and works both when FastAPI injects a callable and
+        # when unit tests call this route function directly (possibly passing
+        # a Depends marker). Tests may monkeypatch get_stripe_event_processor
+        # to provide a fake processor.
+        processor_callable = await get_stripe_event_processor()
+        await processor_callable(db, payload)
         return {"status": "ok"}
     except HTTPException:
         raise
