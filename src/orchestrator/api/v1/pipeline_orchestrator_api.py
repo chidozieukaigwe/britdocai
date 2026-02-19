@@ -8,9 +8,11 @@ import shutil
 import tempfile
 import uuid
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
+from PyPDF2 import PdfReader
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, UploadFile, File, Form, status, Query
 from fastapi.responses import JSONResponse
 from business_operations.api.v1.dependencies import require_api_quota
@@ -38,6 +40,22 @@ virus_scanner = get_file_virus_scanner()
 async def get_subscription_service() -> SubscriptionService:
     """Dependency that creates a SubscriptionService when requested (avoids init-time DB access)"""
     return SubscriptionService()
+
+
+# Helper: centralize PDF page counting so it can be unit-tested
+def count_pdf_pages(content: bytes) -> int:
+    """Return the number of pages in a PDF file given its bytes.
+
+    Raises:
+        ValueError: if the bytes do not represent a valid PDF.
+    """
+    try:
+        pdf_stream = BytesIO(content)
+        reader = PdfReader(pdf_stream)
+        return len(reader.pages)
+    except Exception as e:
+        logger.debug(f"count_pdf_pages: failed to read PDF: {e}")
+        raise ValueError("Invalid PDF file")
 
 
 class PipelinePermissionChecker:
@@ -148,6 +166,13 @@ async def process_invoice(
 
         # Save uploaded file to secure location
         content = await file.read()
+        # Pre-count pages to reserve appropriate document quota before heavy processing
+        try:
+            page_count = count_pdf_pages(content)
+        except ValueError as e:
+            logger.error(f"Failed to count PDF pages: {e}")
+            raise HTTPException(status_code=400, detail="Uploaded file is not a valid PDF")
+
         temp_path.write_bytes(content)
 
         # Validate path security
@@ -236,9 +261,9 @@ async def process_invoice(
 
         logger.debug(f"File copied to job-specific location: {job_temp_path}")
 
-        # Reserve quota for the user before starting pipeline
+        # Reserve quota for the user before starting pipeline based on page count
         try:
-            reserve = await subscription_service.check_and_reserve(str(current_user.id), documents=1)
+            reserve = await subscription_service.check_and_reserve(str(current_user.id), documents=page_count)
             if not reserve.get("allowed", False) and reserve.get("tier") == "free":
                 # Free tier exceeded - abort and inform client
                 raise HTTPException(
