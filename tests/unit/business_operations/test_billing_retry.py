@@ -20,7 +20,7 @@ async def test_retry_due_invoices_success():
 
     # Mock gateway to succeed
     class FakeGateway:
-        def charge(self, user_id, amount, currency):
+        def charge(self, user_id, amount, currency, **kwargs):
             return {'success': True, 'transaction_id': 'tx123', 'error': None}
 
     with patch('business_operations.services.billing_service.get_database_service', side_effect=Exception('no')):
@@ -44,7 +44,7 @@ async def test_retry_due_invoices_failure():
 
     # Mock gateway to fail
     class FakeGatewayFail:
-        def charge(self, user_id, amount, currency):
+        def charge(self, user_id, amount, currency, **kwargs):
             return {'success': False, 'transaction_id': None, 'error': 'card_declined'}
 
     with patch('business_operations.services.payment_gateway.get_default_gateway', return_value=FakeGatewayFail()):
@@ -52,4 +52,3 @@ async def test_retry_due_invoices_failure():
         assert res['retried'] == 1
         assert res['paid'] == 0
         assert res['failed'] == 1
-

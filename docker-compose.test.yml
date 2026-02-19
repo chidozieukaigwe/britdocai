@@ -42,6 +42,9 @@ services:
       - FRONTEND_URL=http://localhost:3000  # Added missing frontend URL
       - AUTH_MIDDLEWARE_STRICT=false
       - AUTH_MIDDLEWARE_WHITELIST=/api/
+      - PAYMENT_GATEWAY=stripe
+      - STRIPE_SECRET_KEY=sk_test_placeholder
+      - STRIPE_WEBHOOK_SECRET=whsec_test
 
     ports:
       - "8001:8000"  # Different port from dev
@@ -112,6 +115,9 @@ services:
       - COVERAGE_HTML_DIR=/app/htmlcov
       - SECRET_KEY=test_secret_key_for_jwt_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF
       - PYTHONPATH=/app/src
+      - PAYMENT_GATEWAY=stripe
+      - STRIPE_SECRET_KEY=sk_test_placeholder
+      - STRIPE_WEBHOOK_SECRET=whsec_test
     volumes:
       - ./tests:/app/tests
       - ./src:/app/src
@@ -183,6 +189,9 @@ services:
       - COVERAGE_HTML_DIR=/app/htmlcov
       - SECRET_KEY=test_secret_key_for_jwt_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF
       - PYTHONPATH=/app/src
+      - PAYMENT_GATEWAY=stripe
+      - STRIPE_SECRET_KEY=sk_test_placeholder
+      - STRIPE_WEBHOOK_SECRET=whsec_test
     volumes:
       - ./tests:/app/tests
       - ./src:/app/src

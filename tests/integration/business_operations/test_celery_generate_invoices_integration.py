@@ -46,7 +46,8 @@ async def test_generate_monthly_invoices_creates_invoice_and_charges():
     from business_operations.tasks.celery_tasks import generate_monthly_invoices
 
     class DummyGateway:
-        def charge(self, user_id, amount, currency='GBP'):
+        # Make the fake gateway accept optional keyword args so it's compatible with the real gateway signature
+        def charge(self, user_id, amount, currency='GBP', **kwargs):
             return {'success': True, 'transaction_id': 'tx-integ-123', 'error': None}
 
     # Patch get_default_gateway in the payment gateway module

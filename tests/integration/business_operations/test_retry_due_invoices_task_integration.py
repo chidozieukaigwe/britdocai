@@ -43,13 +43,15 @@ async def test_retry_due_invoices_task_pays_invoice():
     import business_operations.services.payment_gateway as pgmod
 
     class FakeGateway:
-        def charge(self, user_id, amount, currency='GBP'):
+        def charge(self, user_id, amount, currency='GBP', **kwargs):
             return {"success": True, "transaction_id": "tx_retry_123", "error": None}
 
     pgmod.PaymentGateway = FakeGateway
 
     # Call the retry task synchronously in a thread (it creates its own loop)
-    res = await asyncio.to_thread(celery_tasks.retry_due_invoices_task, None, mongodb_uri, mongodb_db)
+    from unittest.mock import patch
+    with patch('business_operations.services.payment_gateway.get_default_gateway', return_value=FakeGateway()):
+        res = await asyncio.to_thread(celery_tasks.retry_due_invoices_task, None, mongodb_uri, mongodb_db)
 
     # Check DB for invoice updated to paid and payment_attempts recorded
     inv = db.billing_invoices.find_one({'user_id': user_id, 'billing_cycle': billing_cycle})

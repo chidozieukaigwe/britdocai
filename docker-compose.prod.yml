@@ -22,6 +22,9 @@ services:
       - AWS_REGION=${AWS_REGION}
       - SENTRY_DSN=${SENTRY_DSN}
       - CORS_ORIGINS=${CORS_ORIGINS}
+      - PAYMENT_GATEWAY=${PAYMENT_GATEWAY:-stripe}
+      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY}
+      - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET}
     secrets:
       - secret_key
     networks:

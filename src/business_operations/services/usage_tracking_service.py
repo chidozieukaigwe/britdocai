@@ -6,6 +6,7 @@ import os
 
 
 from business_operations.models.usage_models import UsageRecord, UsageType, QuotaLimit
+from pymongo import ReturnDocument
 
 logger = logging.getLogger("business.operations.usage")
 
@@ -20,6 +21,114 @@ class UsageTrackingService:
             UsageType.API_CALL: Decimal('0.01'),  # $0.01 per API call
             UsageType.STORAGE: Decimal('0.02'),  # $0.02 per MB per month
         }
+
+    async def check_and_reserve(self, user_id: str, usage_type: UsageType, quantity: float) -> Dict[str, Any]:
+        """Atomically check quota and reserve (increment) usage for a billing cycle.
+
+        Returns a dict with keys: allowed (bool), limit (optional), current_usage (optional), error (optional)
+        """
+        try:
+            from ocr_engine.config.dependencies import get_database_service
+            db = get_database_service().database
+
+            billing_cycle = self._get_current_billing_cycle()
+            query = {
+                "user_id": user_id,
+                "usage_type": usage_type,
+                "billing_cycle": billing_cycle,
+            }
+
+            # Try to atomically increment when within limits, or when quota is soft (is_hard_limit=False)
+            atomic_filter = {
+                **query,
+                "$or": [
+                    {"$expr": {"$lte": [{"$add": ["$current_usage", quantity]}, "$limit_value"]}},
+                    {"is_hard_limit": False},
+                ],
+            }
+
+            # We'll attempt to increment; if document doesn't exist we'll handle creation/fallback below
+            update = {
+                "$inc": {"current_usage": quantity},
+                "$setOnInsert": {
+                    # placeholder values - will be filled from subscription fallback if needed
+                    "reset_date": datetime.utcnow() + timedelta(days=30),
+                },
+            }
+
+            result = await db.quota_limits.find_one_and_update(
+                atomic_filter,
+                update,
+                return_document=ReturnDocument.AFTER,
+            )
+
+            if result:
+                # Successfully incremented under allowed conditions
+                return {
+                    "allowed": True,
+                    "limit": result.get("limit_value"),
+                    "current_usage": result.get("current_usage"),
+                }
+
+            # No document matched the atomic filter. Check if a quota doc exists at all.
+            existing = await db.quota_limits.find_one(query)
+            if existing:
+                # Quota exists but increment would have exceeded a hard limit
+                limit_val = existing.get("limit_value")
+                is_hard = existing.get("is_hard_limit", True)
+                projected = existing.get("current_usage", 0) + quantity
+                allowed = not is_hard
+                return {
+                    "allowed": allowed,
+                    "limit": limit_val,
+                    "current_usage": existing.get("current_usage", 0),
+                }
+
+            # No quota doc exists: fall back to subscription values (if present) and create a quota doc atomically
+            subscription = await db.subscriptions.find_one({"user_id": user_id})
+
+            if subscription:
+                # Determine default limit based on usage type
+                if hasattr(subscription, "monthly_quota_documents") and usage_type == UsageType.DOCUMENT:
+                    limit_value = subscription.get("monthly_quota_documents")
+                elif hasattr(subscription, "monthly_api_credits") and usage_type == UsageType.API:
+                    limit_value = subscription.get("monthly_api_credits")
+                else:
+                    limit_value = None
+
+                is_hard = subscription.get("is_hard_limit", True)
+
+                # If subscription limit exists and this increment would exceed a hard limit, deny
+                if limit_value is not None and is_hard and quantity > limit_value:
+                    return {"allowed": False, "limit": limit_value}
+
+                # Create quota document
+                new_doc = {
+                    **query,
+                    "limit_value": limit_value,
+                    "current_usage": quantity,
+                    "is_hard_limit": is_hard,
+                    "reset_date": datetime.utcnow() + timedelta(days=30),
+                }
+
+                await db.quota_limits.insert_one(new_doc)
+                return {"allowed": True, "limit": limit_value, "current_usage": quantity}
+
+            # No subscription and no quota: treat as unlimited (fail-open) and create a permissive quota doc
+            permissive_doc = {
+                **query,
+                "limit_value": None,
+                "current_usage": quantity,
+                "is_hard_limit": False,
+                "reset_date": datetime.utcnow() + timedelta(days=30),
+            }
+            await db.quota_limits.insert_one(permissive_doc)
+            return {"allowed": True, "limit": None, "current_usage": quantity}
+
+        except Exception as e:
+            logger.error(f"Quota check_and_reserve failed: {e}")
+            # Fail open for reliability
+            return {"allowed": True, "error": str(e)}
 
     async def track_usage(self,
                           user_id: str,
@@ -38,27 +147,13 @@ class UsageTrackingService:
                 logger.error(f"User {user_id} not found for usage tracking")
                 return None
 
-            # Check quota before recording usage
-            quota_check = await self._check_quota(user_id, usage_type, quantity)
-            if not quota_check["allowed"]:
+            # Atomically check and reserve quota
+            quota_result = await self.check_and_reserve(user_id, usage_type, quantity)
+            if not quota_result.get("allowed", True):
                 logger.warning(f"Quota exceeded for user {user_id}, usage_type {usage_type}")
-                # Still record the usage for analytics, but mark as overage
                 metadata = metadata or {}
                 metadata["quota_exceeded"] = True
-                metadata["quota_limit"] = quota_check.get("limit")
-                # Record overage for billing (best-effort)
-                try:
-                    from business_operations.services.subscription_service import SubscriptionService
-                    sub_svc = SubscriptionService()
-                    billing_cycle = self._get_current_billing_cycle()
-                    # Compute overage units as the requested quantity (simpler approach)
-                    overage_units = quantity
-                    unit_price = float(self.unit_pricing.get(usage_type, Decimal('0.0')))
-                    overage_amount = unit_price * overage_units
-                    # Fire-and-forget record (await to ensure persistence)
-                    await sub_svc.record_overage(user_id, billing_cycle, overage_units, overage_amount, usage_type)
-                except Exception as e:
-                    logger.warning(f"Failed to record overage for user {user_id}: {e}")
+                metadata["quota_limit"] = quota_result.get("limit")
 
             # Calculate costs
             unit_cost = float(self.unit_pricing[usage_type])
@@ -82,9 +177,6 @@ class UsageTrackingService:
             # Save to database
             result = await db.usage_records.insert_one(usage_record.model_dump(by_alias=True))
 
-            # Update quota usage
-            await self._update_quota_usage(user_id, usage_type, quantity)
-
             logger.info(f"Usage tracked: {usage_type} for user {user_id}, quantity {quantity}", extra={
                 "user_id": user_id,
                 "usage_type": usage_type.value,
@@ -98,7 +190,8 @@ class UsageTrackingService:
         except Exception as e:
             logger.error(f"Failed to track usage: {e}", extra={
                 "user_id": user_id,
-                "usage_type": usage_type.value,
+                "usage_type": getattr(usage_type, "value", usage_type),
+                "quantity": quantity,
                 "action": "usage_tracking_error",
                 "error": str(e)
             })

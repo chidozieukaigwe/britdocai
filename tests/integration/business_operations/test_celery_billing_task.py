@@ -46,14 +46,15 @@ async def test_celery_task_generates_invoice_and_records_payment():
     import business_operations.services.payment_gateway as pgmod
 
     class FakeGateway:
-        def charge(self, user_id, amount, currency='USD'):
+        def charge(self, user_id, amount, currency='USD', **kwargs):
             return {"success": True, "transaction_id": "tx_fake_123", "error": None}
 
-    pgmod.PaymentGateway = FakeGateway
-
-    # Call the task (it's synchronous and creates its own loop) via thread to avoid blocking pytest event loop
-    # Pass mongodb_uri and mongodb_db so the task creates its own Motor client inside its event loop
-    res = await asyncio.to_thread(celery_tasks.generate_monthly_invoices, billing_cycle, mongodb_uri, mongodb_db)
+    # Ensure billing uses our fake gateway regardless of PAYMENT_GATEWAY env
+    from unittest.mock import patch
+    with patch('business_operations.services.payment_gateway.get_default_gateway', return_value=FakeGateway()):
+        # Call the task (it's synchronous and creates its own loop) via thread to avoid blocking pytest event loop
+        # Pass mongodb_uri and mongodb_db so the task creates its own Motor client inside its event loop
+        res = await asyncio.to_thread(celery_tasks.generate_monthly_invoices, billing_cycle, mongodb_uri, mongodb_db)
 
     # Check DB for invoice (synchronous)
     invoice = db.billing_invoices.find_one({"user_id": user_id, "billing_cycle": billing_cycle})

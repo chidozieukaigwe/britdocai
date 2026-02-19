@@ -1,9 +1,10 @@
 import pytest
-import asyncio
+import json
+import sys
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
+from fastapi import HTTPException
 
-from fastapi import Request
 from business_operations.api.v1.business_operations import stripe_webhook
 
 pytestmark = pytest.mark.unit
@@ -47,11 +48,18 @@ class DummyDB:
 
 
 class DummyRequest:
-    def __init__(self, payload):
+    def __init__(self, payload, headers=None, raw_body=None):
         self._payload = payload
+        self.headers = headers or {}
+        self._raw_body = raw_body
 
     async def json(self):
         return self._payload
+
+    async def body(self):
+        if self._raw_body is not None:
+            return self._raw_body
+        return json.dumps(self._payload).encode()
 
 
 @pytest.mark.asyncio
@@ -118,3 +126,57 @@ async def test_subscription_updated_updates_subscription_record():
     assert db.subscriptions._docs[0].get('payment_status') == 'active'
     assert db.subscriptions._docs[0].get('plan') == 'price_abc'
 
+
+@pytest.mark.asyncio
+async def test_webhook_verifies_signature(monkeypatch):
+    db = DummyDB()
+    event = {
+        'type': 'invoice.payment_succeeded',
+        'data': {'object': {'id': 'pi_sig', 'metadata': {'invoice_number': 'INV-SIG', 'user_id': 'u4', 'billing_cycle': '2026-02'}}}
+    }
+    body = json.dumps(event).encode()
+
+    calls = {}
+
+    class FakeWebhook:
+        @staticmethod
+        def construct_event(payload, sig, secret):
+            calls['payload'] = payload
+            calls['sig'] = sig
+            calls['secret'] = secret
+            return event
+
+    monkeypatch.setenv('STRIPE_WEBHOOK_SECRET', 'whsec_test')
+    monkeypatch.setitem(sys.modules, 'stripe', SimpleNamespace(Webhook=FakeWebhook))
+
+    with patch('ocr_engine.config.dependencies.get_database_service', return_value=SimpleNamespace(database=db)):
+        req = DummyRequest(event, headers={'Stripe-Signature': 'sig_header'}, raw_body=body)
+        res = await stripe_webhook(req)
+
+    assert res['status'] == 'ok'
+    assert calls['sig'] == 'sig_header'
+    assert calls['secret'] == 'whsec_test'
+
+
+@pytest.mark.asyncio
+async def test_webhook_invalid_signature_returns_400(monkeypatch):
+    event = {
+        'type': 'invoice.payment_succeeded',
+        'data': {'object': {'id': 'pi_sig', 'metadata': {'invoice_number': 'INV-SIG', 'user_id': 'u4', 'billing_cycle': '2026-02'}}}
+    }
+    body = json.dumps(event).encode()
+
+    class FakeWebhook:
+        @staticmethod
+        def construct_event(payload, sig, secret):
+            raise Exception("bad signature")
+
+    monkeypatch.setenv('STRIPE_WEBHOOK_SECRET', 'whsec_test')
+    monkeypatch.setitem(sys.modules, 'stripe', SimpleNamespace(Webhook=FakeWebhook))
+
+    req = DummyRequest(event, headers={'Stripe-Signature': 'sig_header'}, raw_body=body)
+    with pytest.raises(HTTPException) as exc:
+        await stripe_webhook(req)
+
+    assert exc.value.status_code == 400
+    assert exc.value.detail == 'invalid webhook signature'

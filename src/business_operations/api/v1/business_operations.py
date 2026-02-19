@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query, Request, H
 from typing import Optional
 import logging
 import json
+import os
 
 from user_management.auth.permission_checker import PermissionChecker
 from user_management.models.permissions import Permission
@@ -150,13 +151,38 @@ async def subscribe(
 async def stripe_webhook(request: Request):
     """Receive Stripe webhook events and update invoices/subscriptions accordingly.
 
-    This endpoint is intentionally permissive in tests. In production, verify signatures with
-    STRIPE_WEBHOOK_SECRET and only accept events from Stripe.
+    This endpoint verifies Stripe signatures when STRIPE_WEBHOOK_SECRET is set and the
+    Stripe SDK is available; otherwise it falls back to permissive JSON parsing (useful
+    in tests). In production, set STRIPE_WEBHOOK_SECRET and ensure Stripe sends the
+    signature header.
     """
-    try:
-        payload = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid JSON payload")
+    payload = None
+    stripe_sig = getattr(request, "headers", {}).get("Stripe-Signature") if hasattr(request, "headers") else None
+    webhook_secret = os.getenv("STRIPE_WEBHOOK_SECRET")
+
+    if webhook_secret and stripe_sig:
+        try:
+            raw_body = await request.body()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid webhook payload")
+
+        try:
+            import stripe
+        except Exception:
+            logger.warning("Stripe webhook secret set but stripe SDK not available")
+            raise HTTPException(status_code=400, detail="stripe-sdk-not-available")
+
+        try:
+            stripe.Webhook.construct_event(raw_body, stripe_sig, webhook_secret)
+            payload = json.loads(raw_body.decode("utf-8"))
+        except Exception:
+            raise HTTPException(status_code=400, detail="invalid webhook signature")
+
+    if payload is None:
+        try:
+            payload = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid JSON payload")
 
     event_type = payload.get('type')
     data_obj = payload.get('data', {}).get('object', {})

@@ -30,7 +30,7 @@ async def test_generate_invoice_records_payment_success(monkeypatch):
     monkeypatch.setenv('BILLING_ENABLED', 'true')
 
     class FakeGateway:
-        def charge(self, user_id, amount, currency):
+        def charge(self, user_id, amount, currency, **kwargs):
             return {'success': True, 'transaction_id': 'tx_success', 'error': None}
 
     with patch('business_operations.services.payment_gateway.get_default_gateway', return_value=FakeGateway()):
@@ -62,7 +62,7 @@ async def test_generate_invoice_records_payment_failure(monkeypatch):
     monkeypatch.setenv('BILLING_ENABLED', 'true')
 
     class FakeGatewayFail:
-        def charge(self, user_id, amount, currency):
+        def charge(self, user_id, amount, currency, **kwargs):
             return {'success': False, 'transaction_id': None, 'error': 'card_declined'}
 
     with patch('business_operations.services.payment_gateway.get_default_gateway', return_value=FakeGatewayFail()):
@@ -70,4 +70,3 @@ async def test_generate_invoice_records_payment_failure(monkeypatch):
         assert invoice is not None
         assert getattr(invoice, 'status', None) == 'due'
         assert db.billing_invoices.update_one.await_count >= 1
-

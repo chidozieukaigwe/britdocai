@@ -56,7 +56,7 @@ def test_stripe_charge_unexpected_status(fake_stripe):
     fake_stripe(status="processing", intent_id="pi_processing")
     gateway = StripeGateway(api_key="sk_test_123")
 
-    result = gateway.charge("user-2", 5.0, currency="USD")
+    result = gateway.charge("user-2", 5.0, currency="GBP")
 
     assert result == {"success": False, "transaction_id": "pi_processing", "error": "unexpected_status:processing"}
 

@@ -4,6 +4,15 @@ Overview
 --------
 This guide explains how to run the billing/admin workflows locally and in test containers, how the admin/dev-trigger endpoint works, and the simple user payment flow for the Starter tier (£29.99 / month).
 
+Stripe configuration (gateway + webhooks)
+-----------------------------------------
+- Gateway selection: set `PAYMENT_GATEWAY=stripe` (already set in docker-compose.test/prod). Placeholder gateway is used when unset.
+- Secrets: provide `STRIPE_SECRET_KEY` for charges and `STRIPE_WEBHOOK_SECRET` to verify signatures. Test compose files ship with placeholders (`sk_test_placeholder`, `whsec_test`); replace with real keys in non-test environments.
+- Webhook endpoint: register `POST https://<host>/api/v1/business/webhooks/stripe` in the Stripe dashboard.
+- Recommended events to send: `invoice.payment_succeeded`, `invoice.payment_failed`, `customer.subscription.updated`.
+- Signature verification: when `STRIPE_WEBHOOK_SECRET` is set, the endpoint validates the `Stripe-Signature` header and rejects invalid signatures (400). In tests, JSON parsing is used when the secret/header is absent.
+- Metadata expectations: webhook handlers look for `metadata.user_id`, `metadata.invoice_number`, and `metadata.billing_cycle` to reconcile invoices and subscriptions.
+
 Admin / Dev-trigger endpoint
 ----------------------------
 - Endpoint: POST /api/v1/business/internal/billing/generate
@@ -14,7 +23,7 @@ Admin / Dev-trigger endpoint
   - Example header: `X-INTERNAL-TOKEN: <value-of-INTERNAL_API_TOKEN>`
 
 Usage (developer)
-------------------
+-----------------
 To call the endpoint locally (when running the API via docker compose test or local uvicorn):
 
 1. Set the env var (for tests only):
