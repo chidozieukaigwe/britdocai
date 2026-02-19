@@ -74,6 +74,23 @@ class DatabaseInitializer(ComponentInitializer):
             await documents.create_index("created_at")
             await documents.create_index("user_id")
 
+            # quota_limits: ensure a unique compound index to prevent duplicate entries per billing cycle
+            try:
+                quota_limits = database.quota_limits
+                await quota_limits.create_index([('user_id', 1), ('usage_type', 1), ('billing_cycle', 1)], unique=True, name='uq_quota_user_usage_cycle')
+            except Exception as qi_err:
+                logger.warning(f"Failed to create quota_limits index: {qi_err}")
+
+            # billing_invoices: useful indexes for webhook lookups and reporting
+            try:
+                billing_invoices = database.billing_invoices
+                await billing_invoices.create_index('invoice_number', unique=True)
+                await billing_invoices.create_index('user_id')
+                await billing_invoices.create_index('status')
+                await billing_invoices.create_index('created_at')
+            except Exception as bi_err:
+                logger.warning(f"Failed to create billing_invoices indexes: {bi_err}")
+
             logger.debug("Database indexes created")
 
         except Exception as e:
