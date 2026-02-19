@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, Optional, List
 from decimal import Decimal
 import os
@@ -44,6 +44,7 @@ class UsageTrackingService:
                 "$or": [
                     {"$expr": {"$lte": [{"$add": ["$current_usage", quantity]}, "$limit_value"]}},
                     {"is_hard_limit": False},
+                    {"limit_value": None},
                 ],
             }
 
@@ -52,7 +53,7 @@ class UsageTrackingService:
                 "$inc": {"current_usage": quantity},
                 "$setOnInsert": {
                     # placeholder values - will be filled from subscription fallback if needed
-                    "reset_date": datetime.utcnow() + timedelta(days=30),
+                    "reset_date": datetime.now(timezone.utc) + timedelta(days=30),
                 },
             }
 
@@ -102,27 +103,69 @@ class UsageTrackingService:
                 if limit_value is not None and is_hard and quantity > limit_value:
                     return {"allowed": False, "limit": limit_value}
 
-                # Create quota document
-                new_doc = {
+                # Perform an upsert that atomically creates the quota doc (if missing) and increments usage.
+                # The filter enforces existing-doc checks when present; upsert=True ensures only one creator.
+                upsert_filter = {
                     **query,
-                    "limit_value": limit_value,
-                    "current_usage": quantity,
-                    "is_hard_limit": is_hard,
-                    "reset_date": datetime.utcnow() + timedelta(days=30),
+                    "$or": [
+                        {"$expr": {"$lte": [{"$add": ["$current_usage", quantity]}, "$limit_value"]}},
+                        {"is_hard_limit": False},
+                        {"limit_value": None},
+                    ],
                 }
 
-                await db.quota_limits.insert_one(new_doc)
-                return {"allowed": True, "limit": limit_value, "current_usage": quantity}
+                upsert_update = {
+                    "$inc": {"current_usage": quantity},
+                    "$setOnInsert": {
+                        "limit_value": limit_value,
+                        "is_hard_limit": is_hard,
+                        "reset_date": datetime.now(timezone.utc) + timedelta(days=30),
+                    },
+                }
 
-            # No subscription and no quota: treat as unlimited (fail-open) and create a permissive quota doc
-            permissive_doc = {
-                **query,
-                "limit_value": None,
-                "current_usage": quantity,
-                "is_hard_limit": False,
-                "reset_date": datetime.utcnow() + timedelta(days=30),
+                result = await db.quota_limits.find_one_and_update(
+                    upsert_filter,
+                    upsert_update,
+                    upsert=True,
+                    return_document=ReturnDocument.AFTER,
+                )
+
+                if result:
+                    return {"allowed": True, "limit": result.get("limit_value"), "current_usage": result.get("current_usage")}
+
+                # If upsert returned nothing it means another concurrent operation prevented the increment (hard limit)
+                existing = await db.quota_limits.find_one(query)
+                if existing:
+                    return {
+                        "allowed": not existing.get("is_hard_limit", True),
+                        "limit": existing.get("limit_value"),
+                        "current_usage": existing.get("current_usage", 0),
+                    }
+
+                # As a last resort, deny if we couldn't create or increment safely
+                return {"allowed": False, "limit": limit_value}
+
+            # No subscription and no quota: treat as unlimited (fail-open) and create a permissive quota doc atomically
+            permissive_update = {
+                "$inc": {"current_usage": quantity},
+                "$setOnInsert": {
+                    "limit_value": None,
+                    "current_usage": quantity,
+                    "is_hard_limit": False,
+                    "reset_date": datetime.now(timezone.utc) + timedelta(days=30),
+                },
             }
-            await db.quota_limits.insert_one(permissive_doc)
+
+            result = await db.quota_limits.find_one_and_update(
+                {**query},
+                permissive_update,
+                upsert=True,
+                return_document=ReturnDocument.AFTER,
+            )
+
+            if result:
+                return {"allowed": True, "limit": None, "current_usage": result.get("current_usage")}
+
             return {"allowed": True, "limit": None, "current_usage": quantity}
 
         except Exception as e:
@@ -300,7 +343,7 @@ class UsageTrackingService:
                 "totals": {
                     "quantity": total_quantity,
                     "cost": total_cost
-                }
+            }
             }
 
         except Exception as e:
