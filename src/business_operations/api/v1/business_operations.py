@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Request, Header
-from typing import Optional
+from typing import Optional, Callable, Awaitable, Any
 import logging
 import json
 import os
@@ -14,7 +14,6 @@ from business_operations.services.usage_tracking_service import UsageTrackingSer
 from business_operations.services.billing_service import BillingService
 from business_operations.services.subscription_service import SubscriptionService
 from business_operations.services.notification_service import NotificationService
-from business_operations.services.webhook_service import process_stripe_event
 
 TIER_DEFAULTS = {
     "free": {"monthly_quota_documents": 100, "monthly_api_credits": 100, "price": 0.0},
@@ -80,6 +79,22 @@ async def get_billing_service():
 
 async def get_subscription_service():
     return SubscriptionService()
+
+
+# Provide a dependency that returns the Stripe event processor function. This allows tests to
+# override the processor via dependency_overrides while keeping the router thin.
+async def get_stripe_event_processor() -> Callable[[Any, dict], Awaitable[None]]:
+    try:
+        # lazy import so tests can monkeypatch/replace the module
+        from business_operations.services.webhook_service import process_stripe_event
+        return process_stripe_event
+    except Exception as exc:
+        logger.warning(f"Stripe webhook processor not available: {exc}")
+
+        async def _missing_processor(db, payload):
+            raise HTTPException(status_code=500, detail="webhook_processor_unavailable")
+
+        return _missing_processor
 
 
 @router.get("/usage/my-usage")
@@ -149,7 +164,7 @@ async def subscribe(
 
 
 @router.post("/webhooks/stripe")
-async def stripe_webhook(request: Request):
+async def stripe_webhook(request: Request, processor: Callable[[Any, dict], Awaitable[None]] = Depends(get_stripe_event_processor)):
     """Receive Stripe webhook events and update invoices/subscriptions accordingly.
 
     This endpoint verifies Stripe signatures when STRIPE_WEBHOOK_SECRET is set and the
@@ -193,7 +208,14 @@ async def stripe_webhook(request: Request):
         db = None
 
     try:
-        await process_stripe_event(db, payload)
+        # If the injected `processor` is not a callable (for example when the
+        # route function is invoked directly in unit tests and a FastAPI Depends
+        # marker is passed), resolve the processor via the dependency provider.
+        if not callable(processor):
+            processor = await get_stripe_event_processor()
+
+        # Use the injected processor (tests may override this dependency to provide a fake)
+        await processor(db, payload)
         return {"status": "ok"}
     except HTTPException:
         raise
