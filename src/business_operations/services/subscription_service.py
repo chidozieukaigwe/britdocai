@@ -14,9 +14,14 @@ logger = logging.getLogger("business.operations.subscription")
 class SubscriptionService:
     """Service for managing subscriptions and quota reservations"""
 
-    def __init__(self):
-        # Delay obtaining the database until needed to avoid requiring infrastructure at import time
-        self._db = None
+    def __init__(self, db: Optional[object] = None):
+        # Allow optional DB injection for tests or callers who manage the DatabaseService.
+        # If not provided, we lazily obtain the DB from get_database_service() when needed.
+        self._db = db
+
+    def set_db(self, db: object):
+        """Set/override the underlying database instance (used in tests)."""
+        self._db = db
 
     def _get_db(self):
         """Return the database object if available, otherwise None."""

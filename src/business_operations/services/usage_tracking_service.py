@@ -88,20 +88,23 @@ class UsageTrackingService:
                 "$setOnInsert": set_on_insert,
             }
 
-            # Attempt single atomic upsert+increment. This should be the common path and reduce race windows.
-            result = await db.quota_limits.find_one_and_update(
+            # Attempt single atomic update+increment. Use update_one and inspect UpdateResult to avoid ambiguous driver behaviour.
+            update_result = await db.quota_limits.update_one(
                 atomic_filter,
                 upsert_update,
                 upsert=True,
-                return_document=ReturnDocument.AFTER,
             )
 
-            if result:
-                return {
-                    "allowed": True,
-                    "limit": result.get("limit_value"),
-                    "current_usage": result.get("current_usage"),
-                }
+            # If the update either upserted a new doc or modified/matched an existing one, fetch the resulting doc.
+            if getattr(update_result, "upserted_id", None) is not None or getattr(update_result, "modified_count", 0) > 0 or getattr(update_result, "matched_count", 0) > 0:
+                # fetch latest
+                result = await db.quota_limits.find_one(query)
+                if result:
+                    return {
+                        "allowed": True,
+                        "limit": result.get("limit_value"),
+                        "current_usage": result.get("current_usage"),
+                    }
 
             # If we didn't get a result, re-check the existing document to determine outcome.
             existing = await db.quota_limits.find_one(query)
@@ -303,7 +306,7 @@ class UsageTrackingService:
 
     def _get_current_billing_cycle(self) -> str:
         """Get current billing cycle in YYYY-MM format"""
-        now = datetime.now()
+        now = datetime.now(timezone.utc)
         return now.strftime("%Y-%m")
 
     async def record_api_call(self, user_id: str, route: str = None, metadata: Optional[Dict[str, Any]] = None) -> Optional[UsageRecord]:
