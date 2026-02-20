@@ -180,3 +180,77 @@ async def test_webhook_invalid_signature_returns_400(monkeypatch):
 
     assert exc.value.status_code == 400
     assert exc.value.detail == 'invalid webhook signature'
+
+
+@pytest.mark.asyncio
+async def test_webhook_idempotent_double_post():
+    """Posting the same invoice.payment_succeeded webhook twice should only create a
+    single payment_attempt record (idempotency by transaction id).
+    """
+    db = DummyDB()
+    invoice = {'_id': 'inv-idem', 'invoice_number': 'INV-IDEM', 'user_id': 'u-idem', 'billing_cycle': '2026-02', 'status': 'due', 'payment_attempts': []}
+    db.billing_invoices._docs.append(invoice)
+
+    event = {
+        'type': 'invoice.payment_succeeded',
+        'data': {'object': {'id': 'tx_id_1', 'metadata': {'invoice_number': 'INV-IDEM', 'user_id': 'u-idem', 'billing_cycle': '2026-02'}}}
+    }
+
+    with patch('ocr_engine.config.dependencies.get_database_service', return_value=SimpleNamespace(database=db)):
+        req = DummyRequest(event)
+        res = await stripe_webhook(req)
+        assert res['status'] == 'ok'
+
+        # Repost the exact same webhook payload (simulating Stripe retry)
+        res2 = await stripe_webhook(req)
+        assert res2['status'] == 'ok'
+
+    updated = db.billing_invoices._docs[0]
+    # Only a single payment attempt should have been recorded
+    assert len(updated['payment_attempts']) == 1
+    assert updated['payment_attempts'][0]['transaction_id'] == 'tx_id_1'
+
+
+@pytest.mark.asyncio
+async def test_payment_failed_triggers_notification():
+    """When invoice.payment_failed is received the invoice stays 'due' and
+    NotificationService.notify_payment_failed is called with the expected args.
+    """
+    db = DummyDB()
+    invoice = {'_id': 'inv-fail-notify', 'invoice_number': 'INV-NOTIFY', 'user_id': 'user-notify', 'billing_cycle': '2026-02', 'status': 'due', 'payment_attempts': []}
+    db.billing_invoices._docs.append(invoice)
+
+    event = {
+        'type': 'invoice.payment_failed',
+        'data': {'object': {'id': 'tx_fail_1', 'metadata': {'invoice_number': 'INV-NOTIFY', 'user_id': 'user-notify', 'billing_cycle': '2026-02'}}}
+    }
+
+    calls = []
+
+    class FakeNotif:
+        async def notify_payment_failed(self, user_id, invoice_number, attempt_number, amount, error):
+            calls.append({
+                'user_id': user_id,
+                'invoice_number': invoice_number,
+                'attempt_number': attempt_number,
+                'amount': amount,
+                'error': error,
+            })
+
+    # Patch the DB and the NotificationService used inside webhook_service
+    with patch('ocr_engine.config.dependencies.get_database_service', return_value=SimpleNamespace(database=db)), \
+         patch('business_operations.services.webhook_service.NotificationService', new=lambda: FakeNotif()):
+        req = DummyRequest(event)
+        res = await stripe_webhook(req)
+
+    assert res['status'] == 'ok'
+    updated = db.billing_invoices._docs[0]
+    assert updated['status'] == 'due'
+    assert len(updated['payment_attempts']) == 1
+
+    # Ensure notification was sent once with expected values
+    assert len(calls) == 1
+    call = calls[0]
+    assert call['user_id'] == 'user-notify'
+    assert call['invoice_number'] == 'INV-NOTIFY'
+    assert isinstance(call['attempt_number'], int)
