@@ -17,21 +17,26 @@ class StripeGateway:
     STRIPE_WEBHOOK_SECRET. For tests we mock the stripe module.
     """
 
-    def __init__(self, api_key: str = None):
+    def __init__(self, api_key: Optional[str] = None) -> None:
         self.api_key = api_key or os.getenv('STRIPE_SECRET_KEY')
         # Lazy import to make tests easier to monkeypatch
-        self._stripe = None
+        self._stripe: Optional[Any] = None
 
-    def _get_stripe(self):
+    def _get_stripe(self) -> Optional[Any]:
+        """Return the imported stripe module (cached) or None if not available.
+
+        We purposely only catch ImportError here so unrelated exceptions bubble up during
+        SDK initialization (which tests can surface).
+        """
         if not self.api_key:
             logger.warning("Stripe API key missing; cannot initialize Stripe SDK")
             return None
         if self._stripe is None:
             try:
-                import stripe
+                import stripe  # type: ignore
                 stripe.api_key = self.api_key
                 self._stripe = stripe
-            except Exception as e:
+            except ImportError as e:
                 logger.warning(f"Stripe module not available: {e}")
                 self._stripe = None
         return self._stripe
@@ -96,6 +101,7 @@ class StripeGateway:
             intent_data = self._build_intent_payload(user_id, amount, currency, payment_method, customer_id, metadata)
             request_opts: Dict[str, Any] = {'idempotency_key': idempotency_key or f"pi_{user_id}_{uuid.uuid4().hex}"}
 
+            # Create a PaymentIntent (tests may stub stripe.PaymentIntent.create)
             intent = stripe.PaymentIntent.create(**intent_data, **request_opts)
             status, tx = self._extract_intent_fields(intent)
 
@@ -105,8 +111,19 @@ class StripeGateway:
             return {"success": False, "transaction_id": tx, "error": f"unexpected_status:{status}"}
 
         except Exception as exc:  # pragma: no cover - defensive guard to avoid leaking stripe exceptions
-            # Stripe errors may have code/message attributes; fall back to str(exc)
-            error_code = getattr(exc, 'code', None) or getattr(exc, 'user_message', None)
-            message = error_code or str(exc)
+            # If stripe SDK defined a specific error type, try to extract human-friendly info
+            try:
+                stripe_error_cls = getattr(self._stripe or stripe, 'error', None)
+                StripeError = getattr(stripe_error_cls, 'StripeError') if stripe_error_cls is not None else None
+            except Exception:
+                StripeError = None
+
+            if StripeError is not None and isinstance(exc, StripeError):
+                # StripeError often contains .user_message or .code
+                error_code = getattr(exc, 'code', None) or getattr(exc, 'user_message', None)
+                message = error_code or str(exc)
+            else:
+                message = str(exc)
+
             logger.exception(f"Stripe charge failed: {message}")
             return {"success": False, "transaction_id": None, "error": message}
