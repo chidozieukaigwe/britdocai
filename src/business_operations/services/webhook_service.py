@@ -44,6 +44,12 @@ async def process_stripe_event(db: Any, payload: Dict[str, Any]) -> None:
                 )
 
             if invoice:
+                # Idempotency: skip if we already have an attempt with the same transaction id
+                existing_attempts = invoice.get('payment_attempts', []) or []
+                if any(a.get('transaction_id') == tx_id for a in existing_attempts if a):
+                    logger.debug(f"Duplicate webhook received for tx {tx_id}; skipping duplicate recording")
+                    return
+
                 attempt = {'timestamp': now, 'success': True, 'transaction_id': tx_id, 'error': None}
                 await db.billing_invoices.update_one({'_id': invoice['_id']}, {'$push': {'payment_attempts': attempt}, '$set': {'status': 'paid'}})
                 try:
@@ -67,6 +73,12 @@ async def process_stripe_event(db: Any, payload: Dict[str, Any]) -> None:
             if not invoice and user_id:
                 invoice = await db.billing_invoices.find_one({'user_id': user_id, 'billing_cycle': metadata.get('billing_cycle')})
             if invoice:
+                # Idempotency: skip if we already have an attempt with the same transaction id
+                existing_attempts = invoice.get('payment_attempts', []) or []
+                if any(a.get('transaction_id') == tx_id for a in existing_attempts if a):
+                    logger.debug(f"Duplicate webhook received for tx {tx_id}; skipping duplicate failure recording")
+                    return
+
                 attempt_number = len(invoice.get('payment_attempts', []) or []) + 1
                 attempt = {'timestamp': now, 'success': False, 'transaction_id': tx_id, 'error': 'payment_failed', 'attempt_number': attempt_number}
                 await db.billing_invoices.update_one({'_id': invoice['_id']}, {'$push': {'payment_attempts': attempt}, '$set': {'status': 'due'}})
