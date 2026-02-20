@@ -7,13 +7,9 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-# Lazy safe fallback for the active-user dependency to avoid import-time circulars in some tests.
-# Keep this minimal: if the real dependency cannot be imported, the placeholder returns None.
-try:
-    from user_management.auth.auth import get_current_active_user  # type: ignore
-except Exception:
-    async def get_current_active_user() -> Optional[Any]:
-        return None
+# Import the real active-user dependency used by route-level dependencies.
+# Do not provide a silent fallback here; tests should patch the same symbol used by the routes.
+from user_management.auth.auth import get_current_active_user  # type: ignore
 
 
 def _extract_user_id(possible_user: Optional[Any]) -> Optional[str]:
@@ -55,6 +51,7 @@ async def require_api_quota(request: Request, current_user: Optional[Any] = Depe
     if not user_id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
 
+    # Ask subscription service to reserve 1 API call
     reserve = await subscription_service.check_and_reserve_api_calls(str(user_id), calls=1)
 
     # Minimal debug information kept deliberately small
@@ -67,6 +64,7 @@ async def require_api_quota(request: Request, current_user: Optional[Any] = Depe
 
     tier = reserve.get("tier")
     if tier == "free":
+        # Free-tier users must upgrade when quota exceeded
         raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED,
                             detail="Free-tier quota exceeded. Upgrade to continue processing.")
 
@@ -76,4 +74,5 @@ async def require_api_quota(request: Request, current_user: Optional[Any] = Depe
         setattr(request.state, "api_quota_checked", True)
         return True
 
+    # If quota exceeded and policy denies overage, return 429
     raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="API quota exceeded")

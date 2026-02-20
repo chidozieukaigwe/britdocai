@@ -202,6 +202,61 @@ async def test_user_data(test_mongodb_client):
                             result = await test_mongodb_client.users.insert_one(user_doc)
                             user_id = str(result.inserted_id)
                             user_doc['_id'] = result.inserted_id
+
+                            # --- START: Seed subscription + quota_limits for E2E tests ---
+                            try:
+                                from datetime import datetime as _dt
+                                billing_cycle = _dt.now().strftime("%Y-%m")
+
+                                subscription_doc = {
+                                    "user_id": user_id,
+                                    "tier": "starter",
+                                    "monthly_quota_documents": 100,
+                                    "monthly_api_credits": 100,
+                                    "pending_overage_amount": 0.0,
+                                    "pending_overage_units": 0.0,
+                                    "created_at": _dt.now(),
+                                    "updated_at": _dt.now()
+                                }
+
+                                await test_mongodb_client.subscriptions.update_one(
+                                    {"user_id": user_id}, {"$set": subscription_doc}, upsert=True
+                                )
+
+                                quota_doc = {
+                                    "user_id": user_id,
+                                    "usage_type": "API_CALL",
+                                    "limit_value": 100,
+                                    "current_usage": 0,
+                                    "billing_cycle": billing_cycle,
+                                    "reset_date": _dt.now(),
+                                    "is_hard_limit": True
+                                }
+
+                                await test_mongodb_client.quota_limits.update_one(
+                                    {"user_id": user_id, "usage_type": "API_CALL", "billing_cycle": billing_cycle},
+                                    {"$set": quota_doc}, upsert=True
+                                )
+
+                                # Also seed DOCUMENT_PROCESSING quota to avoid page-count reservations failing
+                                doc_quota = {
+                                    "user_id": user_id,
+                                    "usage_type": "DOCUMENT_PROCESSING",
+                                    "limit_value": 100,
+                                    "current_usage": 0,
+                                    "billing_cycle": billing_cycle,
+                                    "reset_date": _dt.now(),
+                                    "is_hard_limit": True
+                                }
+                                await test_mongodb_client.quota_limits.update_one(
+                                    {"user_id": user_id, "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle},
+                                    {"$set": doc_quota}, upsert=True
+                                )
+                            except Exception:
+                                # Non-fatal for test setup; if seeding fails tests may still continue but could be flaky
+                                logger.warning("Failed to seed subscription/quota for test user; proceeding without explicit quota seed")
+                            # --- END: Seed subscription + quota_limits for E2E tests ---
+
                         except Exception:
                             # If cannot insert locally, leave _id None - many tests don't need it
                             user_id = None
@@ -245,6 +300,60 @@ async def test_user_data(test_mongodb_client):
     user_doc["_id"] = result.inserted_id
 
     logger.info(f"Test user created with ID: {user_id}")
+
+    # --- START: Seed subscription + quota_limits for E2E tests (fallback path) ---
+    try:
+        from datetime import datetime as _dt
+        billing_cycle = _dt.now().strftime("%Y-%m")
+
+        subscription_doc = {
+            "user_id": user_id,
+            "tier": "starter",
+            "monthly_quota_documents": 100,
+            "monthly_api_credits": 100,
+            "pending_overage_amount": 0.0,
+            "pending_overage_units": 0.0,
+            "created_at": _dt.now(),
+            "updated_at": _dt.now()
+        }
+
+        await test_mongodb_client.subscriptions.update_one(
+            {"user_id": user_id}, {"$set": subscription_doc}, upsert=True
+        )
+
+        quota_doc = {
+            "user_id": user_id,
+            "usage_type": "API_CALL",
+            "limit_value": 100,
+            "current_usage": 0,
+            "billing_cycle": billing_cycle,
+            "reset_date": _dt.now(),
+            "is_hard_limit": True
+        }
+
+        await test_mongodb_client.quota_limits.update_one(
+            {"user_id": user_id, "usage_type": "API_CALL", "billing_cycle": billing_cycle},
+            {"$set": quota_doc}, upsert=True
+        )
+
+        # Also seed DOCUMENT_PROCESSING quota to avoid page-count reservations failing
+        doc_quota = {
+            "user_id": user_id,
+            "usage_type": "DOCUMENT_PROCESSING",
+            "limit_value": 100,
+            "current_usage": 0,
+            "billing_cycle": billing_cycle,
+            "reset_date": _dt.now(),
+            "is_hard_limit": True
+        }
+        await test_mongodb_client.quota_limits.update_one(
+            {"user_id": user_id, "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle},
+            {"$set": doc_quota}, upsert=True
+        )
+
+    except Exception:
+        logger.warning("Failed to seed subscription/quota for fallback test user; proceeding without explicit quota seed")
+    # --- END: Seed subscription + quota_limits for E2E tests ---
 
     # Convert to UserDB for use in tests
     user_db = UserService._convert_mongo_doc_to_userdb(user_doc)

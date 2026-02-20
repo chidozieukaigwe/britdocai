@@ -87,7 +87,7 @@ class UsageTrackingService:
                 if limit_value is not None and is_hard and quantity > float(limit_value):
                     return {"allowed": False, "limit": limit_value}
 
-            # Build upsert update with subscription-derived values (or permissive defaults)
+            # Build set_on_insert doc
             set_on_insert = {
                 "reset_date": datetime.now(timezone.utc) + timedelta(days=30),
                 "is_hard_limit": is_hard,
@@ -97,74 +97,191 @@ class UsageTrackingService:
             else:
                 set_on_insert["limit_value"] = None
 
-            upsert_update = {
-                "$inc": {"current_usage": quantity},
-                "$setOnInsert": set_on_insert,
-            }
+            # --- NEW: Pre-check that a quota_limits document exists (with short retries).
+            # If the quota_limits doc is missing while subscription exists, we conservatively
+            # deny reservations until the quota record is seeded by the subscription updater.
+            try:
+                import asyncio as _asyncio
+                quota_exists = await db.quota_limits.find_one(query)
+                if quota_exists is None:
+                    # short retry loop for quota document appearance
+                    for _q_attempt in range(50):
+                        await _asyncio.sleep(0.02)
+                        quota_exists = await db.quota_limits.find_one(query)
+                        if quota_exists is not None:
+                            break
+                if quota_exists is None:
+                    logger.warning(f"Quota limits for user {user_id} not present yet; denying reservation to avoid over-allocation")
+                    return {"allowed": False, "limit": limit_value}
+            except Exception:
+                # If anything goes wrong checking quota existence, conservatively deny
+                logger.warning(f"Error while checking quota_limits existence for user {user_id}; denying reservation")
+                return {"allowed": False, "limit": limit_value}
 
-            # Primary strategy: single atomic update_one with a conditional filter that only
-            # matches documents where incrementing by `quantity` would keep usage within limits,
-            # or where limits are soft/unset. Use upsert=True so we create the record when missing.
-            atomic_filter = {
-                **query,
-                "$or": [
-                    {"limit_value": None},
-                    {"is_hard_limit": False},
-                    {"current_usage": {"$lte": (limit_value if limit_value is not None else float('inf')) - quantity}},
-                ],
-            }
-
-            max_attempts = 5
-            for attempt in range(max_attempts):
+            # --- Robust atomic path: try conditional update_one first, then fallback to safe create+conditional update by _id ---
+            try:
+                # Ensure a unique index on (user_id, usage_type, billing_cycle) is best-effort
                 try:
-                    result = await db.quota_limits.update_one(atomic_filter, upsert_update, upsert=True)
-                except Exception as e:
-                    # Transient DB error; back off and retry
-                    logger.warning(f"Transient DB write error on check_and_reserve attempt {attempt + 1}: {e}")
-                    await __import__('asyncio').sleep(0.01 * (attempt + 1))
-                    continue
+                    await db.quota_limits.create_index([
+                        ("user_id", 1), ("usage_type", 1), ("billing_cycle", 1)
+                    ], unique=True)
+                except Exception:
+                    pass
 
-                # Motor/PyMongo UpdateResult: success if matched_count==1 or upserted_id is present
-                upserted = getattr(result, 'upserted_id', None)
-                matched = getattr(result, 'matched_count', 0)
+                from pymongo.errors import DuplicateKeyError
 
-                if matched == 1 or upserted is not None:
-                    # Fetch the updated document to return current_usage/limit
-                    updated = await db.quota_limits.find_one(query)
-                    if updated:
-                        return {"allowed": True, "limit": updated.get("limit_value"), "current_usage": updated.get("current_usage")}
-                    else:
-                        # Unexpected but treat as allowed (fail-open on read)
-                        return {"allowed": True}
+                max_attempts = 5
 
-                # If we did not match/update, it's either because the condition failed (would exceed limit)
-                # or a race occurred. Re-check the existing quota doc.
+                # If the underlying driver exposes a client and supports sessions/transactions,
+                # prefer a transactionally-seeded + conditional increment path to avoid race windows
+                # where a concurrent subscription upsert may be seeding quota_limits.
+                client = getattr(db, 'client', None)
+                if client is not None:
+                    try:
+                        # motor/pymongo: start_session returns a session object usable as async context manager
+                        async with client.start_session() as session:
+                            try:
+                                async with session.start_transaction():
+                                    # Within a transaction: ensure quota_limits exists and perform conditional increment
+                                    quota_doc = await db.quota_limits.find_one(query, session=session)
+                                    if quota_doc is None:
+                                        # Create the quota_limits doc with set_on_insert values
+                                        seed_doc = {
+                                            "user_id": query.get("user_id"),
+                                            "usage_type": query.get("usage_type"),
+                                            "billing_cycle": query.get("billing_cycle"),
+                                            "limit_value": float(limit_value) if limit_value is not None else None,
+                                            "is_hard_limit": is_hard,
+                                            "current_usage": 0,
+                                            "reset_date": set_on_insert["reset_date"],
+                                        }
+                                        await db.quota_limits.insert_one(seed_doc, session=session)
+                                        quota_doc = seed_doc
+
+                                    # Now attempt conditional increment inside the transaction
+                                    conditional_filter = {
+                                        **query,
+                                        "$or": [
+                                            {"limit_value": None},
+                                            {"is_hard_limit": False},
+                                            {"current_usage": {"$lte": (quota_doc.get("limit_value") if quota_doc.get("limit_value") is not None else float('inf')) - quantity}}
+                                        ]
+                                    }
+
+                                    res = await db.quota_limits.update_one(conditional_filter, {"$inc": {"current_usage": quantity}}, session=session)
+                                    if getattr(res, 'matched_count', 0) == 1:
+                                        after = await db.quota_limits.find_one(query, session=session)
+                                        return {"allowed": True, "limit": after.get("limit_value"), "current_usage": after.get("current_usage")}
+
+                                    # Could not increment due to capacity
+                                    after = await db.quota_limits.find_one(query, session=session)
+                                    return {"allowed": False, "limit": after.get("limit_value"), "current_usage": after.get("current_usage")}
+                            except Exception:
+                                # If transaction fails, fall through to non-transactional path below
+                                pass
+                    except Exception:
+                        # If sessions are not supported or client doesn't provide async context manager,
+                        # continue to non-transactional path below
+                        pass
+
+                for attempt in range(max_attempts):
+                    try:
+                        # Conditional filter to allow increment only when there's capacity
+                        conditional_filter = {
+                            **query,
+                            "$or": [
+                                {"limit_value": None},
+                                {"is_hard_limit": False},
+                                {"current_usage": {"$lte": (limit_value if limit_value is not None else float('inf')) - quantity}}
+                            ]
+                        }
+
+                        # Try to atomically increment existing quota doc using update_one (respects conditional filter in FakeDB)
+                        try:
+                            res = await db.quota_limits.update_one(conditional_filter, {"$inc": {"current_usage": quantity}}, upsert=False)
+                        except Exception:
+                            res = None
+
+                        if res is not None and getattr(res, 'matched_count', 0) == 1:
+                            after = await db.quota_limits.find_one(query)
+                            return {"allowed": True, "limit": after.get("limit_value"), "current_usage": after.get("current_usage")}
+
+                        # Fallback: try find_one_and_update without upsert (some drivers support this atomically)
+                        try:
+                            updated = await db.quota_limits.find_one_and_update(
+                                conditional_filter,
+                                {"$inc": {"current_usage": quantity}},
+                                return_document=ReturnDocument.AFTER,
+                                upsert=False,
+                            )
+                        except Exception:
+                            updated = None
+
+                        if updated is not None:
+                            return {"allowed": True, "limit": updated.get("limit_value"), "current_usage": updated.get("current_usage")}
+
+                        # No existing doc matched capacity. Attempt safe creation then conditional increment by _id.
+                        base_filter = {**query}
+                        set_on_insert_doc = {
+                            "user_id": query.get("user_id"),
+                            "usage_type": query.get("usage_type"),
+                            "billing_cycle": query.get("billing_cycle"),
+                            "limit_value": float(limit_value) if limit_value is not None else None,
+                            "is_hard_limit": is_hard,
+                            "current_usage": 0,
+                            "reset_date": set_on_insert["reset_date"],
+                        }
+
+                        try:
+                            created = await db.quota_limits.find_one_and_update(
+                                base_filter,
+                                {"$setOnInsert": set_on_insert_doc},
+                                upsert=True,
+                                return_document=ReturnDocument.AFTER,
+                            )
+                        except Exception:
+                            created = None
+
+                        if created is not None and created.get("_id") is not None:
+                            try:
+                                incr_res = await db.quota_limits.update_one(
+                                    {"_id": created.get("_id"), "current_usage": {"$lte": (created.get("limit_value") if created.get("limit_value") is not None else float('inf')) - quantity}},
+                                    {"$inc": {"current_usage": quantity}}
+                                )
+                            except Exception:
+                                incr_res = None
+
+                            if incr_res is not None and getattr(incr_res, 'matched_count', 0) == 1:
+                                after = await db.quota_limits.find_one(query)
+                                return {"allowed": True, "limit": after.get("limit_value"), "current_usage": after.get("current_usage")}
+
+                            # Could not increment due to capacity
+                            after = await db.quota_limits.find_one(query)
+                            return {"allowed": False, "limit": after.get("limit_value"), "current_usage": after.get("current_usage")}
+
+                    except Exception as e:
+                        logger.warning(f"Transient DB write error on atomic check_and_reserve attempt {attempt + 1}: {e}")
+                        # Be conservative on DB errors: deny to avoid over-allocation
+                        return {"allowed": False, "error": str(e)}
+
+                # If we've exhausted attempts, fetch existing and make conservative decision
                 existing = await db.quota_limits.find_one(query)
                 if existing:
                     projected = existing.get("current_usage", 0) + quantity
                     if existing.get("is_hard_limit", True) and existing.get("limit_value") is not None and projected > existing.get("limit_value"):
                         return {"allowed": False, "limit": existing.get("limit_value"), "current_usage": existing.get("current_usage", 0)}
-                    # soft limit or unset -> allow but return current state
                     return {"allowed": True, "limit": existing.get("limit_value"), "current_usage": existing.get("current_usage", 0)}
 
-                # Nothing exists yet; retry a few times (another concurrent upsert may be in-flight)
-                await __import__('asyncio').sleep(0.01 * (attempt + 1))
+                return {"allowed": False, "limit": limit_value}
 
-            # Final fallback: re-check and decide conservatively
-            existing = await db.quota_limits.find_one(query)
-            if existing:
-                projected = existing.get("current_usage", 0) + quantity
-                if existing.get("is_hard_limit", True) and existing.get("limit_value") is not None and projected > existing.get("limit_value"):
-                    return {"allowed": False, "limit": existing.get("limit_value"), "current_usage": existing.get("current_usage", 0)}
-                return {"allowed": True, "limit": existing.get("limit_value"), "current_usage": existing.get("current_usage", 0)}
-
-            # As last resort, deny to avoid over-allocation
-            return {"allowed": False, "limit": limit_value}
+            except Exception as e:
+                logger.warning(f"Transient DB write error on atomic check_and_reserve: {e}")
+                return {"allowed": False, "error": str(e)}
 
         except Exception as e:
             logger.error(f"Quota check_and_reserve failed: {e}")
-            # Fail open for reliability
-            return {"allowed": True, "error": str(e)}
+            # Fail closed by default to avoid over-allocation
+            return {"allowed": False, "error": str(e)}
 
     async def track_usage(self,
                           user_id: str,

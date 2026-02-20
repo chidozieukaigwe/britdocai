@@ -49,6 +49,33 @@ class TestFullPipelineE2E:
 
         # ===== 2. UPLOAD INVOICE =====
         print("2. Uploading invoice...")
+        # Ensure subscription + quota_limits exist for this test user to avoid free-tier denial during E2E runs
+        try:
+            from datetime import datetime as _dt
+            billing_cycle = _dt.now().strftime("%Y-%m")
+            # Upsert subscription to be safe (tests may run in isolated DBs)
+            await test_mongodb_client.subscriptions.update_one(
+                {"user_id": test_user_data['user_id']},
+                {"$set": {"user_id": test_user_data['user_id'], "tier": "starter", "monthly_quota_documents": 100, "monthly_api_credits": 1000}},
+                upsert=True
+            )
+
+            # Seed quota_limits for DOCUMENT_PROCESSING and API_CALL to guarantee availability
+            await test_mongodb_client.quota_limits.update_one(
+                {"user_id": test_user_data['user_id'], "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle},
+                {"$set": {"user_id": test_user_data['user_id'], "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle, "limit_value": 100, "current_usage": 0, "reset_date": None}},
+                upsert=True
+            )
+
+            await test_mongodb_client.quota_limits.update_one(
+                {"user_id": test_user_data['user_id'], "usage_type": "API_CALL", "billing_cycle": billing_cycle},
+                {"$set": {"user_id": test_user_data['user_id'], "usage_type": "API_CALL", "billing_cycle": billing_cycle, "limit_value": 1000, "current_usage": 0, "reset_date": None}},
+                upsert=True
+            )
+        except Exception:
+            # Non-fatal for test; if seeding fails the test will proceed and likely fail with quota errors
+            pass
+
         files = {'file': ('test_invoice.pdf', pdf_content, 'application/pdf')}
 
         print(f"File size: {len(pdf_content)} bytes")
@@ -197,6 +224,31 @@ class TestFullPipelineE2E:
         """
         print(f"\n=== Testing Consolidated Response Structure ===")
         print(f"Test user: {test_user_data['email']}")
+
+        # ===== Ensure subscription + quota limits exist (seed for deterministic E2E) =====
+        try:
+            from datetime import datetime as _dt
+            billing_cycle = _dt.now().strftime("%Y-%m")
+            await test_mongodb_client.subscriptions.update_one(
+                {"user_id": test_user_data['user_id']},
+                {"$set": {"user_id": test_user_data['user_id'], "tier": "starter", "monthly_quota_documents": 100, "monthly_api_credits": 1000}},
+                upsert=True
+            )
+
+            await test_mongodb_client.quota_limits.update_one(
+                {"user_id": test_user_data['user_id'], "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle},
+                {"$set": {"user_id": test_user_data['user_id'], "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle, "limit_value": 100, "current_usage": 0, "reset_date": None}},
+                upsert=True
+            )
+
+            await test_mongodb_client.quota_limits.update_one(
+                {"user_id": test_user_data['user_id'], "usage_type": "API_CALL", "billing_cycle": billing_cycle},
+                {"$set": {"user_id": test_user_data['user_id'], "usage_type": "API_CALL", "billing_cycle": billing_cycle, "limit_value": 1000, "current_usage": 0, "reset_date": None}},
+                upsert=True
+            )
+        except Exception:
+            # Non-fatal for test; if seeding fails the test will proceed and likely fail with quota errors
+            pass
 
         # ===== 1. GENERATE COMPREHENSIVE UK INVOICE PDF =====
         print("1. Generating comprehensive UK invoice PDF...")
@@ -578,6 +630,30 @@ class TestFullPipelineE2E:
         """
         print(f"\n=== Testing Consolidated Response Edge Cases ===")
 
+        # ===== Ensure subscription + quota limits exist (seed for deterministic E2E) =====
+        try:
+            from datetime import datetime as _dt
+            billing_cycle = _dt.now().strftime("%Y-%m")
+            await test_mongodb_client.subscriptions.update_one(
+                {"user_id": test_user_data['user_id']},
+                {"$set": {"user_id": test_user_data['user_id'], "tier": "starter", "monthly_quota_documents": 100, "monthly_api_credits": 1000}},
+                upsert=True
+            )
+
+            await test_mongodb_client.quota_limits.update_one(
+                {"user_id": test_user_data['user_id'], "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle},
+                {"$set": {"user_id": test_user_data['user_id'], "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle, "limit_value": 100, "current_usage": 0, "reset_date": None}},
+                upsert=True
+            )
+
+            await test_mongodb_client.quota_limits.update_one(
+                {"user_id": test_user_data['user_id'], "usage_type": "API_CALL", "billing_cycle": billing_cycle},
+                {"$set": {"user_id": test_user_data['user_id'], "usage_type": "API_CALL", "billing_cycle": billing_cycle, "limit_value": 1000, "current_usage": 0, "reset_date": None}},
+                upsert=True
+            )
+        except Exception:
+            pass
+
         # ===== TEST 1: MINIMAL INVOICE =====
         print("1. Testing with minimal UK invoice...")
 
@@ -700,6 +776,30 @@ class TestFullPipelineE2E:
     ):
         """Test processing of multi-page invoice"""
         print("\n=== Testing multi-page invoice processing ===")
+
+        # ===== Ensure subscription + quota limits exist (seed for deterministic E2E) =====
+        try:
+            from datetime import datetime as _dt
+            billing_cycle = _dt.now().strftime("%Y-%m")
+            await test_mongodb_client.subscriptions.update_one(
+                {"user_id": test_user_data['user_id']},
+                {"$set": {"user_id": test_user_data['user_id'], "tier": "starter", "monthly_quota_documents": 100, "monthly_api_credits": 1000}},
+                upsert=True
+            )
+
+            await test_mongodb_client.quota_limits.update_one(
+                {"user_id": test_user_data['user_id'], "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle},
+                {"$set": {"user_id": test_user_data['user_id'], "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle, "limit_value": 100, "current_usage": 0, "reset_date": None}},
+                upsert=True
+            )
+
+            await test_mongodb_client.quota_limits.update_one(
+                {"user_id": test_user_data['user_id'], "usage_type": "API_CALL", "billing_cycle": billing_cycle},
+                {"$set": {"user_id": test_user_data['user_id'], "usage_type": "API_CALL", "billing_cycle": billing_cycle, "limit_value": 1000, "current_usage": 0, "reset_date": None}},
+                upsert=True
+            )
+        except Exception:
+            pass
 
         # ===== 1. CREATE MULTI-PAGE PDF =====
         print("1. Creating multi-page PDF invoice...")
