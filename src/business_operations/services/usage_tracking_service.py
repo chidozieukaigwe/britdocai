@@ -111,7 +111,27 @@ class UsageTrackingService:
                                 "limit": result.get("limit_value"),
                                 "current_usage": result.get("current_usage"),
                             }
-                        # If no result, fallthrough to fallback behaviour
+
+                        # If find_one_and_update returned None, it means the atomic_filter didn't match (e.g. would exceed hard limit)
+                        # Re-fetch existing quota doc and decide conservatively: deny for hard limits, allow for soft/unlimited.
+                        existing = await db.quota_limits.find_one(query)
+                        if existing:
+                            limit_val = existing.get("limit_value")
+                            is_hard_existing = existing.get("is_hard_limit", True)
+                            projected = existing.get("current_usage", 0) + quantity
+                            if is_hard_existing and limit_val is not None and projected > limit_val:
+                                return {"allowed": False, "limit": limit_val, "current_usage": existing.get("current_usage", 0)}
+                            # Soft limit or unlimited -> allow but report current usage
+                            return {"allowed": True, "limit": limit_val, "current_usage": existing.get("current_usage", 0)}
+
+                        # No existing doc found after atomic attempt -> retry (likely a race / duplicate key occurred)
+                        if attempt < max_retries - 1:
+                            await __import__('asyncio').sleep(0.02 * (attempt + 1))
+                            continue
+                        # As last resort, be conservative and deny when subscription is hard-limited
+                        if is_hard and limit_value is not None:
+                            return {"allowed": False, "limit": limit_value}
+                        return {"allowed": True, "limit": limit_value, "current_usage": 0}
 
                     # Fallback to update_one/upsert path for real drivers
                     update_result = await db.quota_limits.update_one(
@@ -131,8 +151,25 @@ class UsageTrackingService:
                                 "current_usage": result.get("current_usage"),
                             }
 
-                    # If update did not apply, we'll break to the existing checks below
-                    break
+                    # If update did not apply (no match), re-check existing doc and decide conservatively
+                    existing = await db.quota_limits.find_one(query)
+                    if existing:
+                        limit_val = existing.get("limit_value")
+                        is_hard_existing = existing.get("is_hard_limit", True)
+                        projected = existing.get("current_usage", 0) + quantity
+                        if is_hard_existing and limit_val is not None and projected > limit_val:
+                            return {"allowed": False, "limit": limit_val, "current_usage": existing.get("current_usage", 0)}
+                        return {"allowed": True, "limit": limit_val, "current_usage": existing.get("current_usage", 0)}
+
+                    # If update did not apply and no existing doc, possibly a race; retry a few times
+                    if attempt < max_retries - 1:
+                        await __import__('asyncio').sleep(0.02 * (attempt + 1))
+                        continue
+
+                    # As a last resort, allow if not hard-limited
+                    if is_hard and limit_value is not None:
+                        return {"allowed": False, "limit": limit_value}
+                    return {"allowed": True, "limit": limit_value, "current_usage": 0}
 
                 except Exception as e:
                     # If it's likely a duplicate key or transient write error, retry a few times before failing over
@@ -149,9 +186,10 @@ class UsageTrackingService:
                 limit_val = existing.get("limit_value")
                 is_hard_existing = existing.get("is_hard_limit", True)
                 projected = existing.get("current_usage", 0) + quantity
-                allowed = not is_hard_existing
+                if is_hard_existing and limit_val is not None and projected > limit_val:
+                    return {"allowed": False, "limit": limit_val, "current_usage": existing.get("current_usage", 0)}
                 return {
-                    "allowed": allowed,
+                    "allowed": True,
                     "limit": limit_val,
                     "current_usage": existing.get("current_usage", 0),
                 }
