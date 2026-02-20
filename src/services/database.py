@@ -51,6 +51,10 @@ class DatabaseService:
         self.training_data_batches = self.database.training_data_batches
         self.gdpr_audit_logs = self.database.gdpr_audit_logs
 
+        # Expose underlying client for integration tests and transaction checks
+        # Motor/PyMongo expose the client differently; provide a simple alias.
+        self.client = getattr(self.database, 'client', None)
+
         # Strict Motor sanity checks: ensure core collections expose async methods as expected
         # Fail fast to catch incorrect DB driver/config early (short-term enforcement)
         # When running under pytest (unit tests) many test doubles will not be real async

@@ -14,22 +14,82 @@ logger = logging.getLogger("business.operations.usage")
 class UsageTrackingService:
     """Service for tracking usage and enforcing quotas"""
 
-    def __init__(self):
+    def __init__(self, db_service: Optional[object] = None):
         self.unit_pricing = {
             UsageType.PAGE_PROCESSING: Decimal('0.10'),  # $0.10 per page
             UsageType.DOCUMENT_PROCESSING: Decimal('0.50'),  # $0.50 per document
             UsageType.API_CALL: Decimal('0.01'),  # $0.01 per API call
             UsageType.STORAGE: Decimal('0.02'),  # $0.02 per MB per month
         }
+        # Optional injected DB service (used by tests / integration fakes). When provided,
+        # methods will use this DB instead of the global get_database_service().database.
+        self._injected_db_service = db_service
 
-    async def check_and_reserve(self, user_id: str, usage_type: UsageType, quantity: float) -> Dict[str, Any]:
+    async def _get_db(self):
+        """Return an object exposing the DB collections.
+
+        If a db_service was injected at construction, return it directly. Otherwise
+        fall back to the application global DatabaseService provided by the
+        dependencies bootstrap.
+        """
+        if self._injected_db_service is not None:
+            return self._injected_db_service
+        from ocr_engine.config.dependencies import get_database_service
+        return get_database_service().database
+
+    async def check_and_reserve(self, user_id: str, *args, usage_type: Optional[UsageType] = None, quantity: Optional[float] = None) -> Dict[str, Any]:
         """Atomically check quota and reserve (increment) usage for a billing cycle.
 
         Returns a dict with keys: allowed (bool), limit (optional), current_usage (optional), error (optional)
         """
         try:
-            from ocr_engine.config.dependencies import get_database_service
-            db = get_database_service().database
+            # Normalize positional vs keyword arguments to support both calling conventions
+            # - (user_id, UsageType, quantity)
+            # - (user_id, quantity, usage_type='document')  (used by some tests)
+            if args:
+                # If usage_type not provided as kwarg, assume first positional may be usage_type
+                if usage_type is None:
+                    if len(args) >= 1:
+                        usage_type = args[0]
+                # If quantity not provided as kwarg, look for it in positional args
+                if quantity is None:
+                    if len(args) >= 2:
+                        quantity = args[1]
+                    elif len(args) == 1 and isinstance(args[0], (int, float)):
+                        # Single positional numeric arg likely represents quantity in test calls
+                        quantity = args[0]
+
+            # Coerce usage_type from string to UsageType enum when needed
+            if isinstance(usage_type, str):
+                try:
+                    # Match by name or value (case-insensitive)
+                    found = None
+                    for member in UsageType:
+                        if member.name.lower() == usage_type.lower() or str(member.value).lower() == usage_type.lower():
+                            found = member
+                            break
+                    if found is not None:
+                        usage_type = found
+                    else:
+                        # Last resort: try map common names
+                        mapping = {
+                            'document': UsageType.DOCUMENT_PROCESSING,
+                            'documents': UsageType.DOCUMENT_PROCESSING,
+                            'page': UsageType.PAGE_PROCESSING,
+                            'page_processing': UsageType.PAGE_PROCESSING,
+                            'api': UsageType.API_CALL,
+                            'api_call': UsageType.API_CALL,
+                            'storage': UsageType.STORAGE,
+                        }
+                        usage_type = mapping.get(usage_type.lower(), usage_type)
+                except Exception:
+                    pass
+
+            # Ensure quantity has a numeric default
+            if quantity is None:
+                quantity = 0.0
+
+            db = await self._get_db()
 
             billing_cycle = self._get_current_billing_cycle()
             query = {
@@ -291,8 +351,7 @@ class UsageTrackingService:
                           metadata: Optional[Dict[str, Any]] = None) -> Optional[UsageRecord]:
         """Track usage and check quota limits"""
         try:
-            from ocr_engine.config.dependencies import get_database_service
-            db = get_database_service().database
+            db = await self._get_db()
 
 
             user = await db.users.find_one({"_id": user_id})
@@ -354,8 +413,7 @@ class UsageTrackingService:
     Dict[str, Any]:
         """Check if usage would exceed quota limits"""
         try:
-            from ocr_engine.config.dependencies import get_database_service
-            db = get_database_service().database
+            db = await self._get_db()
 
             billing_cycle = self._get_current_billing_cycle()
 
@@ -393,8 +451,7 @@ class UsageTrackingService:
     async def _update_quota_usage(self, user_id: str, usage_type: UsageType, quantity: float):
         """Update current usage in quota limits"""
         try:
-            from ocr_engine.config.dependencies import get_database_service
-            db = get_database_service().database
+            db = await self._get_db()
 
             billing_cycle = self._get_current_billing_cycle()
 
@@ -416,8 +473,7 @@ class UsageTrackingService:
     async def get_user_usage_summary(self, user_id: str, billing_cycle: Optional[str] = None) -> Dict[str, Any]:
         """Get usage summary for a user"""
         try:
-            from ocr_engine.config.dependencies import get_database_service
-            db = get_database_service().database
+            db = await self._get_db()
 
             if not billing_cycle:
                 billing_cycle = self._get_current_billing_cycle()
