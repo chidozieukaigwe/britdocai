@@ -3,7 +3,6 @@ import os
 from datetime import datetime
 from typing import Optional, Dict, Any
 
-from ocr_engine.config.dependencies import get_database_service
 from business_operations.models.subscription_models import Subscription, OverageRecord
 from business_operations.models.usage_models import UsageType
 from pymongo import ReturnDocument
@@ -28,6 +27,9 @@ class SubscriptionService:
         if self._db is not None:
             return self._db
         try:
+            # Import at runtime so tests that monkeypatch ocr_engine.config.dependencies.get_database_service
+            # are effective even when subscription_service was imported earlier.
+            from ocr_engine.config.dependencies import get_database_service
             self._db = get_database_service().database
             return self._db
         except Exception:
@@ -65,11 +67,13 @@ class SubscriptionService:
             quota_doc["subscription_updated_at"] = subscription_updated_at
         try:
             # Single upsert that both sets persistent fields and seeds on insert
-            await db.quota_limits.update_one(
+            # Use find_one_and_update with upsert for better compatibility with test fakes that implement this path
+            await db.quota_limits.find_one_and_update(
                 {"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle},
                 {"$set": {"limit_value": monthly_quota, "reset_date": self._billing_cycle_reset_date(billing_cycle), "is_hard_limit": True},
                  "$setOnInsert": quota_doc},
-                upsert=True
+                upsert=True,
+                return_document=ReturnDocument.AFTER,
             )
 
             # API calls quota
@@ -85,11 +89,12 @@ class SubscriptionService:
             }
             if subscription_updated_at is not None:
                 api_quota_doc["subscription_updated_at"] = subscription_updated_at
-            await db.quota_limits.update_one(
+            await db.quota_limits.find_one_and_update(
                 {"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle},
                 {"$set": {"limit_value": api_limit, "reset_date": self._billing_cycle_reset_date(billing_cycle), "is_hard_limit": True},
                  "$setOnInsert": api_quota_doc},
-                upsert=True
+                upsert=True,
+                return_document=ReturnDocument.AFTER,
             )
 
         except Exception:
