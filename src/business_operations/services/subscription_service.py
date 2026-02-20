@@ -10,6 +10,19 @@ from pymongo import ReturnDocument
 logger = logging.getLogger("business.operations.subscription")
 
 
+def get_database_service():
+    """Return the application's DatabaseService instance.
+
+    This wrapper is intentionally defined at module level so unit tests can
+    patch `business_operations.services.subscription_service.get_database_service`.
+    It performs a lazy import of the real provider from
+    `ocr_engine.config.dependencies` to avoid import-time dependency cycles.
+    """
+    from ocr_engine.config.dependencies import get_database_service as _get_db_service
+
+    return _get_db_service()
+
+
 class SubscriptionService:
     """Service for managing subscriptions and quota reservations"""
 
@@ -27,9 +40,8 @@ class SubscriptionService:
         if self._db is not None:
             return self._db
         try:
-            # Import at runtime so tests that monkeypatch ocr_engine.config.dependencies.get_database_service
-            # are effective even when subscription_service was imported earlier.
-            from ocr_engine.config.dependencies import get_database_service
+            # Use the module-level wrapper which performs a lazy import. Tests can patch
+            # `get_database_service` at module scope to provide a fake DatabaseService.
             self._db = get_database_service().database
             return self._db
         except Exception:
@@ -53,6 +65,32 @@ class SubscriptionService:
         where `quota_limits` may be missing right after a subscription change.
         If a MongoDB transaction/session is supplied by the caller, the caller should pass it via the db's client session.
         """
+        # Helper that prefers update_one(upsert=True) when available on mocks (tests)
+        async def _seed_quota(filter_doc, set_fields, set_on_insert_doc):
+            # Compose an update document compatible with update_one
+            update_doc = {"$set": set_fields, "$setOnInsert": set_on_insert_doc}
+            # Try update_one first (unit tests often mock update_one)
+            try:
+                upd = getattr(db.quota_limits, "update_one", None)
+                if callable(upd):
+                    await db.quota_limits.update_one(filter_doc, update_doc, upsert=True)
+                    return
+            except Exception:
+                # fall through to find_one_and_update
+                pass
+
+            # Fallback to find_one_and_update which some drivers prefer/require
+            try:
+                await db.quota_limits.find_one_and_update(
+                    filter_doc,
+                    update_doc,
+                    upsert=True,
+                    return_document=ReturnDocument.AFTER,
+                )
+            except Exception:
+                # If both fail, swallow and let caller decide (we don't want subscription creation to crash)
+                raise
+
         # Document processing quota
         quota_doc = {
             "user_id": user_id,
@@ -67,13 +105,11 @@ class SubscriptionService:
             quota_doc["subscription_updated_at"] = subscription_updated_at
         try:
             # Single upsert that both sets persistent fields and seeds on insert
-            # Use find_one_and_update with upsert for better compatibility with test fakes that implement this path
-            await db.quota_limits.find_one_and_update(
+            # Use update_one when possible so unit tests that mock update_one are exercised
+            await _seed_quota(
                 {"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle},
-                {"$set": {"limit_value": monthly_quota, "reset_date": self._billing_cycle_reset_date(billing_cycle), "is_hard_limit": True},
-                 "$setOnInsert": quota_doc},
-                upsert=True,
-                return_document=ReturnDocument.AFTER,
+                {"limit_value": monthly_quota, "reset_date": self._billing_cycle_reset_date(billing_cycle), "is_hard_limit": True},
+                quota_doc,
             )
 
             # API calls quota
@@ -89,12 +125,11 @@ class SubscriptionService:
             }
             if subscription_updated_at is not None:
                 api_quota_doc["subscription_updated_at"] = subscription_updated_at
-            await db.quota_limits.find_one_and_update(
+
+            await _seed_quota(
                 {"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle},
-                {"$set": {"limit_value": api_limit, "reset_date": self._billing_cycle_reset_date(billing_cycle), "is_hard_limit": True},
-                 "$setOnInsert": api_quota_doc},
-                upsert=True,
-                return_document=ReturnDocument.AFTER,
+                {"limit_value": api_limit, "reset_date": self._billing_cycle_reset_date(billing_cycle), "is_hard_limit": True},
+                api_quota_doc,
             )
 
         except Exception:
