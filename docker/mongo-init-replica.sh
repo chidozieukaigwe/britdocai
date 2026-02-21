@@ -34,12 +34,12 @@ until mongosh --quiet --host "${MONGO_HOST}" --port ${MONGO_PORT} --eval "rs.sta
 done
 
 echo "Replica set initialized. Creating required unique indexes..."
-# Create the unique index on quota_limits (user_id + billing_cycle)
+# Create the unique index on quota_limits (user_id + usage_type + billing_cycle)
 mongosh --host "${MONGO_HOST}" --port ${MONGO_PORT} <<EOJS
 const db = db.getSiblingDB('${DB_NAME}');
 try {
-  db.quota_limits.createIndex({ user_id: 1, billing_cycle: 1 }, { unique: true });
-  print('Created/verified unique index on quota_limits(user_id, billing_cycle)');
+  db.quota_limits.createIndex({ user_id: 1, usage_type: 1, billing_cycle: 1 }, { unique: true });
+  print('Created/verified unique index on quota_limits(user_id, usage_type, billing_cycle)');
 } catch (e) {
   print('Index creation warning: ' + e);
 }

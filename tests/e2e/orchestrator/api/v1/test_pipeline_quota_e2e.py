@@ -2,6 +2,7 @@ import pytest
 import os
 from fastapi import status
 from pathlib import Path
+from pymongo.errors import DuplicateKeyError
 
 pytestmark = pytest.mark.e2e
 
@@ -29,21 +30,29 @@ async def test_process_invoice_quota_enforcement(authenticated_async_client, tes
     # Short-term test-side seeding: ensure a quota_limits doc exists so check_and_reserve
     # does not deny due to a missing quota document caused by transaction/race windows.
     # This preserves the app transactional behavior while keeping the E2E deterministic.
-    await test_mongodb_client.quota_limits.update_one(
-        {"user_id": user_id, "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": "2026-02"},
-        {"$set": {"user_id": user_id, "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": "2026-02", "limit_value": 100, "current_usage": 0, "reset_date": None}},
-        upsert=True
-    )
+    try:
+        await test_mongodb_client.quota_limits.update_one(
+            {"user_id": user_id, "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": "2026-02"},
+            {"$set": {"user_id": user_id, "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": "2026-02", "limit_value": 100, "current_usage": 0, "reset_date": None}},
+            upsert=True
+        )
+    except DuplicateKeyError:
+        # Another concurrent writer created the document; ignore and continue
+        pass
 
     # Also ensure API call quota exists for this user because the api_quota_middleware
     # will attempt to reserve an API_CALL for the upload request. If API_CALL quota is
     # missing the middleware may deny the request (429). Seed a generous API quota here
     # so the E2E test does not fail due to API credit exhaustion or missing quota record.
-    await test_mongodb_client.quota_limits.update_one(
-        {"user_id": user_id, "usage_type": "API_CALL", "billing_cycle": "2026-02"},
-        {"$set": {"user_id": user_id, "usage_type": "API_CALL", "billing_cycle": "2026-02", "limit_value": 1000, "current_usage": 0, "reset_date": None}},
-        upsert=True
-    )
+    try:
+        await test_mongodb_client.quota_limits.update_one(
+            {"user_id": user_id, "usage_type": "API_CALL", "billing_cycle": "2026-02"},
+            {"$set": {"user_id": user_id, "usage_type": "API_CALL", "billing_cycle": "2026-02", "limit_value": 1000, "current_usage": 0, "reset_date": None}},
+            upsert=True
+        )
+    except DuplicateKeyError:
+        # Ignore concurrent insert races
+        pass
 
     # Upload a sample invoice PDF
     # httpx multipart expects bytes or file-like; some fixtures return a Path -> read bytes

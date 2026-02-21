@@ -33,7 +33,35 @@ class DatabaseInitializer(ComponentInitializer):
             )
 
             # Test connection - use await with async client
-            await self._client.admin.command('ping')
+            # When running with a replica set the server may take a moment to elect a primary.
+            # Add a bounded retry loop with a short sleep to wait for the primary to be available.
+            max_attempts = getattr(self.config, 'mongo_init_retries', 30)
+            attempt = 0
+            last_exc = None
+            while attempt < max_attempts:
+                try:
+                    await self._client.admin.command('ping')
+                    # Success
+                    last_exc = None
+                    break
+                except Exception as exc:
+                    last_exc = exc
+                    attempt += 1
+                    wait_secs = min(1 + attempt * 0.2, 5)
+                    logger.debug(f"Mongo ping attempt {attempt}/{max_attempts} failed: {exc}; retrying in {wait_secs:.1f}s")
+                    try:
+                        await asyncio.sleep(wait_secs)
+                    except Exception:
+                        pass
+
+            if last_exc is not None:
+                # If we couldn't reach the server as primary, log and return failure
+                logger.error(f"Failed to ping MongoDB after {max_attempts} attempts: {last_exc}")
+                return {
+                    "success": False,
+                    "message": f"MongoDB initialization failed: {last_exc}",
+                    "error": str(last_exc)
+                }
 
             # Get database reference
             self._database = self._client[self.config.database_name]
