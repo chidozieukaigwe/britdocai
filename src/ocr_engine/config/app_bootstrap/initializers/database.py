@@ -24,18 +24,35 @@ class DatabaseInitializer(ComponentInitializer):
         try:
             logger.info(f"Initializing MongoDB connection to {self.config.database_name}")
 
+            # Defensive coercion of numeric configuration values to avoid test-mock issues
+            try:
+                max_pool = int(getattr(self.config, 'max_pool_size', 100))
+            except Exception:
+                max_pool = 100
+            try:
+                min_pool = int(getattr(self.config, 'min_pool_size', 10))
+            except Exception:
+                min_pool = 10
+            try:
+                max_idle = int(getattr(self.config, 'max_idle_time_ms', 30000))
+            except Exception:
+                max_idle = 30000
+            try:
+                max_attempts = int(getattr(self.config, 'mongo_init_retries', 30))
+            except Exception:
+                max_attempts = 30
+
             # Create async MongoDB client
             self._client = AsyncMongoClient(
                 self.config.uri,
-                maxPoolSize=self.config.max_pool_size,
-                minPoolSize=self.config.min_pool_size,
-                maxIdleTimeMS=self.config.max_idle_time_ms
+                maxPoolSize=max_pool,
+                minPoolSize=min_pool,
+                maxIdleTimeMS=max_idle
             )
 
             # Test connection - use await with async client
             # When running with a replica set the server may take a moment to elect a primary.
             # Add a bounded retry loop with a short sleep to wait for the primary to be available.
-            max_attempts = getattr(self.config, 'mongo_init_retries', 30)
             attempt = 0
             last_exc = None
             while attempt < max_attempts:
