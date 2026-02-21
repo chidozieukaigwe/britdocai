@@ -211,14 +211,28 @@ services:
       - "27018:27017"  # Different port to avoid conflict with dev MongoDB
     volumes:
       - test-mongodb-data:/data/db
+      - ./docker/mongo-init-replica.sh:/docker-entrypoint-initdb.d/mongo-init-replica.sh:ro
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
     networks:
       - test-network
     healthcheck:
       test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
       interval: 10s
       timeout: 10s
-      retries: 5
+      retries: 10
       start_period: 30s
+
+  # One-off init service to ensure replica set is initiated and indexes created
+  test-mongo-init:
+    image: mongo:6
+    depends_on:
+      test-mongodb:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/docker-entrypoint-initdb.d/mongo-init-replica.sh"]
+    volumes:
+      - ./docker/mongo-init-replica.sh:/docker-entrypoint-initdb.d/mongo-init-replica.sh:ro
+    networks:
+      - test-network
 
   test-redis:
     image: redis:7-alpine
