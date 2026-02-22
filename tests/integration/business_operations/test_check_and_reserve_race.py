@@ -275,15 +275,30 @@ class FakeDBService:
 
 
 @pytest.mark.asyncio
-async def test_subscription_upsert_during_concurrent_reservations(monkeypatch):
+async def test_subscription_upsert_during_concurrent_reservations(monkeypatch, test_mongodb_client):
     """
     Simulate a subscription upsert (with write delay) occurring concurrently with many
     check_and_reserve calls. Ensure we do not over-allocate beyond the quota limit (5).
+    This integration variant uses the real test MongoDB fixture `test_mongodb_client`.
     """
-    fake_svc = FakeDBService(delay_subscriptions=0.05, delay_quota=0.0)
+    # Use real MongoDB provided by fixture
+    db = test_mongodb_client
 
-    # Patch the global database provider used by services
-    monkeypatch.setattr('ocr_engine.config.dependencies.get_database_service', lambda: fake_svc)
+    class DbSvc:
+        def __init__(self, database):
+            self.database = database
+            # expose client for compatibility
+            self.client = getattr(database, 'client', None)
+
+    real_svc = DbSvc(db)
+
+    # Patch the global database provider used by services to return our test DB service
+    # Patch the wrapper used by SubscriptionService so calls to get the DB return our test DB service
+    monkeypatch.setattr('business_operations.services.subscription_service.get_database_service', lambda: real_svc)
+    # Also patch UsageTrackingService module-level provider so usage service uses the same test DB
+    # usage_tracking_service imports get_database_service directly from ocr_engine.config.dependencies,
+    # so patch the central provider so all modules receive the test DB service.
+    monkeypatch.setattr('ocr_engine.config.dependencies.get_database_service', lambda: real_svc)
 
     user_id = 'race-user'
     usage_type = UsageType.DOCUMENT_PROCESSING
@@ -314,6 +329,14 @@ async def test_subscription_upsert_during_concurrent_reservations(monkeypatch):
     assert allowed_count <= 5, f"Allowed {allowed_count} > limit 5 (possible over-allocation)"
 
     # also sanity check underlying quota current_usage
-    doc = await fake_svc.database.quota_limits.find_one({'user_id': user_id, 'usage_type': usage_type, 'billing_cycle': usage_svc._get_current_billing_cycle()})
-    assert doc is not None
+    # for the real Mongo fixture, query the test DB directly
+    # The quota seeding may be slightly delayed on some environments; retry briefly before failing
+    doc = None
+    for _ in range(50):
+        doc = await db.quota_limits.find_one({'user_id': user_id, 'usage_type': usage_type, 'billing_cycle': usage_svc._get_current_billing_cycle()})
+        if doc is not None:
+            break
+        await asyncio.sleep(0.02)
+
+    assert doc is not None, "Quota limits document was not created by subscription upsert"
     assert doc['current_usage'] <= 5

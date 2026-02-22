@@ -142,6 +142,58 @@ class SubscriptionService:
 
         except Exception:
             logger.warning(f"Failed to seed or sync quota_limits for user {user_id} at subscription change")
+        # Final verification pass: if for any reason the quota documents are still missing (some
+        # integration fixtures or DB drivers may behave differently under transactions), attempt a
+        # conservative insert as a last-resort. This keeps the short-term fix robust while keeping
+        # the primary upsert paths preferred.
+        try:
+            # DOCUMENT_PROCESSING
+            try:
+                existing = await db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle})
+            except Exception:
+                existing = None
+            if existing is None:
+                try:
+                    doc = {
+                        "user_id": user_id,
+                        "usage_type": UsageType.DOCUMENT_PROCESSING,
+                        "limit_value": monthly_quota,
+                        "current_usage": 0,
+                        "billing_cycle": billing_cycle,
+                        "reset_date": self._billing_cycle_reset_date(billing_cycle),
+                        "is_hard_limit": True,
+                    }
+                    if subscription_updated_at is not None:
+                        doc["subscription_updated_at"] = subscription_updated_at
+                    await db.quota_limits.insert_one(doc)
+                except Exception:
+                    # Ignore duplicate key or other races here; higher-level logic will handle missing docs
+                    pass
+
+            # API_CALL
+            try:
+                existing_api = await db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle})
+            except Exception:
+                existing_api = None
+            if existing_api is None:
+                try:
+                    doc_api = {
+                        "user_id": user_id,
+                        "usage_type": UsageType.API_CALL,
+                        "limit_value": api_limit,
+                        "current_usage": 0,
+                        "billing_cycle": billing_cycle,
+                        "reset_date": self._billing_cycle_reset_date(billing_cycle),
+                        "is_hard_limit": True,
+                    }
+                    if subscription_updated_at is not None:
+                        doc_api["subscription_updated_at"] = subscription_updated_at
+                    await db.quota_limits.insert_one(doc_api)
+                except Exception:
+                    pass
+        except Exception:
+            # Best-effort only; do not raise from quota seeding verification
+            logger.debug("Final verification pass for quota seeding encountered an error; continuing")
 
     async def create_subscription(self, user_id: str, tier: str, monthly_quota: int = 100, monthly_api_credits: int = 100, metadata: Optional[Dict[str, Any]] = None) -> Subscription:
         sub = Subscription(

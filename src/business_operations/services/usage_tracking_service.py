@@ -10,7 +10,6 @@ from pymongo import ReturnDocument
 
 logger = logging.getLogger("business.operations.usage")
 
-
 class UsageTrackingService:
     """Service for tracking usage and enforcing quotas"""
 

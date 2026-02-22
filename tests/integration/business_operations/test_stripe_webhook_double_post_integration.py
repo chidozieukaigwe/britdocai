@@ -112,61 +112,20 @@ async def _make_test_client():
 
 
 @pytest.mark.asyncio
-async def test_stripe_webhook_double_post_integration():
+async def test_stripe_webhook_double_post_integration(test_mongodb_client):
     """E2E: Post the same signed Stripe invoice.payment_succeeded event twice and
     assert that only one payment_attempt is created (idempotency by tx id).
     """
-    # Prefer project helper if available (it yields an async contextmanager)
-    client = None
-    _cm = None
-    if get_test_client is not None:
-        try:
-            _cm = get_test_client()  # asynccontextmanager
-            client = await _cm.__aenter__()
-        except Exception:
-            _cm = None
-            client = None
-
-    if client is None:
-        # Fallback to in-process client
-        from app.main import app
-        client = AsyncClient(app=app, base_url="http://test")
-
-    try:
+    async with get_test_client() as client:
         # Create a draft invoice in the test DB with known invoice_number
         invoice_number = "INT-DOUBLE-001"
         user_id = "test-user-double"
 
-        db = None
-        if hasattr(client, 'app'):
-            db = getattr(client.app.state, '_test_db', None)
-        if db is None and hasattr(client, 'state'):
-            db = getattr(client.state, '_test_db', None)
-
-        if db is None:
-            # As a last resort try infrastructure registry or motor client
-            try:
-                from ocr_engine.config.infrastructure.registry import infrastructure_registry
-                db = infrastructure_registry.get('mongodb_database')
-            except Exception:
-                try:
-                    from motor.motor_asyncio import AsyncIOMotorClient
-                    mongodb_uri = os.getenv('MONGODB_URI', 'mongodb://test-mongodb:27017')
-                    mongodb_db = os.getenv('MONGODB_DB', 'ocr_test')
-                    client_m = AsyncIOMotorClient(mongodb_uri)
-                    db = client_m[mongodb_db]
-                except Exception:
-                    # Last fallback: in-memory async fake DB
-                    db = _InMemoryDB()
-
-        # Ensure we always have a DB instance (defensive fallback)
-        if db is None:
-            db = _InMemoryDB()
+        db = test_mongodb_client
 
         # Ensure clean state
         try:
-            if hasattr(db, 'billing_invoices') and hasattr(db.billing_invoices, 'delete_many'):
-                await db.billing_invoices.delete_many({'invoice_number': invoice_number})
+            await db.billing_invoices.delete_many({'invoice_number': invoice_number})
         except Exception:
             pass
 
@@ -213,15 +172,3 @@ async def test_stripe_webhook_double_post_integration():
         assert len(attempts) == 1
         assert attempts[0]['transaction_id'] in ('evt_double_1', 'payment_intent')
 
-    finally:
-        # Close or exit the context manager appropriately
-        if _cm is not None:
-            try:
-                await _cm.__aexit__(None, None, None)
-            except Exception:
-                pass
-        else:
-            try:
-                await client.aclose()
-            except Exception:
-                pass
