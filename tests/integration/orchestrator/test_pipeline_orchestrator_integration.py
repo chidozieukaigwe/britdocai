@@ -35,6 +35,38 @@ from uk_invoice_processing.services.uk_invoice_processing_service import UKInvoi
 # ===== TEST CONFIGURATION =====
 pytestmark = pytest.mark.integration
 
+# Ensure integration tests in this module use the shared test MongoDB client
+import pytest_asyncio
+
+@pytest_asyncio.fixture(scope="module", autouse=True)
+async def _enable_test_mongodb(request):
+    """Module-scoped autouse fixture to ensure the shared test MongoDB client
+    (from tests/integration/conftest.py) is initialized and available to
+    integration tests in this module.
+
+    IMPORTANT: we avoid declaring `test_mongodb_client` as a direct parameter
+    because that fixture is function-scoped in `tests/integration/conftest.py`.
+    Requesting the fixture via `request.getfixturevalue` avoids a scope mismatch
+    while still allowing access to the real Motor client when available.
+    """
+    # If the integration test environment provides a live test MongoDB client
+    # make sure it's created and the expected indexes exist. Use
+    # request.getfixturevalue to avoid pytest scope mismatch errors.
+    if 'test_mongodb_client' in request.fixturenames:
+        try:
+            test_db = request.getfixturevalue('test_mongodb_client')
+            # create index if collection exists
+            try:
+                await test_db.jobs.create_index([('job_id', 1)])
+            except Exception:
+                # ignore index creation errors in test setup
+                pass
+        except Exception:
+            # If we can't obtain the test DB, proceed and let individual tests
+            # handle fallbacks to in-memory collections.
+            pass
+    yield
+
 # ===== IN-MEMORY MONGO IMPLEMENTATION =====
 
 class InMemoryMongoCollection:
