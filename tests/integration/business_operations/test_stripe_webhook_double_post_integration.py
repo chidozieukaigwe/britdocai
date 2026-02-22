@@ -8,10 +8,8 @@ import time
 import hmac
 import hashlib
 
-try:
-    from tests.integration.conftest import get_test_client  # reuse existing test bootstrap helpers
-except Exception:
-    get_test_client = None
+# Import the shared integration test helpers (async context manager)
+from tests.integration.conftest import get_test_client
 
 pytestmark = pytest.mark.integration
 
@@ -93,18 +91,17 @@ class _InMemoryDB:
 
 
 async def _make_test_client():
-    # Prefer project helper if available
-    if get_test_client is not None:
+    # Prefer project helper
+    try:
+        client = await get_test_client()
+        if hasattr(client, "app"):
+            return client
         try:
-            client = await get_test_client()
-            if hasattr(client, "app"):
-                return client
-            try:
-                await client.aclose()
-            except Exception:
-                pass
+            await client.aclose()
         except Exception:
             pass
+    except Exception:
+        pass
 
     # Fallback to in-process client
     from app.main import app
@@ -171,4 +168,3 @@ async def test_stripe_webhook_double_post_integration(test_mongodb_client):
         attempts = inv.get('payment_attempts', [])
         assert len(attempts) == 1
         assert attempts[0]['transaction_id'] in ('evt_double_1', 'payment_intent')
-
