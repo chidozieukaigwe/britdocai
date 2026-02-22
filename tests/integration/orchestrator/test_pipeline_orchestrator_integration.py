@@ -22,6 +22,7 @@ from datetime import datetime
 from typing import List, Dict, Any
 import pytest
 import pandas as pd
+import pytest_asyncio
 
 from orchestrator.pipeline_orchestrator import PipelineOrchestrator
 from orchestrator.job_manager import JobManager
@@ -90,9 +91,30 @@ def temp_test_dir():
         yield Path(tmpdir)
 
 
-@pytest.fixture
-def in_memory_mongo_collection():
-    """Create in-memory MongoDB collection for testing."""
+@pytest_asyncio.fixture
+async def in_memory_mongo_collection(request):
+    """Prefer real test MongoDB collection when running integration suite.
+
+    If the `test_mongodb_client` fixture is available in the current test
+    session (provided by `tests/integration/conftest.py`), return a real
+    Motor collection (e.g. `test_mongodb_client.jobs`). Otherwise, fall back
+    to the in-memory collection used by offline runs.
+    """
+    # If the integration test environment provides a live test MongoDB client
+    # use it so the tests exercise real DB behaviour; otherwise return the
+    # legacy in-memory collection for isolated/local runs.
+    if 'test_mongodb_client' in request.fixturenames:
+        # Access the test_mongodb_client fixture via request.getfixturevalue
+        test_db = request.getfixturevalue('test_mongodb_client')
+        # Use a collection name suitable for job manager tests; create if needed
+        # The collection is an AsyncIOMotorCollection and exposes async methods
+        try:
+            return test_db.jobs
+        except Exception:
+            # Fallback to in-memory if for any reason the real collection isn't present
+            return InMemoryMongoCollection()
+
+    # Fallback: return the in-memory implementation
     return InMemoryMongoCollection()
 
 
@@ -1235,5 +1257,4 @@ class TestIntegrationPerformance:
             # For integration test, job creation success is sufficient
             # Full processing would require more complex mocking
             assert True  # Test passes if we get here
-
 
