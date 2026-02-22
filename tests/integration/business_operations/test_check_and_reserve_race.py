@@ -292,19 +292,14 @@ async def test_subscription_upsert_during_concurrent_reservations(monkeypatch, t
 
     real_svc = DbSvc(db)
 
-    # Patch the global database provider used by services to return our test DB service
-    # Patch the wrapper used by SubscriptionService so calls to get the DB return our test DB service
-    monkeypatch.setattr('business_operations.services.subscription_service.get_database_service', lambda: real_svc)
-    # Also patch UsageTrackingService module-level provider so usage service uses the same test DB
-    # usage_tracking_service imports get_database_service directly from ocr_engine.config.dependencies,
-    # so patch the central provider so all modules receive the test DB service.
-    monkeypatch.setattr('ocr_engine.config.dependencies.get_database_service', lambda: real_svc)
+    # Instead of monkeypatching module-level providers, inject the real DB directly
+    # into service constructors which accept a DB or db_service parameter.
+    # Create service instances that use the real test MongoDB directly.
+    usage_svc = UsageTrackingService(db_service=db)
+    sub_svc = SubscriptionService(db=db)
 
     user_id = 'race-user'
     usage_type = UsageType.DOCUMENT_PROCESSING
-
-    usage_svc = UsageTrackingService()
-    sub_svc = SubscriptionService()
 
     async def subscription_updater():
         # emulate a subscription creation/update which seeds quota_limits in the real flow
