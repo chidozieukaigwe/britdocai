@@ -21,6 +21,16 @@ except Exception:
     fastapi_app = None
 
 
+# Provide a session-scoped event loop for pytest-asyncio so session fixtures can use async
+@pytest.fixture(scope='session')
+def event_loop():
+    loop = asyncio.new_event_loop()
+    try:
+        yield loop
+    finally:
+        loop.close()
+
+
 @asynccontextmanager
 async def get_test_client(token: Optional[str] = None, external_base: Optional[str] = None):
     """Async context manager that yields an httpx.AsyncClient for integration tests.
@@ -48,7 +58,7 @@ async def get_test_client(token: Optional[str] = None, external_base: Optional[s
             yield client
 
 
-@pytest_asyncio.fixture(scope='session')
+@pytest_asyncio.fixture(scope='function')
 async def test_mongodb_client():
     """Provide a Motor DB client scoped to the integration test session.
 
@@ -91,4 +101,8 @@ def get_test_client_sync(token: Optional[str] = None, external_base: Optional[st
 
 
 # Backwards-compat alias used by some tests
-get_test_client = get_test_client_sync
+# NOTE: do not alias `get_test_client` back to `get_test_client_sync` here —
+# that caused a recursion where the sync shim returned the alias which then
+# called itself. Tests should import the asynccontextmanager `get_test_client`
+# (defined above) or call `get_test_client_sync(...)` if they prefer the shim.
+# Keep both names available explicitly where needed, but do not alias them here.
