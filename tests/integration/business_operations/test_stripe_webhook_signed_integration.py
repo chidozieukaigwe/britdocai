@@ -52,7 +52,7 @@ async def test_stripe_invoice_payment_succeeded_signed(test_mongodb_client):
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-async def test_stripe_invoice_payment_succeeded_signed_with_sdk(test_mongodb_client):
+async def test_stripe_invoice_payment_succeeded_signed_with_sdk(test_mongodb_client, monkeypatch):
     """
     Variant using stripe SDK to generate signed header when available. Skips if stripe not installed.
     """
@@ -81,6 +81,8 @@ async def test_stripe_invoice_payment_succeeded_signed_with_sdk(test_mongodb_cli
 
     secret = "whsec_test"
     timestamp = int(time.time())
+    # Ensure the route takes the SDK verification path by setting the webhook secret in env
+    monkeypatch.setenv('STRIPE_WEBHOOK_SECRET', secret)
     try:
         sig_header = stripe.WebhookSignature._make_header(timestamp, body, secret) if hasattr(stripe, 'WebhookSignature') else None
     except Exception:
