@@ -173,7 +173,15 @@ async def stripe_webhook(request: Request, processor: Callable[[Any, dict], Awai
     signature header.
     """
     payload = None
-    stripe_sig = getattr(request, "headers", {}).get("Stripe-Signature") if hasattr(request, "headers") else None
+    # Header names are case-insensitive; normalize lookup to be robust against
+    # different clients and test harnesses.
+    stripe_sig = None
+    if hasattr(request, "headers"):
+        # prefer the canonical header but accept common variants
+        for hdr in ("Stripe-Signature", "stripe-signature"):
+            stripe_sig = request.headers.get(hdr)
+            if stripe_sig:
+                break
     webhook_secret = os.getenv("STRIPE_WEBHOOK_SECRET")
 
     if webhook_secret and stripe_sig:
@@ -189,8 +197,13 @@ async def stripe_webhook(request: Request, processor: Callable[[Any, dict], Awai
             raise HTTPException(status_code=400, detail="stripe-sdk-not-available")
 
         try:
-            stripe.Webhook.construct_event(raw_body, stripe_sig, webhook_secret)
-            payload = json.loads(raw_body.decode("utf-8"))
+            # Construct and validate the Stripe event. construct_event may return
+            # a stripe.Event object or dict-like mapping. Accept either and normalize
+            # to a mapping that the processing service can consume.
+            event = stripe.Webhook.construct_event(raw_body, stripe_sig, webhook_secret)
+            # Prefer to use the event object directly; it behaves like a mapping
+            # (supports item access and .get), which downstream code expects.
+            payload = event
         except Exception:
             raise HTTPException(status_code=400, detail="invalid webhook signature")
 
