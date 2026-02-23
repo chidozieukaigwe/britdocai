@@ -715,11 +715,15 @@ class SubscriptionService:
 
         # Choice A: immediate invoice generation/charging for overages
         try:
-            policy = (os.getenv('BILLING_OVERAGE_POLICY') or '').lower()
-            billing_enabled = os.getenv('BILLING_ENABLED', 'false').lower() == 'true'
+            # Default billing overage policy: 'next_invoice' (deferred billing)
+            # Acceptable values (case-insensitive):
+            #   - 'immediate'|'choice_a' -> charge immediately
+            #   - 'deferred'|'choice_b'|'cycle'|'next_invoice' -> invoice on next billing cycle
+            policy = (os.getenv("BILLING_OVERAGE_POLICY") or "next_invoice").lower()
+            billing_enabled = os.getenv("BILLING_ENABLED", "false").lower() == "true"
             if not billing_enabled:
                 return
-            if policy in ('immediate', 'choice_a'):
+            if policy in ("immediate", "choice_a"):
                 # Lazily import BillingService to avoid circular dependency at module import time
                 try:
                     from business_operations.services.billing_service import BillingService
@@ -732,7 +736,7 @@ class SubscriptionService:
                         await svc.generate_invoice(user_id, billing_cycle)
                 except Exception as e:
                     logger.warning(f"Immediate overage invoice generation failed for {user_id}: {e}")
-            elif policy in ('deferred', 'choice_b', 'cycle'):
+            elif policy in ("deferred", "choice_b", "cycle", "next_invoice"):
                 logger.debug("Overage policy is deferred; pending amount will be invoiced in regular cycle")
         except Exception as e:
             logger.warning(f"Failed to evaluate overage billing policy: {e}")
