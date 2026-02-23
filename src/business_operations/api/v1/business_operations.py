@@ -201,9 +201,17 @@ async def stripe_webhook(request: Request, processor: Callable[[Any, dict], Awai
             # a stripe.Event object or dict-like mapping. Accept either and normalize
             # to a mapping that the processing service can consume.
             event = stripe.Webhook.construct_event(raw_body, stripe_sig, webhook_secret)
-            # Prefer to use the event object directly; it behaves like a mapping
-            # (supports item access and .get), which downstream code expects.
-            payload = event
+            # Normalize to a plain mapping so downstream code can consistently use
+            # mapping operations (get, indexing) regardless of SDK object wrappers.
+            try:
+                if hasattr(event, 'to_dict'):
+                    payload = event.to_dict()
+                else:
+                    payload = dict(event)
+            except Exception:
+                # Fall back to event as-is if conversion fails; webhook_service
+                # should defensively handle both object and mapping forms.
+                payload = event
         except Exception:
             raise HTTPException(status_code=400, detail="invalid webhook signature")
 
