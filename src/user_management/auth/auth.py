@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 from typing import Optional
 from jose import jwt, JWTError, ExpiredSignatureError
 from passlib.context import CryptContext
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, status, Request
 from fastapi.security import OAuth2PasswordBearer
 import logging
 from ocr_engine.config.factory import get_config
@@ -200,13 +200,27 @@ def decode_jwt_token(token: str) -> dict:
             headers={"WWW-Authenticate": "Bearer"}
         )
 
-async def get_current_user(token: str = Depends(oauth2_scheme), db = Depends(get_database_service)):
+async def get_current_user(request: Request, token: str = Depends(oauth2_scheme), db = Depends(get_database_service)):
     """Return the authenticated user based on bearer token. Does NOT enforce active status.
 
     This function should only validate the token, ensure the user exists, and return the
     UserDB object. Any checks for whether the user is 'active' should be performed by
     `get_current_active_user` which depends on this function.
     """
+
+    # Fast-path: if AuthParsingMiddleware attached a user object, reuse it to avoid
+    # an extra DB lookup. This keeps middleware parsing and dependency semantics
+    # consistent while reducing duplicate calls.
+    try:
+        if request is not None:
+            existing_user = getattr(request.state, 'user', None) or getattr(request.state, 'current_user', None)
+            if existing_user is not None:
+                # Return user object attached by middleware - tests may patch this behaviour
+                logger.debug("get_current_user: reusing user from request.state")
+                return existing_user
+    except Exception:
+        # Defensive: if state access fails, continue with normal flow
+        logger.debug("get_current_user: failed to read request.state.user; falling back to token parsing", exc_info=True)
 
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,

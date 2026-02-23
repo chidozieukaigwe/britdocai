@@ -24,7 +24,10 @@ class AuthParsingMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         try:
             auth_header: Optional[str] = request.headers.get("authorization")
+            # Provide both `user` and `current_user` state names for backwards
+            # compatibility with code that probes either attribute.
             request.state.user = None
+            request.state.current_user = None
 
             if auth_header:
                 # Expecting Bearer <token>
@@ -39,7 +42,45 @@ class AuthParsingMiddleware(BaseHTTPMiddleware):
                             # Use UserService to fetch user by id
                             user_service = UserService()
                             user = await user_service.get_user_by_id(user_id)
+
+                            # Attach user to request state for downstream use
                             request.state.user = user
+                            request.state.current_user = user
+
+                            # Add a lazily-evaluated subscription loader to avoid
+                            # forcing an extra DB hit on every request.
+                            # Callers can `await user.load_subscription()` to populate
+                            # `user.subscription` and `user.tier` when needed.
+                            try:
+                                from business_operations.services.subscription_service import SubscriptionService
+
+                                async def _load_subscription():
+                                    try:
+                                        sub_svc = SubscriptionService()
+                                        sub = await sub_svc.get_subscription(str(getattr(user, 'id', getattr(user, 'user_id', None))))
+                                        if sub is not None:
+                                            # subscription may be a pydantic model; store the dict for tests/consumers
+                                            try:
+                                                # prefer model_dump if available
+                                                sub_dict = sub.model_dump()
+                                            except Exception:
+                                                # fallback to __dict__
+                                                sub_dict = sub.__dict__ if hasattr(sub, '__dict__') else dict(sub)
+                                            setattr(user, 'subscription', sub_dict)
+                                            # expose tier as a top-level attribute for convenience
+                                            setattr(user, 'tier', sub_dict.get('tier'))
+                                        return getattr(user, 'subscription', None)
+                                    except Exception:
+                                        # Don't let subscription loading break request flow
+                                        logger.debug("AuthParsingMiddleware: subscription load failed", exc_info=True)
+                                        return None
+
+                                # Attach loader but don't call it here.
+                                setattr(user, 'load_subscription', _load_subscription)
+                            except Exception:
+                                # If SubscriptionService isn't available in this context, ignore.
+                                logger.debug("AuthParsingMiddleware: SubscriptionService not available; skipping lazy loader")
+
                     except Exception as e:
                         # Do not raise here; route deps should enforce auth.
                         logger.debug(f"Auth parsing middleware: token decode failed: {e}")
@@ -66,6 +107,7 @@ async def auth_middleware(request: Request, call_next):
     try:
         auth_header: Optional[str] = request.headers.get("authorization")
         request.state.user = None
+        request.state.current_user = None
 
         if auth_header:
             # Expecting Bearer <token>
@@ -80,7 +122,33 @@ async def auth_middleware(request: Request, call_next):
                         # Use UserService to fetch user by id
                         user_service = UserService()
                         user = await user_service.get_user_by_id(user_id)
+
                         request.state.user = user
+                        request.state.current_user = user
+
+                        try:
+                            from business_operations.services.subscription_service import SubscriptionService
+
+                            async def _load_subscription():
+                                try:
+                                    sub_svc = SubscriptionService()
+                                    sub = await sub_svc.get_subscription(str(getattr(user, 'id', getattr(user, 'user_id', None))))
+                                    if sub is not None:
+                                        try:
+                                            sub_dict = sub.model_dump()
+                                        except Exception:
+                                            sub_dict = sub.__dict__ if hasattr(sub, '__dict__') else dict(sub)
+                                        setattr(user, 'subscription', sub_dict)
+                                        setattr(user, 'tier', sub_dict.get('tier'))
+                                    return getattr(user, 'subscription', None)
+                                except Exception:
+                                    logger.debug("auth_middleware: subscription load failed", exc_info=True)
+                                    return None
+
+                            setattr(user, 'load_subscription', _load_subscription)
+                        except Exception:
+                            logger.debug("auth_middleware: SubscriptionService not available; skipping lazy loader")
+
                 except Exception as e:
                     # Do not raise here; route deps should enforce auth.
                     logger.debug(f"Auth parsing middleware: token decode failed: {e}")
