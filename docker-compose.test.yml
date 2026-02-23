@@ -13,6 +13,8 @@ services:
         condition: service_started
       test-minio:
         condition: service_started
+      test-mongo-init:
+        condition: service_completed_successfully
     environment:
       - API_BASE_URL="http://test-api:8000"
       - APP_ENV=testing
@@ -75,6 +77,8 @@ services:
         condition: service_started
       test-minio:
         condition: service_started
+      test-mongo-init:
+        condition: service_completed_successfully
     environment:
       - APP_ENV=testing
       - ENVIRONMENT=testing
@@ -231,6 +235,12 @@ services:
     entrypoint: ["/bin/bash", "/docker-entrypoint-initdb.d/mongo-init-replica.sh"]
     volumes:
       - ./docker/mongo-init-replica.sh:/docker-entrypoint-initdb.d/mongo-init-replica.sh:ro
+    healthcheck:
+      test: ["CMD", "bash", "-lc", "mongosh --eval \"rs.status().ok && exit 0 || exit 1\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
     networks:
       - test-network
 
