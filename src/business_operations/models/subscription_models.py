@@ -1,8 +1,10 @@
 from datetime import datetime
-from typing import Optional
+from typing import Optional, Dict
 from pydantic import BaseModel, Field
 from bson import ObjectId
 from user_management.models.user_models import PyObjectId
+import os
+import json
 
 
 class Subscription(BaseModel):
@@ -40,3 +42,39 @@ class OverageRecord(BaseModel):
     class Config:
         arbitrary_types_allowed = True
         json_encoders = {ObjectId: str}
+
+
+# Centralized default tier->rate-limit mapping used by rate limiter and elsewhere.
+DEFAULT_TIER_MAP: Dict[str, int] = {
+    "free": 100,
+    "starter": 1000,
+    "professional": 5000,
+    "business": 20000,
+}
+
+
+def load_tier_map_from_env() -> Dict[str, int]:
+    """Load RATE_LIMIT_TIER_MAP from env (JSON) if present, otherwise return DEFAULT_TIER_MAP.
+
+    The function is defensive: if parsing fails or the value is invalid, it returns the
+    DEFAULT_TIER_MAP. This centralization prevents drift between places that use tier limits.
+    """
+    raw = os.getenv("RATE_LIMIT_TIER_MAP")
+    if not raw:
+        return DEFAULT_TIER_MAP.copy()
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            # Normalize keys to strings and values to ints where possible
+            out: Dict[str, int] = {}
+            for k, v in parsed.items():
+                try:
+                    out[str(k)] = int(v)
+                except Exception:
+                    # Skip invalid entries
+                    continue
+            if out:
+                return out
+    except Exception:
+        pass
+    return DEFAULT_TIER_MAP.copy()

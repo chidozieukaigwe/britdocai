@@ -1,12 +1,66 @@
 from typing import Optional
 import logging
-import os
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 from user_management.auth.auth import decode_jwt_token  # decode helper from auth module
 from user_management.services.user_service import UserService
 
 logger = logging.getLogger("app.middleware.auth")
+
+
+async def _attach_subscription_loaders(user):
+    """Attach `load_subscription` and `resolve_tier` coroutine helpers to a user object.
+
+    This centralizes the logic previously duplicated in the middleware. The
+    function is defensive: if the subscription service or resolver cannot be
+    imported in the current runtime, it will skip attaching the loaders.
+    """
+    if user is None:
+        return
+
+    try:
+        from business_operations.services.subscription_service import SubscriptionService
+        from business_operations.services.tier_resolver import resolve_user_tier
+    except Exception:
+        logger.debug("AuthParsingMiddleware: SubscriptionService or resolver not available; skipping loaders")
+        return
+
+    async def _load_subscription():
+        try:
+            sub_svc = SubscriptionService()
+            sub = await sub_svc.get_subscription(str(getattr(user, 'id', getattr(user, 'user_id', None))))
+            if sub is not None:
+                # subscription may be a pydantic model; store the dict for tests/consumers
+                try:
+                    sub_dict = sub.model_dump()
+                except Exception:
+                    sub_dict = sub.__dict__ if hasattr(sub, '__dict__') else dict(sub)
+                setattr(user, 'subscription', sub_dict)
+                # expose tier as a top-level attribute for convenience
+                setattr(user, 'tier', sub_dict.get('tier'))
+            return getattr(user, 'subscription', None)
+        except Exception:
+            logger.debug("AuthParsingMiddleware: subscription load failed", exc_info=True)
+            return None
+
+    async def _resolve_tier():
+        try:
+            sub_svc = SubscriptionService()
+            t = await resolve_user_tier(user, subscription_service=sub_svc)
+            if t:
+                setattr(user, 'tier', t)
+            return getattr(user, 'tier', None)
+        except Exception:
+            logger.debug("AuthParsingMiddleware: resolve_tier failed", exc_info=True)
+            return None
+
+    # Attach loader helpers to the user object
+    try:
+        setattr(user, 'load_subscription', _load_subscription)
+        setattr(user, 'resolve_tier', _resolve_tier)
+    except Exception:
+        # If the user object doesn't allow attribute setting, ignore.
+        logger.debug("AuthParsingMiddleware: unable to attach subscription loaders to user")
 
 
 class AuthParsingMiddleware(BaseHTTPMiddleware):
@@ -52,33 +106,8 @@ class AuthParsingMiddleware(BaseHTTPMiddleware):
                             # Callers can `await user.load_subscription()` to populate
                             # `user.subscription` and `user.tier` when needed.
                             try:
-                                from business_operations.services.subscription_service import SubscriptionService
-
-                                async def _load_subscription():
-                                    try:
-                                        sub_svc = SubscriptionService()
-                                        sub = await sub_svc.get_subscription(str(getattr(user, 'id', getattr(user, 'user_id', None))))
-                                        if sub is not None:
-                                            # subscription may be a pydantic model; store the dict for tests/consumers
-                                            try:
-                                                # prefer model_dump if available
-                                                sub_dict = sub.model_dump()
-                                            except Exception:
-                                                # fallback to __dict__
-                                                sub_dict = sub.__dict__ if hasattr(sub, '__dict__') else dict(sub)
-                                            setattr(user, 'subscription', sub_dict)
-                                            # expose tier as a top-level attribute for convenience
-                                            setattr(user, 'tier', sub_dict.get('tier'))
-                                        return getattr(user, 'subscription', None)
-                                    except Exception:
-                                        # Don't let subscription loading break request flow
-                                        logger.debug("AuthParsingMiddleware: subscription load failed", exc_info=True)
-                                        return None
-
-                                # Attach loader but don't call it here.
-                                setattr(user, 'load_subscription', _load_subscription)
+                                await _attach_subscription_loaders(user)
                             except Exception:
-                                # If SubscriptionService isn't available in this context, ignore.
                                 logger.debug("AuthParsingMiddleware: SubscriptionService not available; skipping lazy loader")
 
                     except Exception as e:
@@ -127,25 +156,7 @@ async def auth_middleware(request: Request, call_next):
                         request.state.current_user = user
 
                         try:
-                            from business_operations.services.subscription_service import SubscriptionService
-
-                            async def _load_subscription():
-                                try:
-                                    sub_svc = SubscriptionService()
-                                    sub = await sub_svc.get_subscription(str(getattr(user, 'id', getattr(user, 'user_id', None))))
-                                    if sub is not None:
-                                        try:
-                                            sub_dict = sub.model_dump()
-                                        except Exception:
-                                            sub_dict = sub.__dict__ if hasattr(sub, '__dict__') else dict(sub)
-                                        setattr(user, 'subscription', sub_dict)
-                                        setattr(user, 'tier', sub_dict.get('tier'))
-                                    return getattr(user, 'subscription', None)
-                                except Exception:
-                                    logger.debug("auth_middleware: subscription load failed", exc_info=True)
-                                    return None
-
-                            setattr(user, 'load_subscription', _load_subscription)
+                            await _attach_subscription_loaders(user)
                         except Exception:
                             logger.debug("auth_middleware: SubscriptionService not available; skipping lazy loader")
 

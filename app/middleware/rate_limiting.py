@@ -9,6 +9,10 @@ from fastapi.responses import JSONResponse
 from services.cache import CacheService
 from ocr_engine.config.dependencies import get_cache_service
 
+# New imports
+from business_operations.models.subscription_models import load_tier_map_from_env
+from business_operations.services.tier_resolver import resolve_user_tier
+
 logger = logging.getLogger(__name__)
 
 
@@ -21,26 +25,8 @@ class RateLimiter:
         # opt-in to fail-closed behavior (deny on error).
         self.fail_closed = os.getenv("RATE_LIMIT_FAIL_CLOSED", "false").lower() in ("1", "true", "yes")
 
-        # Optional mapping of tiers -> per-hour API limits. Accepts a JSON string
-        # in the env var RATE_LIMIT_TIER_MAP, e.g. '{"free": 100, "starter": 500}'
-        # If not provided we fall back to a conservative default map below.
-        self.tier_map: Dict[str, int] = {}
-        tier_map_raw = os.getenv("RATE_LIMIT_TIER_MAP")
-        if tier_map_raw:
-            try:
-                import json
-                self.tier_map = json.loads(tier_map_raw)
-            except Exception:
-                logger.warning("Invalid RATE_LIMIT_TIER_MAP provided; ignoring")
-
-        if not self.tier_map:
-            # Conservative defaults (per hour) when no explicit mapping provided.
-            self.tier_map = {
-                "free": 100,
-                "starter": 1000,
-                "professional": 5000,
-                "business": 20000,
-            }
+        # Use centralized loader for tier-map
+        self.tier_map: Dict[str, int] = load_tier_map_from_env()
 
     async def _get_cache_service(self) -> CacheService:
         """Get CacheService instance"""
@@ -98,44 +84,20 @@ rate_limiter = RateLimiter()
 
 
 async def _derive_user_tier_from_state(request: Request) -> Optional[str]:
-    """Production-friendly helper to extract a user's tier from request.state.
+    """Wrapper that leverages the centralized resolver which is testable and injectable.
 
-    Priority order:
-      1. request.state.user.tier
-      2. request.state.user.subscription.tier (if subscription object exists)
-      3. request.state.user.metadata.get('tier') (if present and dict-like)
-
-    Returns lowercased tier string or None.
+    We prefer using request.state.user where possible; the resolver already
+    inspects the user object and will optionally call SubscriptionService if
+    needed (and tests may inject a mock service by providing user.load_subscription
+    or by patching resolve_user_tier).
     """
     user = getattr(request.state, 'user', None)
-    if not user:
+    # If user is None, still call resolver with None and let it handle gracefully
+    try:
+        return await resolve_user_tier(user)
+    except Exception:
+        logger.debug("_derive_user_tier_from_state: resolver failed", exc_info=True)
         return None
-
-    # Common attribute names we might find on a user object
-    tier = None
-    tier = getattr(user, 'tier', None)
-    if tier:
-        return str(tier).lower()
-
-    # Some test doubles or richer user models attach a subscription dict/object
-    subscription = getattr(user, 'subscription', None)
-    if isinstance(subscription, dict):
-        t = subscription.get('tier')
-        if t:
-            return str(t).lower()
-    elif subscription is not None:
-        t = getattr(subscription, 'tier', None)
-        if t:
-            return str(t).lower()
-
-    # Last-resort: user metadata may contain a tier entry
-    metadata = getattr(user, 'metadata', None)
-    if isinstance(metadata, dict):
-        t = metadata.get('tier')
-        if t:
-            return str(t).lower()
-
-    return None
 
 
 async def rate_limit_middleware(request: Request, call_next):
