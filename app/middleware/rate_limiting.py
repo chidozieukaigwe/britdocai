@@ -2,7 +2,7 @@
 import logging
 import os
 from fastapi import Request, status
-from typing import Optional
+from typing import Optional, Dict, Any
 
 from fastapi.responses import JSONResponse
 
@@ -20,6 +20,27 @@ class RateLimiter:
         # even if the cache is unavailable. Use RATE_LIMIT_FAIL_CLOSED=true to
         # opt-in to fail-closed behavior (deny on error).
         self.fail_closed = os.getenv("RATE_LIMIT_FAIL_CLOSED", "false").lower() in ("1", "true", "yes")
+
+        # Optional mapping of tiers -> per-hour API limits. Accepts a JSON string
+        # in the env var RATE_LIMIT_TIER_MAP, e.g. '{"free": 100, "starter": 500}'
+        # If not provided we fall back to a conservative default map below.
+        self.tier_map: Dict[str, int] = {}
+        tier_map_raw = os.getenv("RATE_LIMIT_TIER_MAP")
+        if tier_map_raw:
+            try:
+                import json
+                self.tier_map = json.loads(tier_map_raw)
+            except Exception:
+                logger.warning("Invalid RATE_LIMIT_TIER_MAP provided; ignoring")
+
+        if not self.tier_map:
+            # Conservative defaults (per hour) when no explicit mapping provided.
+            self.tier_map = {
+                "free": 100,
+                "starter": 1000,
+                "professional": 5000,
+                "business": 20000,
+            }
 
     async def _get_cache_service(self) -> CacheService:
         """Get CacheService instance"""
@@ -76,6 +97,47 @@ class RateLimiter:
 rate_limiter = RateLimiter()
 
 
+async def _derive_user_tier_from_state(request: Request) -> Optional[str]:
+    """Production-friendly helper to extract a user's tier from request.state.
+
+    Priority order:
+      1. request.state.user.tier
+      2. request.state.user.subscription.tier (if subscription object exists)
+      3. request.state.user.metadata.get('tier') (if present and dict-like)
+
+    Returns lowercased tier string or None.
+    """
+    user = getattr(request.state, 'user', None)
+    if not user:
+        return None
+
+    # Common attribute names we might find on a user object
+    tier = None
+    tier = getattr(user, 'tier', None)
+    if tier:
+        return str(tier).lower()
+
+    # Some test doubles or richer user models attach a subscription dict/object
+    subscription = getattr(user, 'subscription', None)
+    if isinstance(subscription, dict):
+        t = subscription.get('tier')
+        if t:
+            return str(t).lower()
+    elif subscription is not None:
+        t = getattr(subscription, 'tier', None)
+        if t:
+            return str(t).lower()
+
+    # Last-resort: user metadata may contain a tier entry
+    metadata = getattr(user, 'metadata', None)
+    if isinstance(metadata, dict):
+        t = metadata.get('tier')
+        if t:
+            return str(t).lower()
+
+    return None
+
+
 async def rate_limit_middleware(request: Request, call_next):
     """Global rate limiting middleware - returns JSONResponse instead of raising HTTPException"""
     # NOTE: Do not short-circuit based on APP_ENV here — unit tests rely on the
@@ -85,20 +147,37 @@ async def rate_limit_middleware(request: Request, call_next):
     # Create key based on IP and endpoint
     client_ip = request.client.host if request.client else "unknown"
     endpoint = request.url.path
-    key = f"{client_ip}:{endpoint}"
 
-    # Different limits for different endpoints
+    # Determine limits. For /api/ endpoints we support per-tier mapping when a
+    # user tier can be supplied by a header (X-User-Tier) or omitted to use the
+    # default API limit.
+    # Production-grade wiring: prefer an authenticated user's tier present on
+    # request.state.user. Fall back to explicit header if not present.
+    user_tier = await _derive_user_tier_from_state(request)
+    if not user_tier:
+        user_tier = request.headers.get("X-User-Tier") if hasattr(request, 'headers') else None
+
     if endpoint.endswith("/login"):
         limit, window = 5, 900  # 5 attempts per 15 minutes for login
     elif endpoint.endswith("/register"):
         limit, window = 3, 3600  # 3 registrations per hour per IP
     elif "/api/" in endpoint:
-        limit, window = 100, 3600  # 100 requests per hour for API
+        # If the request contains an explicit tier header and we have a mapping,
+        # use that tier's API limit. Window remains 1 hour (3600s).
+        if user_tier and user_tier.lower() in (k.lower() for k in rate_limiter.tier_map.keys()):
+            # Use case-insensitive match
+            # Find the correct key
+            tier_key = next(k for k in rate_limiter.tier_map.keys() if k.lower() == user_tier.lower())
+            limit = int(rate_limiter.tier_map.get(tier_key, 100))
+        else:
+            # Default per-hour limit for anonymous/API users
+            limit = int(os.getenv("RATE_LIMIT_DEFAULT_API", "100"))
+        window = int(os.getenv("RATE_LIMIT_WINDOW_API", "3600"))
     else:
         limit, window = 200, 3600  # 200 requests per hour for other endpoints
 
     try:
-        is_limited = await rate_limiter.is_rate_limited(key, limit, window)
+        is_limited = await rate_limiter.is_rate_limited(f"{client_ip}:{endpoint}", limit, window)
 
         if is_limited:
             logger.warning(f"Rate limit exceeded for {client_ip} on {endpoint}")
