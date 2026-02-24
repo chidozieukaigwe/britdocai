@@ -68,7 +68,9 @@ async def require_api_quota(request: Request, current_user: Optional[Any] = Depe
         raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED,
                             detail="Free-tier quota exceeded. Upgrade to continue processing.")
 
-    api_policy = (os.getenv("API_OVERAGE_POLICY") or "").lower()
+    # Use centralized application config for overage policy
+    from ocr_engine.config.factory import get_config
+    api_policy = (get_config().billing.api_overage_policy or "allow_overage").lower()
     if api_policy in ("allow_overage", "allow"):
         await usage_service.record_api_call(str(user_id), route=str(request.url.path))
         setattr(request.state, "api_quota_checked", True)

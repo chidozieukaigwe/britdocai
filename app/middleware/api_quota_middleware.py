@@ -2,7 +2,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from fastapi import status
 import logging
-import os
+from ocr_engine.config.factory import get_config
 
 from business_operations.services.subscription_service import SubscriptionService
 from business_operations.services.usage_tracking_service import UsageTrackingService
@@ -46,7 +46,11 @@ async def api_quota_middleware(request: Request, call_next):
         sub_svc = SubscriptionService()
         usage_svc = UsageTrackingService()
 
-        reserve = await sub_svc.check_and_reserve_api_calls(str(user_id), calls=1)
+        # units to reserve per API call and usage type label
+        call_units = 1
+        usage_type = 'api'
+
+        reserve = await sub_svc.check_and_reserve_api_calls(str(user_id), calls=call_units)
         if reserve.get('allowed'):
             # Record the API call usage
             await usage_svc.record_api_call(str(user_id), route=path)
@@ -58,18 +62,14 @@ async def api_quota_middleware(request: Request, call_next):
             return await call_next(request)
 
         # Not allowed - check policy
-        api_policy = (os.getenv('API_OVERAGE_POLICY') or '').lower()
+        # Use centralized config for API overage policy
+        api_policy = (get_config().billing.api_overage_policy or 'allow_overage').lower()
         if api_policy in ('allow_overage', 'allow'):
-            # Record usage and overage
-            await usage_svc.record_api_call(str(user_id), route=path)
-            try:
-                setattr(request.state, 'api_quota_checked', True)
-            except Exception:
-                pass
+            # record overage and continue
+            await usage_svc.record_overage(str(user_id), call_units, usage_type)
             return await call_next(request)
-
-        # Hard limit - deny
-        return JSONResponse(status_code=status.HTTP_429_TOO_MANY_REQUESTS, content={"detail": "API quota exceeded"})
+        else:
+            return JSONResponse(status_code=status.HTTP_429_TOO_MANY_REQUESTS, content={"detail": "API quota exceeded"})
 
     except Exception as e:
         logger.exception(f"API quota middleware error for user {user_id}: {e}")

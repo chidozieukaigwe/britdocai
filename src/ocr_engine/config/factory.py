@@ -462,6 +462,24 @@ class PipelineOrchestratorConfig(BaseModel):
     )
 
 
+class BillingConfig(BaseModel):
+    """Billing and overage related configuration"""
+
+    # API overage policy controls whether API overages are allowed or hard-limited.
+    # Acceptable values: 'allow_overage'|'allow' or 'hard_limit'|'deny'
+    api_overage_policy: str = Field(
+        default_factory=lambda: (os.getenv('API_OVERAGE_POLICY', 'allow_overage') or '').lower()
+    )
+
+    # Billing overage policy controls immediate vs deferred invoicing for usage overages.
+    # Acceptable values: 'immediate'|'choice_a' or 'next_invoice'|'deferred'|'choice_b'
+    billing_overage_policy: str = Field(
+        default_factory=lambda: (os.getenv('BILLING_OVERAGE_POLICY', 'next_invoice') or '').lower()
+    )
+
+    model_config = ConfigDict(extra="ignore")
+
+
 class AppConfig(BaseModel):
     """Main application configuration"""
 
@@ -505,6 +523,7 @@ class AppConfig(BaseModel):
     email: EmailConfig = Field(default_factory=EmailConfig)
     spacy_model: SpaCyModelConfig = Field(default_factory=SpaCyModelConfig)
     virus_scanner: VirusScannerConfig = Field(default_factory=VirusScannerConfig)
+    billing: BillingConfig = Field(default_factory=BillingConfig)
 
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True)
@@ -564,3 +583,4 @@ def reload_config() -> AppConfig:
     global _config
     _config = AppConfig()
     return _config
+

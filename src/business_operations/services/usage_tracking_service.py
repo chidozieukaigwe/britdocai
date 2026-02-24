@@ -540,34 +540,61 @@ class UsageTrackingService:
                 return await self.track_usage(user_id, UsageType.API_CALL, 1, resource_id=None, metadata=metadata)
 
             # Not allowed: decide policy (allow_overage or hard_limit)
-            api_policy = (os.getenv('API_OVERAGE_POLICY') or '').lower()  # 'allow_overage' or 'hard_limit'
+            # Default API overage policy is 'allow_overage' (record as overage and continue)
+            from ocr_engine.config.factory import get_config
+            api_policy = (get_config().billing.api_overage_policy or 'allow_overage').lower()
             if api_policy in ('allow_overage', 'allow'):
-                # Record usage as overage and add pending_overage on subscription
-                usage = await self.track_usage(user_id, UsageType.API_CALL, 1, resource_id=None, metadata=metadata)
-                if usage:
-                    # Record overage via subscription service
-                    price_per_call = float(self.unit_pricing.get(UsageType.API_CALL, 0.0))
-                    billing_cycle = self._get_current_billing_cycle()
-                    try:
-                        await sub_svc.record_overage(user_id, billing_cycle, units=1, amount=price_per_call, usage_type=UsageType.API_CALL, usage_record_id=str(usage.id))
-                    except Exception:
-                        logger.warning("Failed to record overage via subscription service")
-                return usage
-
-            # Hard limit: deny (return None so caller can 429)
-            return None
+                # record overage and continue
+                # compute defaults and delegate to subscription service
+                await self.record_overage(user_id, 1, UsageType.API_CALL)
+                return {'allowed': True, 'overage': True}
+            else:
+                return {'allowed': False, 'overage': False}
 
         except Exception as e:
             logger.exception(f"Failed to record API call for user {user_id}: {e}")
             return None
 
-    async def _derive_quota_from_subscription(self, subscription, usage_type: UsageType):
-        """Derive quota limit values from a subscription object for a given usage type."""
-        # Map subscription fields to usage types explicitly
-        if hasattr(subscription, "monthly_quota_documents") and usage_type == UsageType.DOCUMENT_PROCESSING:
-            return subscription.monthly_quota_documents
-        elif hasattr(subscription, "monthly_api_credits") and usage_type == UsageType.API_CALL:
-            return subscription.monthly_api_credits
-        else:
-            # fallback
-            return None
+    async def _record_overage(self, user_id: str, units: float, usage_type) -> None:
+        """Internal helper to record an overage event by delegating to SubscriptionService.record_overage.
+
+        This computes the billing cycle and amount (based on unit_pricing) and calls
+        SubscriptionService.record_overage with the canonical signature.
+        """
+        try:
+            # Normalize usage_type to UsageType enum if provided as string
+            if isinstance(usage_type, str):
+                try:
+                    for member in UsageType:
+                        if member.name.lower() == usage_type.lower() or str(member.value).lower() == usage_type.lower():
+                            usage_type = member
+                            break
+                except Exception:
+                    pass
+
+            # Ensure we have a UsageType
+            if not isinstance(usage_type, UsageType):
+                # fallback to API_CALL if unknown
+                usage_type = UsageType.API_CALL
+
+            billing_cycle = self._get_current_billing_cycle()
+            unit_cost = float(self.unit_pricing.get(usage_type, Decimal('0')))
+            amount = unit_cost * float(units)
+
+            # Delegate to SubscriptionService.record_overage
+            try:
+                from business_operations.services.subscription_service import SubscriptionService
+                svc = SubscriptionService()
+                # subscription_service.record_overage signature: (user_id, billing_cycle, units, amount, usage_type, usage_record_id=None)
+                await svc.record_overage(user_id, billing_cycle, units, amount, usage_type)
+            except Exception as e:
+                logger.warning(f"Failed to delegate overage to SubscriptionService for user {user_id}: {e}")
+        except Exception as e:
+            logger.warning(f"Failed to record overage in UsageTrackingService for user {user_id}: {e}")
+
+    async def record_overage(self, user_id: str, units: float, usage_type) -> None:
+        """Public API used by middleware to record overage. Calls internal helper.
+
+        Kept separate to match existing call-sites and provide a clear public contract.
+        """
+        await self._record_overage(user_id, units, usage_type)
