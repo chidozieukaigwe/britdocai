@@ -67,8 +67,8 @@ async def api_quota_middleware(request: Request, call_next):
         # Use centralized config for API overage policy
         api_policy = (get_config().billing.api_overage_policy or 'allow_overage').lower()
         if api_policy in ('allow_overage', 'allow'):
-            # record overage and continue
-            await usage_svc.record_overage(str(user_id), call_units, usage_type)
+            # record as an API call (marked as overage where appropriate) and continue
+            await usage_svc.record_api_call(str(user_id), route=path)
             return await call_next(request)
         else:
             return JSONResponse(status_code=status.HTTP_429_TOO_MANY_REQUESTS, content={"detail": "API quota exceeded"})
