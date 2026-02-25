@@ -2,7 +2,7 @@ services:
   test-api:
     build:
       context: .
-      dockerfile: Dockerfile.test  # Your main Dockerfile
+      dockerfile: Dockerfile.test # Your main Dockerfile
       args:
         - TARGETARCH=${TARGETARCH:-amd64}
     container_name: ocr-test-api
@@ -41,7 +41,7 @@ services:
       - EMAIL_TEST_MODE=true
       - SECRET_KEY=test_secret_key_for_jwt_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF
       - ALGORITHM=HS256
-      - FRONTEND_URL=http://localhost:3000  # Added missing frontend URL
+      - FRONTEND_URL=http://localhost:3000 # Added missing frontend URL
       - AUTH_MIDDLEWARE_STRICT=false
       - AUTH_MIDDLEWARE_WHITELIST=/api/
       - PAYMENT_GATEWAY=stripe
@@ -50,10 +50,15 @@ services:
       - INTERNAL_API_TOKEN=your_internal_api_token_here
 
     ports:
-      - "8001:8000"  # Different port from dev
+      - "8001:8000" # Different port from dev
     networks:
       - test-network
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    command:
+      [
+        "/bin/bash",
+        "-lc",
+        "freshclam || true && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload",
+      ]
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 10s
@@ -103,15 +108,15 @@ services:
       - CORS_ORIGINS=http://localhost:3000,http://localhost:8080, http://test-api:8000
       - API_URL=http://test-api:8000
       - EMAIL_TEST_MODE=true
-      - EMAIL_VERIFICATION_ENABLED=false  # Disable for easier testing
-      - DISABLE_EMAIL_VERIFICATION=true   # Additional flag
+      - EMAIL_VERIFICATION_ENABLED=false # Disable for easier testing
+      - DISABLE_EMAIL_VERIFICATION=true # Additional flag
       - INTERNAL_API_TOKEN=your_internal_api_token_here
       # Test runner specific
       - PYTEST_MARKERS=integration,unit,docker,slow,e2e,performance
       - INTEGRATION_ONLY=true
       - E2E_ONLY=true
       - PERFORMANCE_ONLY=true
-      - MAX_WAIT=180  # 3 minutes
+      - MAX_WAIT=180 # 3 minutes
       - WAIT_INTERVAL=5
       - CHECK_MONGODB=true
       - CHECK_REDIS=true
@@ -134,7 +139,8 @@ services:
     networks:
       - test-network
     working_dir: /app
-    command: /app/scripts/run_tests.sh
+    command:
+      ["/bin/bash", "-lc", "freshclam || true && /app/scripts/run_tests.sh"]
 
   test-python39:
     build:
@@ -144,8 +150,8 @@ services:
         PYTHON_VERSION: 3.9
     container_name: ocr-test-python39
     depends_on:
-#      test-api:
-#        condition: service_started  # Add this too
+      #      test-api:
+      #        condition: service_started  # Add this too
       test-mongodb:
         condition: service_started
       test-redis:
@@ -177,18 +183,18 @@ services:
       - CORS_ORIGINS=http://localhost:3000,http://localhost:8080, http://test-api:8000
       - API_URL=http://test-api:8000
       - EMAIL_TEST_MODE=true
-      - EMAIL_VERIFICATION_ENABLED=false  # Disable for easier testing
-      - DISABLE_EMAIL_VERIFICATION=true   # Additional flag
+      - EMAIL_VERIFICATION_ENABLED=false # Disable for easier testing
+      - DISABLE_EMAIL_VERIFICATION=true # Additional flag
       # Test runner specific
       - PYTEST_MARKERS=integration,unit,docker,slow,e2e,performance
-      - MAX_WAIT=180  # 3 minutes
+      - MAX_WAIT=180 # 3 minutes
       - WAIT_INTERVAL=5
       - CHECK_MONGODB=true
       - CHECK_REDIS=true
-      - INTEGRATION_ONLY=false  # Changed: Run unit tests for Python 3.9
+      - INTEGRATION_ONLY=false # Changed: Run unit tests for Python 3.9
       - E2E_ONLY=false
       - PERFORMANCE_ONLY=false
-      - UNIT_ONLY=true         # Added: Run only unit tests
+      - UNIT_ONLY=true # Added: Run only unit tests
       - CLEAN_TEST_DB=true
       # Coverage reporting
       - COVERAGE_FILE=/app/.coverage
@@ -201,11 +207,15 @@ services:
     volumes:
       - ./tests:/app/tests
       - ./src:/app/src
-      - ./scripts:/app/scripts  # Added: Need scripts too
+      - ./scripts:/app/scripts # Added: Need scripts too
     networks:
       - test-network
     working_dir: /app
-    command: /app/scripts/run_tests.sh  # Changed: Use same script
+    command: [
+        "/bin/bash",
+        "-lc",
+        "freshclam || true && /app/scripts/run_tests.sh",
+      ] # Changed: Use same script
 
   # Test infrastructure services
   test-mongodb:
@@ -214,7 +224,7 @@ services:
     environment:
       - MONGO_INITDB_DATABASE=ocr_test
     ports:
-      - "27018:27017"  # Different port to avoid conflict with dev MongoDB
+      - "27018:27017" # Different port to avoid conflict with dev MongoDB
     volumes:
       - test-mongodb-data:/data/db
       - ./docker/mongo-init-replica.sh:/docker-entrypoint-initdb.d/mongo-init-replica.sh:ro
@@ -234,11 +244,18 @@ services:
     depends_on:
       test-mongodb:
         condition: service_healthy
-    entrypoint: ["/bin/bash", "/docker-entrypoint-initdb.d/mongo-init-replica.sh"]
+    entrypoint:
+      ["/bin/bash", "/docker-entrypoint-initdb.d/mongo-init-replica.sh"]
     volumes:
       - ./docker/mongo-init-replica.sh:/docker-entrypoint-initdb.d/mongo-init-replica.sh:ro
     healthcheck:
-      test: ["CMD", "bash", "-lc", "mongosh --eval \"rs.status().ok && exit 0 || exit 1\""]
+      test:
+        [
+          "CMD",
+          "bash",
+          "-lc",
+          'mongosh --eval "rs.status().ok && exit 0 || exit 1"',
+        ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -250,7 +267,7 @@ services:
     image: redis:7-alpine
     container_name: ocr-test-redis
     ports:
-      - "6380:6379"  # Different port
+      - "6380:6379" # Different port
     volumes:
       - test-redis-data:/data
     networks:
@@ -264,7 +281,7 @@ services:
       - MINIO_ROOT_USER=testkey
       - MINIO_ROOT_PASSWORD=testsecret
     ports:
-      - "9002:9000"  # Different ports
+      - "9002:9000" # Different ports
       - "9003:9001"
     volumes:
       - test-minio-data:/data
@@ -317,8 +334,8 @@ services:
       - CORS_ORIGINS=http://localhost:3000,http://localhost:8080, http://test-api:8000
       - API_URL=http://test-api:8000
       - EMAIL_TEST_MODE=true
-      - EMAIL_VERIFICATION_ENABLED=false  # Disable for easier testing
-      - DISABLE_EMAIL_VERIFICATION=true   # Additional flag
+      - EMAIL_VERIFICATION_ENABLED=false # Disable for easier testing
+      - DISABLE_EMAIL_VERIFICATION=true # Additional flag
       # Celery specific
       - CELERY_BROKER_URL=redis://test-redis:6379/0
       - CELERY_RESULT_BACKEND=redis://test-redis:6379/0
@@ -333,7 +350,12 @@ services:
       - test-network
     working_dir: /app
     # Use the project's Celery app defined in src.business_operations.tasks.celery_tasks (module:app form)
-    command: celery -A src.business_operations.tasks.celery_tasks:celery_app worker --loglevel=info
+    command:
+      [
+        "/bin/bash",
+        "-lc",
+        "freshclam || true && celery -A src.business_operations.tasks.celery_tasks:celery_app worker --loglevel=info",
+      ]
 
   # Optional: Celery Beat for scheduled tasks
   test-celery-beat:
@@ -375,8 +397,8 @@ services:
       - CORS_ORIGINS=http://localhost:3000,http://localhost:8080, http://test-api:8000
       - API_URL=http://test-api:8000
       - EMAIL_TEST_MODE=true
-      - EMAIL_VERIFICATION_ENABLED=false  # Disable for easier testing
-      - DISABLE_EMAIL_VERIFICATION=true   # Additional flag
+      - EMAIL_VERIFICATION_ENABLED=false # Disable for easier testing
+      - DISABLE_EMAIL_VERIFICATION=true # Additional flag
       # Celery Beat specific
       - CELERY_BROKER_URL=redis://test-redis:6379/0
       - CELERY_RESULT_BACKEND=redis://test-redis:6379/0
@@ -390,8 +412,12 @@ services:
       - test-network
     working_dir: /app
     # Use the project's Celery app for beat so scheduled tasks are available (module:app form)
-    command: celery -A src.business_operations.tasks.celery_tasks:celery_app beat --loglevel=info
-
+    command:
+      [
+        "/bin/bash",
+        "-lc",
+        "freshclam || true && celery -A src.business_operations.tasks.celery_tasks:celery_app beat --loglevel=info",
+      ]
 
 networks:
   test-network:
@@ -403,4 +429,3 @@ volumes:
   test-redis-data:
   test-minio-data:
   test-coverage:
-
