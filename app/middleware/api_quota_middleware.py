@@ -77,11 +77,11 @@ async def api_quota_middleware(request: Request, call_next):
         logger.exception(f"API quota middleware error for user {user_id}: {e}")
         # If quota subsystem failed, apply configured overage policy: if hard_limit, deny; otherwise fail-open
         try:
-            from ocr_engine.config.factory import get_config
-            api_policy = (get_config().billing.api_overage_policy or 'allow_overage').lower()
+            import os
+            api_policy = (os.getenv('API_OVERAGE_POLICY') or 'allow_overage').lower()
             if api_policy in ('hard_limit', 'hard'):
                 return JSONResponse(status_code=status.HTTP_429_TOO_MANY_REQUESTS, content={"detail": "API quota exceeded"})
         except Exception:
-            # If we can't read config, keep failing open to avoid blocking
+            # If we can't read env, keep failing open to avoid blocking
             pass
         return await call_next(request)
