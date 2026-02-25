@@ -2,10 +2,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from fastapi import status
 import logging
-from ocr_engine.config.factory import get_config
 
-from business_operations.services.subscription_service import SubscriptionService
-from business_operations.services.usage_tracking_service import UsageTrackingService
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +40,11 @@ async def api_quota_middleware(request: Request, call_next):
         return await call_next(request)
 
     try:
+        # Lazy imports to avoid import-time side-effects (DB/dependency lookups)
+        from ocr_engine.config.factory import get_config
+        from business_operations.services.subscription_service import SubscriptionService
+        from business_operations.services.usage_tracking_service import UsageTrackingService
+
         sub_svc = SubscriptionService()
         usage_svc = UsageTrackingService()
 
