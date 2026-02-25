@@ -18,6 +18,18 @@ class FileVirusScanner:
         self._initialized = False
 
         # Check for alternative scanner path immediately (sync)
+        # If CLAMD is provided in environment, prefer clamdscan (uses the daemon)
+        try:
+            import os
+            clamd_host = os.environ.get("CLAMD_HOST")
+            if clamd_host:
+                clamdscan_path = shutil.which("clamdscan")
+                if clamdscan_path:
+                    logger.info(f"CLAMD_HOST set; preferring clamdscan at {clamdscan_path}")
+                    self.scanner_path = clamdscan_path
+        except Exception:
+            pass
+
         if not Path(self.scanner_path).exists():
             alternative_path = shutil.which("clamscan")
             if alternative_path:

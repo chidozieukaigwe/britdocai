@@ -934,9 +934,42 @@ def invalid_pdf_file():
 async def real_virus_scanner(test_config):
     """Get real virus scanner for E2E tests"""
     from ocr_engine.utils.virus_scanner import FileVirusScanner
+    import os
+    import shutil
+    import socket
+    import time
 
-    # Use test-specific scanner path if configured
-    scanner_path = test_config.get("clamav_path", "/usr/bin/clamscan")
+    # Prefer clamd (daemon) when CLAMD_HOST is provided; fall back to configured path
+    clamd_host = os.environ.get("CLAMD_HOST") or test_config.get("CLAMD_HOST")
+
+    if clamd_host:
+        # clamd_host may be host:port or host; default port 3310
+        if ":" in clamd_host:
+            host, port = clamd_host.split(":", 1)
+            port = int(port)
+        else:
+            host = clamd_host
+            port = 3310
+
+        # Wait for clamd to be reachable before proceeding (best-effort)
+        reachable = False
+        for _ in range(12):
+            try:
+                with socket.create_connection((host, port), timeout=2):
+                    reachable = True
+                    break
+            except Exception:
+                time.sleep(1)
+
+        if not reachable:
+            logger.warning(f"CLAMD_HOST={clamd_host} not reachable; virus scanner may fallback to clamscan")
+
+        # Prefer clamdscan binary when daemon is present
+        clamdscan_path = shutil.which("clamdscan") or "/usr/bin/clamdscan"
+        scanner_path = clamdscan_path
+    else:
+        # Use test-specific scanner path if configured
+        scanner_path = test_config.get("clamav_path", "/usr/bin/clamscan")
 
     logger.info(f"Initializing virus scanner for tests: {scanner_path}")
 
@@ -947,38 +980,13 @@ async def real_virus_scanner(test_config):
     is_available = await scanner.is_available
 
     if is_available:
-        logger.info(f"Virus scanner available for tests")
+        logger.info(f"Virus scanner available for tests (path={scanner.scanner_path})")
     else:
-        logger.warning(f"Virus scanner not available for tests - using mock scanner")
-
-        # Create a mock scanner that logs scanning activity
-        class MockVirusScanner:
-            def __init__(self):
-                self.scans_performed = 0
-
-            async def scan_file(self, file_path):
-                self.scans_performed += 1
-                logger.info(f"Mock virus scan performed on: {file_path} (scan #{self.scans_performed})")
-
-                # Simulate clean file
-                return {
-                    "scanned": True,
-                    "infected": False,
-                    "message": "Mock scan - always clean",
-                    "scanner": "mock",
-                    "details": "Test mode - no actual scanning",
-                    "file_path": str(file_path),
-                    "mock": True
-                }
-
-            @property
-            async def is_available(self):
-                return True
-
-            async def _ensure_initialized(self):
-                pass
-
-        scanner = MockVirusScanner()
+        # Fail fast: tests must use a real ClamAV daemon in E2E mode.
+        raise RuntimeError(
+            f"Virus scanner not available for tests (path={scanner.scanner_path}). "
+            "Ensure ClamAV daemon is running and CLAMD_HOST is set for E2E tests."
+        )
 
     return scanner
 

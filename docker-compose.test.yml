@@ -48,6 +48,7 @@ services:
       - STRIPE_SECRET_KEY=sk_test_51T27myEs99GiAHctwzX4yzHXx0wsqHDX5YAGDFYcniDsY5zWsCM3VyB7gJByD98GghapgjQyMjPwam4SbiDscFcy00DnL0VJwR
       - STRIPE_WEBHOOK_SECRET=whsec_test
       - INTERNAL_API_TOKEN=your_internal_api_token_here
+      - CLAMD_HOST=clamd:3310
 
     ports:
       - "8001:8000" # Different port from dev
@@ -204,6 +205,8 @@ services:
       - PAYMENT_GATEWAY=stripe
       - STRIPE_SECRET_KEY=sk_test_placeholder
       - STRIPE_WEBHOOK_SECRET=whsec_test
+      - CLAMD_HOST=clamd:3310
+      - CLAMD_HOST=clamd:3310
     volumes:
       - ./tests:/app/tests
       - ./src:/app/src
@@ -293,6 +296,23 @@ services:
       interval: 30s
       timeout: 20s
       retries: 3
+
+  # Dedicated ClamAV daemon for fast, shared virus scanning across test containers
+  clamd:
+    image: mkodockx/docker-clamav:alpine
+    container_name: ocr-test-clamd
+    ports:
+      - "3310:3310"
+    volumes:
+      - test-clamd-db:/var/lib/clamav
+    networks:
+      - test-network
+    healthcheck:
+      test: ["CMD", "bash", "-lc", "nc -z localhost 3310 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
 
   # Optional: Celery worker for running tasks
   test-celery:
@@ -429,3 +449,4 @@ volumes:
   test-redis-data:
   test-minio-data:
   test-coverage:
+  test-clamd-db:
