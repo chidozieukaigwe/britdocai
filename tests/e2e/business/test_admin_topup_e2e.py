@@ -11,7 +11,7 @@ pytestmark = pytest.mark.e2e
 
 @pytest.mark.e2e
 @pytest.mark.asyncio
-async def test_admin_topup_credits(test_mongodb_client, initialize_infrastructure, monkeypatch):
+async def test_admin_topup_credits(test_mongodb_client, initialize_infrastructure):
     # Create admin user directly
     from user_management.auth.auth import get_password_hash
     from ocr_engine.config.factory import get_config
@@ -64,11 +64,11 @@ async def test_admin_topup_credits(test_mongodb_client, initialize_infrastructur
     # Create TopUpRequest and call the function directly
     req = TopUpRequest(user_id=target_id, credits=10)
 
-    # Ensure any INTERNAL_API_TOKEN does not block direct admin function calls in this test
-    monkeypatch.delenv('INTERNAL_API_TOKEN', raising=False)
-
-    # Call directly (bypass routing and headers) - internal_token not required when calling function directly
-    res = await topup_credits(request=req, current_user=fake_current_user, internal_token=None)
+    # Call directly (bypass routing and headers). Pass the internal token from
+    # the docker-compose test environment so the authorization check succeeds.
+    import os
+    token = os.getenv('INTERNAL_API_TOKEN')
+    res = await topup_credits(request=req, current_user=fake_current_user, internal_token=token)
     assert res.get('status') == 'ok'
 
     # Verify subscription updated
