@@ -38,15 +38,15 @@ class BillingService:
                 db = self._get_db()
 
             # Get usage records for the billing cycle
-            usage_records = await db.usage_records.find({
-                "user_id": user_id,
-                "billing_cycle": billing_cycle
-            }).to_list(length=1000)
+            usage_query = {"user_id": user_id, "billing_cycle": billing_cycle}
+            logger.debug("Querying usage_records", extra={"query": usage_query})
+            usage_records = await db.usage_records.find(usage_query).to_list(length=1000)
 
             # If no usage records exist, check subscription for pending overage and create invoice from that
             if not usage_records:
                 logger.info(f"No usage records found for user {user_id} in cycle {billing_cycle}, checking subscription pending overage")
                 sub = await db.subscriptions.find_one({"user_id": user_id})
+                logger.debug("Queried subscription for pending overage", extra={"user_id": user_id, "subscription_found": bool(sub)})
                 pending_amount = 0
                 if sub is not None:
                     pending_amount = sub.get("pending_overage_amount", 0) or 0
@@ -204,6 +204,11 @@ class BillingService:
 
         Returns a summary dict {created: int, errors: list}
         """
+        # If billing_cycle is not provided, default to the current month (YYYY-MM)
+        if not billing_cycle:
+            from datetime import datetime
+            billing_cycle = datetime.now().strftime("%Y-%m")
+
         logger.info("Starting generate_invoices_for_billing_cycle", extra={"billing_cycle": billing_cycle})
 
         # Allow caller to inject db by setting svc.db or passing a param in future; try self.db then dependency
@@ -229,7 +234,9 @@ class BillingService:
                 uid = s.get("user_id")
 
                 # Avoid duplicate invoices
-                existing = await db.billing_invoices.find_one({"user_id": uid, "billing_cycle": billing_cycle})
+                existing_query = {"user_id": uid, "billing_cycle": billing_cycle}
+                logger.debug("Checking for existing invoice", extra={"query": existing_query})
+                existing = await db.billing_invoices.find_one(existing_query)
                 if existing:
                     logger.info(f"Skipping invoice for {uid} cycle {billing_cycle} - already exists")
                     continue
