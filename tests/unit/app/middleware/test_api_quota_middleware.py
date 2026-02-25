@@ -24,7 +24,7 @@ async def test_api_quota_allowed(monkeypatch):
     async def dummy_next(request):
         return Response(status_code=200)
 
-    with patch('app.middleware.api_quota_middleware.SubscriptionService.check_and_reserve_api_calls', new_callable=AsyncMock) as mock_reserve:
+    with patch('business_operations.services.subscription_service.SubscriptionService.check_and_reserve_api_calls', new_callable=AsyncMock) as mock_reserve:
         mock_reserve.return_value = {"allowed": True, "remaining": 10}
         with patch('business_operations.services.usage_tracking_service.UsageTrackingService.record_api_call', new_callable=AsyncMock) as mock_record:
             res = await api_quota_middleware(req, dummy_next)
@@ -42,7 +42,7 @@ async def test_api_quota_hard_limit(monkeypatch):
     async def dummy_next(request):
         return Response(status_code=200)
 
-    with patch('app.middleware.api_quota_middleware.SubscriptionService.check_and_reserve_api_calls', new_callable=AsyncMock) as mock_reserve:
+    with patch('business_operations.services.subscription_service.SubscriptionService.check_and_reserve_api_calls', new_callable=AsyncMock) as mock_reserve:
         mock_reserve.return_value = {"allowed": False}
         monkeypatch.setenv('API_OVERAGE_POLICY', 'hard_limit')
         res = await api_quota_middleware(req, dummy_next)
@@ -59,7 +59,7 @@ async def test_api_quota_allow_overage(monkeypatch):
     async def dummy_next(request):
         return Response(status_code=200)
 
-    with patch('app.middleware.api_quota_middleware.SubscriptionService.check_and_reserve_api_calls', new_callable=AsyncMock) as mock_reserve:
+    with patch('business_operations.services.subscription_service.SubscriptionService.check_and_reserve_api_calls', new_callable=AsyncMock) as mock_reserve:
         mock_reserve.return_value = {"allowed": False}
         monkeypatch.setenv('API_OVERAGE_POLICY', 'allow_overage')
         with patch('business_operations.services.usage_tracking_service.UsageTrackingService.record_api_call', new_callable=AsyncMock) as mock_record:
