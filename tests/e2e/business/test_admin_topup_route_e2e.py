@@ -28,7 +28,9 @@ async def test_admin_topup_route_http(test_mongodb_client, initialize_infrastruc
 
     app.dependency_overrides[admin_billing.get_current_user] = fake_get_current_user if hasattr(admin_billing, 'get_current_user') else fake_get_current_user
 
-    # Ensure INTERNAL_API_TOKEN expected header value
+    # Ensure INTERNAL_API_TOKEN expected header value and set it for the test
+    import os
+    os.environ['INTERNAL_API_TOKEN'] = 'your_internal_api_token_here'
     headers = {"X-INTERNAL-TOKEN": "your_internal_api_token_here"}
 
     # Create target user and subscription in test DB
@@ -51,7 +53,8 @@ async def test_admin_topup_route_http(test_mongodb_client, initialize_infrastruc
     })
 
     async with httpx.AsyncClient(app=app, base_url="http://test", headers=headers) as client:
-        resp = await client.post('/api/v1/business/internal/credits/topup', json={"user_id": target_id, "credits": 5})
+        # Post to the router-registered path (/credits/topup) under the included prefix
+        resp = await client.post('/api/v1/business/credits/topup', json={"user_id": target_id, "credits": 5})
         assert resp.status_code == 200
 
     sub = await test_mongodb_client.subscriptions.find_one({"user_id": target_id})
