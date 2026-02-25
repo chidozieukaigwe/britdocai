@@ -5,6 +5,7 @@ from typing import Optional, Callable, Awaitable, Any
 import logging
 import json
 import os
+import traceback
 
 from user_management.auth.permission_checker import PermissionChecker
 from user_management.models.permissions import Permission
@@ -39,7 +40,7 @@ except Exception as _import_exc:
     # Use active-user dependency for admin/internal operations to ensure only active accounts can call these
     from user_management.auth.auth import get_current_active_user as _get_current_user
 
-    async def _lazy_call_admin_generate(cycle: Optional[str] = None, current_user = Depends(_get_current_user), internal_token: Optional[str] = Header(None, alias="X-INTERNAL-TOKEN")):
+    async def _lazy_call_admin_generate(cycle: Optional[str] = None, current_user = Depends(_get_current_active_user), internal_token: Optional[str] = Header(None, alias="X-INTERNAL-TOKEN")):
         try:
             import importlib
             admin = importlib.import_module('business_operations.api.v1.admin_billing')
@@ -49,7 +50,7 @@ except Exception as _import_exc:
             logger.exception(f"Failed to delegate to admin.generate_invoices: {e}")
             raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
-    async def _lazy_call_admin_topup(request, current_user = Depends(_get_current_user), internal_token: Optional[str] = Header(None, alias="X-INTERNAL-TOKEN")):
+    async def _lazy_call_admin_topup(request, current_user = Depends(_get_current_active_user), internal_token: Optional[str] = Header(None, alias="X-INTERNAL-TOKEN")):
         try:
             import importlib
             admin = importlib.import_module('business_operations.api.v1.admin_billing')
@@ -158,7 +159,47 @@ async def subscribe(
     defaults = TIER_DEFAULTS[tier]
     # Create or update subscription record using service helper that also seeds quota_limits
     api_credits = defaults.get("monthly_api_credits", 100)
-    await subscription_service.update_subscription(str(current_user.id), tier, monthly_quota=defaults["monthly_quota_documents"], monthly_api_credits=api_credits)
+    try:
+        # Try to inject the application's DatabaseService/database into the subscription_service
+        # so that in integration/E2E contexts the service uses the same DB instance managed by
+        # the application's bootstrap. This reduces reliance on module-level lazy imports
+        # inside SubscriptionService which can fail in some test harnesses.
+        try:
+            from ocr_engine.config.dependencies import get_database_service as _get_db_svc
+            # Defensive: calling the db factory may raise HTTPException when infrastructure is not ready;
+            # surface that as a 503 so tests/CI can see it's an infra issue rather than a subscription bug.
+            try:
+                dbsvc = _get_db_svc()
+            except HTTPException as infra_exc:
+                logger.error(f"Database service unavailable during subscribe: {infra_exc}")
+                raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database service unavailable")
+
+            if dbsvc is not None:
+                # subscription_service may be the class instance returned by dependency factory
+                try:
+                    subscription_service.set_db(dbsvc.database)
+                except Exception:
+                    # ignore if set_db is not available
+                    pass
+        except HTTPException:
+            # propagate infra errors up
+            raise
+        except Exception:
+            # Best-effort only; continue if database service cannot be resolved here
+            pass
+
+        await subscription_service.update_subscription(str(current_user.id), tier, monthly_quota=defaults["monthly_quota_documents"], monthly_api_credits=api_credits)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception(f"Failed to create/update subscription for user {getattr(current_user, 'id', None)}: {exc}")
+        # Surface the exception detail in the response to aid E2E debugging (kept concise)
+        tb = traceback.format_exc()
+        # Trim traceback to avoid huge payloads in responses
+        short_tb = tb[-1500:]
+        # Log full traceback at debug level, short at error
+        logger.debug(tb)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=short_tb)
 
     return {"status": "ok", "tier": tier, "monthly_quota": defaults["monthly_quota_documents"]}
 

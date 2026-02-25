@@ -403,11 +403,17 @@ async def initialize_infrastructure(test_config, test_mongodb_client, test_s3_cl
         os.environ["AWS_SECRET_ACCESS_KEY"] = test_config["s3_secret_key"]
         os.environ["STORAGE_BUCKET"] = test_config["s3_bucket"]
 
+        # Ensure a test internal API token exists so admin endpoints protected by
+        # X-INTERNAL-TOKEN will accept requests made from the test process.
+        # We set a default here but allow CI to override via environment if desired.
+        os.environ["INTERNAL_API_TOKEN"] = os.environ.get("INTERNAL_API_TOKEN", "test_internal_api_token")
+
         # Reload config with test values
         config = reload_config()
 
         # Initialize infrastructure bootstrap
         bootstrap = ApplicationBootstrap(config)
+
         bootstrap_result = await bootstrap.initialize()
 
         if not bootstrap_result["success"]:
@@ -421,6 +427,12 @@ async def initialize_infrastructure(test_config, test_mongodb_client, test_s3_cl
 
         # Cleanup
         await bootstrap.shutdown()
+        # Remove test log handler if we attached one
+        try:
+            if hasattr(bootstrap, '_test_log_handler'):
+                logging.getLogger().removeHandler(bootstrap._test_log_handler)
+        except Exception:
+            pass
         logger.info("Infrastructure shutdown complete")
 
     except ImportError as e:
@@ -440,7 +452,22 @@ async def ensure_infrastructure_ready(initialize_infrastructure):
     if not infrastructure_registry.is_initialized():
         logger.warning("Infrastructure not initialized, trying to re-initialize...")
         # Re-initialize if needed
-        await initialize_infrastructure
+        # The `initialize_infrastructure` fixture yields an ApplicationBootstrap instance.
+        # Calling `await initialize_infrastructure` attempted to await that instance (TypeError).
+        # Instead, call its `initialize()` coroutine if available to perform re-initialization.
+        try:
+            boot = initialize_infrastructure
+            if hasattr(boot, "initialize") and callable(getattr(boot, "initialize")):
+                result = await boot.initialize()
+                if not result.get("success", False):
+                    logger.error(f"Reinitialization attempt failed: {result}")
+                    raise RuntimeError(f"Reinitialization failed: {result}")
+            else:
+                # If the fixture did not provide a bootstrap instance, raise a clear error
+                raise RuntimeError("initialize_infrastructure fixture did not provide ApplicationBootstrap instance")
+        except Exception as e:
+            logger.error(f"Failed to reinitialize infrastructure: {e}")
+            raise
 
     yield
 
@@ -960,4 +987,3 @@ def api_base_url():
     """Get API base url"""
     api_url_base = "http://test-api:8000"
     return api_url_base
-

@@ -477,6 +477,64 @@ class BillingConfig(BaseModel):
         default_factory=lambda: (os.getenv('BILLING_OVERAGE_POLICY', 'next_invoice') or '').lower()
     )
 
+    # Payment gateway selection (placeholder|stripe|<other>)
+    payment_gateway: str = Field(
+        default_factory=lambda: (os.getenv('PAYMENT_GATEWAY', 'placeholder') or '').lower()
+    )
+
+    # Billing feature toggle: enable/disable billing behavior and quota enforcement
+    billing_enabled: bool = Field(
+        default_factory=lambda: os.getenv('BILLING_ENABLED', 'true').lower() in ('true', '1', 'yes', 'on')
+    )
+
+    # Celery / worker configuration used by billing tasks (optional)
+    celery_broker_url: Optional[str] = Field(
+        default_factory=lambda: os.getenv('CELERY_BROKER_URL', '')
+    )
+    celery_backend_url: Optional[str] = Field(
+        default_factory=lambda: os.getenv('CELERY_BACKEND_URL', '')
+    )
+    celery_beat_schedule_json: Optional[str] = Field(
+        default_factory=lambda: os.getenv('CELERY_BEAT_SCHEDULE_JSON', '')
+    )
+
+    # Billing retry behavior for payment attempts (max retries and backoff seconds)
+    billing_max_retries: int = Field(
+        default_factory=lambda: int(os.getenv('BILLING_MAX_RETRIES', '3'))
+    )
+    billing_retry_backoff_seconds: int = Field(
+        default_factory=lambda: int(os.getenv('BILLING_RETRY_BACKOFF_SECONDS', '60'))
+    )
+
+    # Rate limit / tier map environment override (JSON string). Parsed elsewhere.
+    rate_limit_tier_map: Optional[str] = Field(
+        default_factory=lambda: os.getenv('RATE_LIMIT_TIER_MAP', '')
+    )
+
+    # Optional test helper: allow tests to set explicit billing cycle
+    test_billing_cycle: Optional[str] = Field(
+        default_factory=lambda: os.getenv('TEST_BILLING_CYCLE', '')
+    )
+
+    # Stripe specific configuration
+    stripe_secret_key: Optional[str] = Field(
+        default_factory=lambda: os.getenv('STRIPE_SECRET_KEY', '')
+    )
+    stripe_publishable_key: Optional[str] = Field(
+        default_factory=lambda: os.getenv('STRIPE_PUBLISHABLE_KEY', '')
+    )
+    stripe_webhook_secret: Optional[str] = Field(
+        default_factory=lambda: os.getenv('STRIPE_WEBHOOK_SECRET', '')
+    )
+    stripe_api_version: Optional[str] = Field(
+        default_factory=lambda: os.getenv('STRIPE_API_VERSION', '')
+    )
+
+    # Internal admin token protecting billing admin endpoints (X-INTERNAL-TOKEN)
+    internal_api_token: Optional[str] = Field(
+        default_factory=lambda: os.getenv('INTERNAL_API_TOKEN', '')
+    )
+
     model_config = ConfigDict(extra="ignore")
 
 
@@ -583,4 +641,5 @@ def reload_config() -> AppConfig:
     global _config
     _config = AppConfig()
     return _config
+
 

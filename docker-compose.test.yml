@@ -47,6 +47,7 @@ services:
       - PAYMENT_GATEWAY=stripe
       - STRIPE_SECRET_KEY=sk_test_51T27myEs99GiAHctwzX4yzHXx0wsqHDX5YAGDFYcniDsY5zWsCM3VyB7gJByD98GghapgjQyMjPwam4SbiDscFcy00DnL0VJwR
       - STRIPE_WEBHOOK_SECRET=whsec_test
+      - INTERNAL_API_TOKEN=your_internal_api_token_here
 
     ports:
       - "8001:8000"  # Different port from dev
@@ -104,6 +105,7 @@ services:
       - EMAIL_TEST_MODE=true
       - EMAIL_VERIFICATION_ENABLED=false  # Disable for easier testing
       - DISABLE_EMAIL_VERIFICATION=true   # Additional flag
+      - INTERNAL_API_TOKEN=your_internal_api_token_here
       # Test runner specific
       - PYTEST_MARKERS=integration,unit,docker,slow,e2e,performance
       - INTEGRATION_ONLY=true

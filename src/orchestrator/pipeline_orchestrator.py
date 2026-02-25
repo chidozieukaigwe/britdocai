@@ -12,6 +12,8 @@ import pandas as pd
 from orchestrator.job_manager import JobManager
 from orchestrator.pdf_extractor import PDFExtractor
 from orchestrator.dependency_factory import get_pipeline_dep_factory
+from business_operations.services.usage_tracking_service import UsageTrackingService
+from business_operations.models.usage_models import UsageType
 
 logger = logging.getLogger("mvp.pipeline")
 
@@ -218,6 +220,14 @@ class PipelineOrchestrator:
                 )
 
                 logger.info(f"Job {job_id} completed successfully")
+
+                # Record usage for billing: one document processed
+                try:
+                    usage_svc = UsageTrackingService()
+                    await usage_svc.track_usage(user_id, UsageType.DOCUMENT_PROCESSING, 1, resource_id=job_id, metadata={"filename": original_filename})
+                    logger.info(f"Recorded usage for job {job_id} (user {user_id})")
+                except Exception as e:
+                    logger.warning(f"Failed to record usage for job {job_id}: {e}")
 
             except Exception as e:
                 error_msg = f"UK invoice processing failed: {str(e)}"

@@ -52,8 +52,12 @@ class JobManager:
         # FIX: Explicitly check for None instead of truthy test
         if self.collection is not None:
             try:
-                await self.collection.insert_one(job_data.copy())
-                logger.debug(f"Job inserted into MongoDB: {job_id}")
+                # Record insert result for debugging
+                res = await self.collection.insert_one(job_data.copy())
+                cid = getattr(res, 'inserted_id', None)
+                coll_name = getattr(self.collection, 'name', None)
+                db_name = getattr(getattr(self.collection, 'database', None), 'name', None)
+                logger.info(f"Job inserted into MongoDB: {job_id}, inserted_id={cid}, db={db_name}, coll={coll_name}")
             except Exception as e:
                 logger.error(f"Failed to insert job {job_id} into MongoDB: {str(e)}")
                 # Still return job_id even if DB insertion fails
@@ -84,11 +88,12 @@ class JobManager:
         # FIX: Explicitly check for None
         if self.collection is not None:
             try:
-                await self.collection.update_one(
-                    {"job_id": job_id},
-                    {"$set": update_data}
-                )
-                logger.debug(f"Job {job_id} status updated in MongoDB: {status}, step: {current_step}")
+                coll_name = getattr(self.collection, 'name', None)
+                db_name = getattr(getattr(self.collection, 'database', None), 'name', None)
+                res = await self.collection.update_one({"job_id": job_id}, {"$set": update_data})
+                matched = getattr(res, 'matched_count', None)
+                modified = getattr(res, 'modified_count', None)
+                logger.info(f"Job {job_id} status updated in MongoDB: {status}, step: {current_step}, matched={matched}, modified={modified}, db={db_name}, coll={coll_name}")
             except Exception as e:
                 logger.error(f"Failed to update job {job_id} status in MongoDB: {str(e)}")
                 # Continue execution even if DB update fails

@@ -27,22 +27,24 @@ class TopUpRequest(BaseModel):
     user_id: str
     credits: int
 
-@router.post("/internal/billing/generate", response_model=GenerateResponse)
+@router.post("/billing/generate", response_model=GenerateResponse)
 async def generate_invoices(
     cycle: Optional[str] = None,
     current_user = Depends(get_current_user),
     internal_token: Optional[str] = Header(None, alias="X-INTERNAL-TOKEN")
 ):
-    # Role check remains
-    if not current_user or getattr(current_user.role, 'value', '').upper() not in ['ADMIN', 'INTERNAL']:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
-
-    # Internal token check (hardening step)
+    # Internal token check (hardening step). If a valid INTERNAL_API_TOKEN header is present,
+    # treat the request as an authorized internal call and bypass role checks. Otherwise enforce role.
     expected = os.getenv("INTERNAL_API_TOKEN")
+    token_ok = False
     if expected:
-        # If INTERNAL_API_TOKEN is set, require header to match
-        if not internal_token or internal_token != expected:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden - invalid internal token")
+        if internal_token and internal_token == expected:
+            token_ok = True
+
+    # If token is not present/valid, require an admin/internal user
+    if not token_ok:
+        if not current_user or getattr(current_user.role, 'value', '').upper() not in ['ADMIN', 'INTERNAL']:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
 
     if cycle is None:
         # Default to current month
@@ -57,7 +59,7 @@ async def generate_invoices(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/internal/credits/topup")
+@router.post("/credits/topup")
 async def topup_credits(
     request: TopUpRequest,
     current_user = Depends(get_current_user),

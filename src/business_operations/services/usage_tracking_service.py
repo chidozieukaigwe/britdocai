@@ -350,10 +350,24 @@ class UsageTrackingService:
                           metadata: Optional[Dict[str, Any]] = None) -> Optional[UsageRecord]:
         """Track usage and check quota limits"""
         try:
+            logger.info(f"track_usage entry: user_id={user_id}, usage_type={usage_type}, quantity={quantity}, resource_id={resource_id}")
             db = await self._get_db()
 
 
+            # Lookup user flexibly: tests may store user _id as ObjectId while callers pass string ids.
             user = await db.users.find_one({"_id": user_id})
+            if not user:
+                # Try interpreting user_id as an ObjectId string when possible
+                try:
+                    from bson import ObjectId
+                    if isinstance(user_id, str) and len(user_id) == 24:
+                        user = await db.users.find_one({"_id": ObjectId(user_id)})
+                        if user:
+                            logger.debug(f"Resolved user_id string to ObjectId for user {user_id}")
+                except Exception:
+                    # ignore bson import/parse errors and continue
+                    user = None
+
             if not user:
                 logger.error(f"User {user_id} not found for usage tracking")
                 return None
@@ -386,7 +400,17 @@ class UsageTrackingService:
             )
 
             # Save to database
-            result = await db.usage_records.insert_one(usage_record.model_dump(by_alias=True))
+
+            # Attempt insert and log concise debug info
+            try:
+                res = await db.usage_records.insert_one(usage_record.model_dump(by_alias=True))
+                inserted = getattr(res, 'inserted_id', None)
+                coll_name = getattr(db.usage_records, 'name', None)
+                db_name = getattr(getattr(db.usage_records, 'database', None), 'name', None)
+                logger.info(f"usage_records.insert_one -> inserted_id={inserted}, db={db_name}, coll={coll_name}")
+            except Exception as e:
+                logger.error(f"Failed to insert usage_record for user {user_id}: {e}")
+                raise
 
             logger.info(f"Usage tracked: {usage_type} for user {user_id}, quantity {quantity}", extra={
                 "user_id": user_id,
@@ -541,15 +565,22 @@ class UsageTrackingService:
 
             # Not allowed: decide policy (allow_overage or hard_limit)
             # Default API overage policy is 'allow_overage' (record as overage and continue)
-            from ocr_engine.config.factory import get_config
-            api_policy = (get_config().billing.api_overage_policy or 'allow_overage').lower()
+            # Prefer explicit env override for tests/runtime overrides, fall back to centralized config
+            import os
+            env_policy = os.getenv('API_OVERAGE_POLICY')
+            if env_policy:
+                api_policy = env_policy.lower()
+            else:
+                from ocr_engine.config.factory import get_config
+                api_policy = (get_config().billing.api_overage_policy or 'allow_overage').lower()
             if api_policy in ('allow_overage', 'allow'):
                 # record overage and continue
                 # compute defaults and delegate to subscription service
                 await self.record_overage(user_id, 1, UsageType.API_CALL)
                 return {'allowed': True, 'overage': True}
             else:
-                return {'allowed': False, 'overage': False}
+                # Hard limits: do not record usage, signal caller to respond with 429
+                return None
 
         except Exception as e:
             logger.exception(f"Failed to record API call for user {user_id}: {e}")
