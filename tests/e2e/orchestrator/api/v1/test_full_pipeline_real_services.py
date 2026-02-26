@@ -731,49 +731,119 @@ async def test_complete_invoice_processing_flow(
 @pytest.mark.true_e2e
 @pytest.mark.asyncio
 async def test_consolidated_response_structure_validation(
-        authenticated_async_client,
-        test_user_data,
-        clean_test_environment,
-        test_mongodb_client,
-        real_virus_scanner,
+    initialize_infrastructure,
+    test_mongodb_client,
+    real_virus_scanner,
 ):
-    # Migrated from tests/e2e/orchestrator/api/v1/test_pipeline_orchestrator_api_e2e.py
-    print(f"\n=== Testing Consolidated Response Structure ===")
-    print(f"Test user: {test_user_data['email']}")
+    """
+    True E2E consolidated-format validation.
+    Register via public API, verify via MailHog, login, subscribe via API, upload comprehensive UK invoice,
+    request consolidated format result and run full assertions from the original test.
+    """
 
+    db = test_mongodb_client
+    import uuid
+    import httpx
+
+    external_api = os.environ.get('API_URL') or os.environ.get('TEST_API_URL') or None
+    use_external = os.environ.get('E2E_ONLY', 'false').lower() == 'true' or bool(external_api)
+    TRUE_E2E = os.environ.get('TRUE_E2E', 'false').lower() == 'true'
+    if TRUE_E2E:
+        assert use_external and external_api, (
+            "TRUE_E2E requires an external API (set API_URL or TEST_API_URL and run against the API container)"
+        )
+
+    # Register a fresh user via the public API
+    if use_external and external_api:
+        client = httpx.AsyncClient(base_url=external_api, timeout=60.0)
+    else:
+        client = httpx.AsyncClient(app=_app, base_url="http://test", timeout=60.0)
+
+    test_email = f"e2e_{uuid.uuid4().hex[:8]}@example.com"
+    test_password = "TestPassword123!"
+
+    _p("Registering test user %s", test_email)
+    reg_payload = {
+        "email": test_email,
+        "password": test_password,
+        "full_name": "E2E Test User",
+        "company": "Test Company Ltd",
+        "role": "end_user",
+    }
+
+    reg_resp = await client.post("/api/auth/register", json=reg_payload)
+    assert reg_resp.status_code in (status.HTTP_200_OK, status.HTTP_201_CREATED), ("Register failed", reg_resp.status_code, getattr(reg_resp, 'text', None))
+    reg_body = reg_resp.json() if getattr(reg_resp, 'text', None) else {}
+    user_id = reg_body.get('id') or reg_body.get('user_id')
+    assert user_id, f"Register response did not include user id: {reg_body}"
+
+    # Verify via MailHog
     try:
-        from datetime import datetime as _dt
-        billing_cycle = _dt.now().strftime("%Y-%m")
-        await test_mongodb_client.subscriptions.update_one(
-            {"user_id": test_user_data['user_id']},
-            {"$set": {"user_id": test_user_data['user_id'], "tier": "starter", "monthly_quota_documents": 100, "monthly_api_credits": 1000}},
-            upsert=True,
-        )
-
-        await test_mongodb_client.quota_limits.update_one(
-            {"user_id": test_user_data['user_id'], "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle},
-            {"$set": {"user_id": test_user_data['user_id'], "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle, "limit_value": 100, "current_usage": 0, "reset_date": None}},
-            upsert=True,
-        )
-
-        await test_mongodb_client.quota_limits.update_one(
-            {"user_id": test_user_data['user_id'], "usage_type": "API_CALL", "billing_cycle": billing_cycle},
-            {"$set": {"user_id": test_user_data['user_id'], "usage_type": "API_CALL", "billing_cycle": billing_cycle, "limit_value": 1000, "current_usage": 0, "reset_date": None}},
-            upsert=True,
-        )
+        verification_link = await fetch_verification_link_for_email(test_email, timeout=30)
     except Exception:
-        pass
+        verification_link = None
 
-    print("1. Generating comprehensive UK invoice PDF...")
+    if not verification_link:
+        raise AssertionError(f"MailHog verification required for pure E2E; no verification email found for {test_email}")
+
+    verify_resp = await client.get(verification_link)
+    if not verify_resp or verify_resp.status_code not in (status.HTTP_200_OK, status.HTTP_302_FOUND, status.HTTP_204_NO_CONTENT, status.HTTP_202_ACCEPTED):
+        from urllib.parse import urlparse, parse_qs
+        try:
+            q = urlparse(verification_link).query
+            token = parse_qs(q).get('token', [None])[0]
+        except Exception:
+            token = None
+        if token:
+            verify_resp = await client.post("/api/auth/verify-email", json={"token": token})
+
+    if not verify_resp or verify_resp.status_code not in (
+        status.HTTP_200_OK,
+        status.HTTP_202_ACCEPTED,
+        status.HTTP_204_NO_CONTENT,
+        status.HTTP_302_FOUND,
+    ):
+        raise AssertionError("Email verification failed; test requires exercising the real verification flow")
+
+    # Login and attach token
+    login_resp = await client.post("/api/auth/login", json={"email": test_email, "password": test_password})
+    assert login_resp.status_code == status.HTTP_200_OK, ("Login failed", login_resp.status_code, getattr(login_resp, 'text', None))
+    token = login_resp.json().get('access_token') or login_resp.json().get('token')
+    assert token, "Login did not return an access token"
+    if hasattr(client, 'headers'):
+        client.headers.update({"Authorization": f"Bearer {token}"})
+
+    _p("Test user: %s", test_email)
+
+    # Subscribe via API to seed quota_limits
+    billing_cycle = _dt.now().strftime("%Y-%m")
+    _p("Creating subscription via API for user=%s billing_cycle=%s", user_id, billing_cycle)
+    resp = await client.post("/api/v1/business/subscribe", params={"tier": "starter"})
+    _p("Subscribe response=%s body=%s", resp.status_code, getattr(resp, "text", None))
+    assert resp.status_code == status.HTTP_200_OK, ("Subscribe API failed", resp.status_code, getattr(resp, 'text', None))
+
+    # Wait for quota_limits to be seeded by app
+    quota_doc = None
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        quota_doc = await db.quota_limits.find_one({"user_id": user_id, "billing_cycle": billing_cycle})
+        if quota_doc:
+            break
+        await asyncio.sleep(0.5)
+    assert quota_doc is not None, ("quota_limits not created after subscribing; subscription flow failed to seed quota_limits",)
+
+    # ===== 1. GENERATE COMPREHENSIVE UK INVOICE PDF =====
+    _p("1. Generating comprehensive UK invoice PDF...")
     from tests.e2e.utils.invoice_generator import generate_comprehensive_uk_invoice_pdf
 
     pdf_content = generate_comprehensive_uk_invoice_pdf()
-    print(f"   Generated comprehensive invoice ({len(pdf_content)} bytes)")
+    _p("   Generated comprehensive invoice (%s bytes)", len(pdf_content))
 
-    print("2. Uploading invoice with consolidated format request...")
+    # ===== 2. UPLOAD INVOICE WITH CONSOLIDATED FORMAT REQUEST =====
+    _p("2. Uploading invoice with consolidated format request...")
     files = {"file": ("comprehensive_invoice.pdf", pdf_content, "application/pdf")}
 
-    response = await authenticated_async_client.post(
+    response = await client.post(
         "/api/v1/pipeline/process-invoice",
         files=files,
     )
@@ -783,21 +853,23 @@ async def test_consolidated_response_structure_validation(
     job_id = upload_response["job_id"]
     assert job_id is not None
 
-    print(f"   Job created: {job_id}")
+    _p("   Job created: %s", job_id)
 
-    print("3. Waiting for job completion...")
+    # ===== 3. WAIT FOR COMPLETION =====
+    _p("3. Waiting for job completion...")
     completed = await wait_for_job_completion_async(
-        authenticated_async_client,
+        client,
         job_id,
-        timeout_seconds=300,
+        timeout_seconds=300,  # Longer timeout for comprehensive invoice
         poll_interval=5,
     )
 
     assert completed, f"Job {job_id} did not complete within timeout"
-    print(f"Job {job_id} completed")
+    _p("Job %s completed", job_id)
 
-    print("4. Testing consolidated format...")
-    consolidated_response = await authenticated_async_client.get(
+    # ===== 4. TEST: GET RESULT IN CONSOLIDATED FORMAT =====
+    _p("4. Testing consolidated format...")
+    consolidated_response = await client.get(
         f"/api/v1/pipeline/jobs/{job_id}/result",
         params={"format": "consolidated"},
     )
@@ -805,7 +877,10 @@ async def test_consolidated_response_structure_validation(
     assert consolidated_response.status_code == status.HTTP_200_OK
     consolidated_result = consolidated_response.json()
 
-    print(f"   ✓ Consolidated format returned successfully")
+    _p("   ✓ Consolidated format returned successfully")
+
+    # ===== 5. VALIDATE CONSOLIDATED RESPONSE STRUCTURE =====
+    _p("5. Validating consolidated response structure...")
 
     required_sections = [
         "metadata",
@@ -816,20 +891,284 @@ async def test_consolidated_response_structure_validation(
         "transformed",
     ]
 
-    missing_sections = [s for s in required_sections if s not in consolidated_result['result']]
-    assert not missing_sections, f"Missing sections in consolidated response: {missing_sections}"
-    print(f"   ✓ All top-level sections present")
+    missing_sections = []
+    for section in required_sections:
+        if section not in consolidated_result['result']:
+            missing_sections.append(section)
 
+    assert not missing_sections, f"Missing sections in consolidated response: {missing_sections}"
+    _p("   ✓ All top-level sections present")
+
+    # ===== 6. VALIDATE METADATA SECTION =====
+    _p("6. Validating metadata section...")
     metadata = consolidated_result['result']["metadata"]
     assert "processing" in metadata
     assert "source" in metadata
 
     processing_metadata = metadata["processing"]
     assert processing_metadata["job_id"] == job_id
-    assert processing_metadata["user_id"] == test_user_data["user_id"]
+    assert processing_metadata["user_id"] == user_id
     assert processing_metadata["uk_specialized"] == True
 
-    print(f"   ✓ Metadata section validated")
+    _p("   ✓ Metadata section validated")
 
-    print(f"\n=== CONSOLIDATED RESPONSE TEST COMPLETE ===")
-    return {"test_type": "consolidated_response_structure", "job_id": job_id, "status": "success"}
+    # ===== 7. VALIDATE INVOICE SECTION (Core Data) =====
+    invoice = consolidated_result['result']["invoice"]
+    required_invoice_subsections = ["legal", "entities", "transaction"]
+
+    for subsection in required_invoice_subsections:
+        assert subsection in invoice, f"Missing invoice subsection: {subsection}"
+
+    # Validate legal requirements
+    legal = invoice["legal"]
+    assert "identification" in legal
+    assert "vat_information" in legal
+    assert "monetary" in legal
+
+    # Check for UK-specific fields
+    vat_info = legal["vat_information"]
+    assert "vat_number" in vat_info
+    assert "is_vat_invoice" in vat_info
+    assert vat_info["is_vat_invoice"] == True
+
+    # Validate entities
+    entities = invoice["entities"]
+    assert "supplier" in entities
+    assert "customer" in entities
+
+    # Validate supplier structure
+    supplier = entities["supplier"]
+    assert "identification" in supplier
+    assert "address" in supplier
+    assert "contact" in supplier
+
+    supplier_id = supplier["identification"]
+    assert "name" in supplier_id
+    assert "vat_number" in supplier_id
+
+    # Validate transaction
+    transaction = invoice["transaction"]
+    assert "line_items" in transaction
+    assert "summary" in transaction
+    assert "payment" in transaction
+
+    _p("   ✓ Invoice section validated")
+
+    # ===== 8. VALIDATE VALIDATION SECTION =====
+    _p("8. Validating validation section...")
+
+    validation = consolidated_result['result']["validation"]
+    required_validation_subsections = ["hmrc_compliance", "quality_scores", "issues", "suggestions"]
+
+    for subsection in required_validation_subsections:
+        assert subsection in validation, f"Missing validation subsection: {subsection}"
+
+    # Validate HMRC compliance structure
+    hmrc_compliance = validation["hmrc_compliance"]
+    assert "status" in hmrc_compliance
+    assert "score" in hmrc_compliance
+    assert "details" in hmrc_compliance
+
+    # Validate quality scores
+    quality_scores = validation["quality_scores"]
+    expected_scores = ["extraction_confidence", "data_completeness", "calculation_accuracy",
+                       "supplier_verification"]
+
+    for score in expected_scores:
+        assert score in quality_scores, f"Missing quality score: {score}"
+        if quality_scores[score] is not None:
+            assert 0 <= quality_scores[score] <= 100, f"Invalid {score} value: {quality_scores[score]}"
+
+    # Validate issues structure
+    issues = validation["issues"]
+    assert "critical" in issues
+    assert "warnings" in issues
+    assert "info" in issues
+
+    _p("   ✓ Validation section validated")
+
+    # ===== 9. VALIDATE BUSINESS INTELLIGENCE SECTION =====
+    _p("9. Validating business intelligence section...")
+
+    business_intel = consolidated_result['result']["business_intelligence"]
+    required_bi_subsections = ["accounting", "cash_flow", "supplier_insights", "vat_optimization"]
+
+    for subsection in required_bi_subsections:
+        assert subsection in business_intel, f"Missing business intelligence subsection: {subsection}"
+
+    # Validate accounting insights
+    accounting = business_intel["accounting"]
+    assert "ready_for_export" in accounting
+    assert isinstance(accounting["ready_for_export"], bool)
+
+    # Validate cash flow insights
+    cash_flow = business_intel["cash_flow"]
+    assert "payment_priority" in cash_flow
+    if cash_flow.get("days_until_due") is not None:
+        assert isinstance(cash_flow["days_until_due"], (int, float))
+
+    # Validate supplier insights
+    supplier_insights = business_intel["supplier_insights"]
+    assert "category" in supplier_insights
+    assert "recommended_action" in supplier_insights
+
+    # Validate VAT optimization
+    vat_optimization = business_intel["vat_optimization"]
+    assert "reclaimable_amount" in vat_optimization
+
+    _p("   ✓ Business intelligence section validated")
+
+    # ===== 10. VALIDATE PROCESSING INSIGHTS SECTION =====
+    _p("10. Validating processing insights section...")
+
+    processing = consolidated_result['result']["processing_insights"]
+    required_processing_subsections = ["extraction_summary", "confidence_breakdown", "improvement_opportunities"]
+
+    for subsection in required_processing_subsections:
+        assert subsection in processing, f"Missing processing insights subsection: {subsection}"
+
+    # Validate extraction summary
+    extraction_summary = processing["extraction_summary"]
+    assert "methods_used" in extraction_summary
+    assert isinstance(extraction_summary["methods_used"], list)
+
+    # Validate confidence breakdown
+    confidence_breakdown = processing["confidence_breakdown"]
+    assert len(confidence_breakdown) > 0
+    for field, confidence in confidence_breakdown.items():
+        assert 0 <= confidence <= 1, f"Invalid confidence for {field}: {confidence}"
+
+    _p("   ✓ Processing insights section validated")
+
+    # ===== 11. VALIDATE TRANSFORMED SECTION =====
+    _p("11. Validating transformed section...")
+
+    transformed = consolidated_result['result']["transformed"]
+    assert "mtd_compatible" in transformed
+
+    mtd_data = transformed["mtd_compatible"]
+    assert "id" in mtd_data
+    assert "periodKey" in mtd_data
+    assert "totalVatDue" in mtd_data
+
+    _p("   ✓ Transformed section validated")
+
+    # ===== 12. VALIDATE UK-SPECIFIC CONTENT =====
+    _p("12. Validating UK-specific content...")
+
+    vat_number = legal["vat_information"].get("vat_number")
+    if vat_number:
+        assert vat_number.upper().startswith("GB"), f"Invalid UK VAT number format: {vat_number}"
+        _p("   ✓ UK VAT number format validated: %s", vat_number)
+
+    currency = legal["monetary"].get("currency")
+    assert currency == "GBP", f"Expected GBP currency, got: {currency}"
+    _p("   ✓ Currency validated: %s", currency)
+
+    supplier_address = entities["supplier"]["address"]
+    if supplier_address.get("raw"):
+        assert "postcode" in supplier_address["components"] or "postcode" in supplier_address
+        _p("   ✓ UK address structure validated")
+
+    hmrc_status = validation["hmrc_compliance"].get("status")
+    valid_statuses = ["compliant", "partially_compliant", "non_compliant", "unknown"]
+    assert hmrc_status in valid_statuses, f"Invalid HMRC status: {hmrc_status}"
+    _p("   ✓ HMRC compliance status: %s", hmrc_status)
+
+    # ===== 13. VALIDATE DATA COMPLETENESS =====
+    _p("13. Validating data completeness...")
+
+    extraction_confidence = validation["quality_scores"]["extraction_confidence"]
+    data_completeness = validation["quality_scores"]["data_completeness"]
+
+    _p("   Extraction confidence: %s", extraction_confidence)
+    _p("   Data completeness: %s", data_completeness)
+
+    if extraction_confidence < 0.5:
+        _p("   ⚠ Low extraction confidence - manual review recommended")
+
+    if data_completeness < 60:
+        _p("   ⚠ Low data completeness - some fields may be missing")
+
+    # ===== 14. VALIDATE DATABASE CONSISTENCY =====
+    _p("14. Validating database consistency...")
+
+    job_doc = await db.pipeline_orchestration_jobs.find_one({"job_id": job_id})
+
+    assert job_doc is not None
+    assert job_doc["status"] == "complete"
+    assert job_doc["user_id"] == user_id
+
+    if "result" in job_doc and isinstance(job_doc["result"], dict):
+        db_result = job_doc["result"]
+        if "response_format" in db_result:
+            _p("   Database stored format: %s", db_result["response_format"]) 
+
+    _p("   ✓ Database consistency validated")
+
+    # ===== 15. GENERATE COMPREHENSIVE TEST REPORT =====
+    _p("15. Generating test report...")
+
+    test_report = {
+        "test_type": "consolidated_response_structure",
+        "job_id": job_id,
+        "status": "success",
+        "sections_validated": {
+            "metadata": True,
+            "invoice": {
+                "legal": True,
+                "entities": True,
+                "transaction": True
+            },
+            "validation": {
+                "hmrc_compliance": True,
+                "quality_scores": True,
+                "issues": True,
+                "suggestions": True
+            },
+            "business_intelligence": {
+                "accounting": True,
+                "cash_flow": True,
+                "supplier_insights": True,
+                "vat_optimization": True
+            },
+            "processing_insights": {
+                "extraction_summary": True,
+                "confidence_breakdown": True,
+                "improvement_opportunities": True
+            },
+            "transformed": {
+                "mtd_compatible": True
+            }
+        },
+        "uk_specific_validation": {
+            "vat_number_format": vat_number is not None,
+            "currency_gbp": currency == "GBP",
+            "hmrc_compliance_status": hmrc_status in valid_statuses
+        },
+        "quality_metrics": {
+            "extraction_confidence": extraction_confidence,
+            "data_completeness": data_completeness
+        },
+        "extraction_statistics": {
+            "supplier_fields_extracted": len(entities["supplier"]["identification"]) if entities["supplier"]["identification"] else 0,
+            "line_items_count": len(transaction["line_items"]) if transaction.get("line_items") else 0,
+            "vat_rates_detected": len(legal["vat_information"].get("vat_rates_present", []))
+        }
+    }
+
+    _p("\n=== CONSOLIDATED RESPONSE TEST COMPLETE ===")
+    _p("✓ All %s main sections validated", len(required_sections))
+    _p("✓ UK-specific fields verified")
+    _p("✓ Response structure matches expected format")
+    _p("✓ Database consistency maintained")
+
+    _p("\nKey extracted data:")
+    _p("  Invoice Number: %s", legal['identification'].get('invoice_number', 'Not found'))
+    _p("  Supplier Name: %s", entities['supplier']['identification'].get('name', 'Not found'))
+    _p("  Total Amount: %s", legal['monetary'].get('total_amount', 'Not found'))
+    _p("  HMRC Status: %s", hmrc_status)
+    _p("  Ready for Export: %s", business_intel['accounting'].get('ready_for_export', False))
+
+    return test_report
+
