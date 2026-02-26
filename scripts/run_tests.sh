@@ -29,6 +29,7 @@ INTEGRATION_ONLY=${INTEGRATION_ONLY:-"false"}  # Default to integration tests fo
 UNIT_ONLY=${UNIT_ONLY:-"false"}
 E2E_ONLY=${E2E_ONLY:-"false"}
 PERFORMANCE_ONLY=${PERFORMANCE_ONLY:-"false"}
+TRUE_E2E=${TRUE_E2E:-"false"}
 
 echo "Detected environment:"
 echo "  Inside Docker: $INSIDE_DOCKER"
@@ -39,6 +40,10 @@ echo "  Container hostname: $(hostname)"
 if [ "$INTEGRATION_ONLY" = "true" ]; then
     echo "📋 Running INTEGRATION tests only"
     PYTEST_ARGS="tests/integration/ -v -s -m integration --tb=short"
+elif [ "$TRUE_E2E" = "true" ]; then
+    echo "📋 Running TRUE_E2E tests only"
+    # TRUE_E2E uses the same test path/marker as E2E but enforces strict e2e behavior via env
+    PYTEST_ARGS="tests/e2e/ -v -s -m e2e --tb=short"
 elif [ "$E2E_ONLY" = "true" ]; then
     echo "📋 Running E2E tests only"
     PYTEST_ARGS="tests/e2e/ -v -s -m e2e --tb=short"
@@ -196,7 +201,7 @@ wait_for_service() {
 }
 
 # Only wait for services if running e2e,integration and performance tests
-if [ "$PERFORMANCE_ONLY" = "true" ] || [ "$E2E_ONLY" = "true" ] || [ "$INTEGRATION_ONLY" = "true" ] || [ "$UNIT_ONLY" = "false" ]; then
+if [ "$PERFORMANCE_ONLY" = "true" ] || [ "$E2E_ONLY" = "true" ] || [ "$TRUE_E2E" = "true" ] || [ "$INTEGRATION_ONLY" = "true" ] || [ "$UNIT_ONLY" = "false" ]; then
     echo "⏳ Checking services for integration tests..."
 
     # Wait for API
@@ -251,6 +256,7 @@ echo "==================================="
 # Set environment variable for tests
 export API_URL="$API_URL"
 export TEST_MODE=true
+export TRUE_E2E="$TRUE_E2E"
 
 # Use eval to preserve quoted marker expressions in PYTEST_ARGS
 eval pytest $PYTEST_ARGS
