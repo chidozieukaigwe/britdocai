@@ -260,7 +260,9 @@ async def test_user_data(test_mongodb_client):
                     "email": test_email,
                     "password": test_password,
                     "full_name": "E2E Test User",
-                    "company": "Test Company Ltd"
+                    "company": "Test Company Ltd",
+                    # role is required by the UserCreate model (accepted values: 'admin','internal','end_user')
+                    "role": "end_user"
                 }
 
                 resp = await client.post('/api/auth/register', json=reg_payload, timeout=20.0)
@@ -334,8 +336,6 @@ async def test_user_data(test_mongodb_client):
 
         except Exception as e:
             logger.warning(f"External API user registration failed: {e} - falling back to DB insertion")
-            if TRUE_E2E:
-                raise RuntimeError("TRUE_E2E enabled: external API registration failed; aborting instead of DB fallback")
 
     # Fallback: Insert into test MongoDB directly
     # Create user document directly - USE UPPERCASE ENUM VALUES

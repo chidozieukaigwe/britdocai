@@ -69,13 +69,13 @@ test-e2e: build test-up
 # Complete true e2e test workflow (opt-in strict e2e)
 .PHONY: test-true-e2e
 test-true-e2e: build test-up
-	@echo "=== Running TRUE_E2E tests with Python 3.11 ==="
+	@echo "=== Running TRUE_E2E_ONLY tests with Python 3.11 ==="
 	docker-compose -f docker-compose.test.yml run --rm \
-		-e TRUE_E2E=true \
-		-e E2E_ONLY=true \
+		-e TRUE_E2E_ONLY=true \
+		-e E2E_ONLY=false \
 		-e INTEGRATION_ONLY=false \
 		-e UNIT_ONLY=false \
-		test-runner
+		test-runner pytest -v -s -m true_e2e --tb=short tests/true_e2e/
 	@echo "=== Tests complete, stopping services ==="
 	docker-compose -f docker-compose.test.yml down
 
@@ -109,6 +109,8 @@ test-all: build test-up
 	@docker-compose -f docker-compose.test.yml run --rm -e PERFORMANCE_ONLY=true -e INTEGRATION_ONLY=false -e E2E_ONLY=false -e UNIT_ONLY=false test-runner || echo "Performance tests failed"
 	@echo "\n3. E2E tests (Python 3.11)..."
 	@docker-compose -f docker-compose.test.yml run --rm -e E2E_ONLY=true -e INTEGRATION_ONLY=false -e PERFORMANCE_ONLY=false -e UNIT_ONLY=false test-runner || echo "E2E tests failed"
+	@echo "\n3.5. TRUE_E2E tests (Python 3.11)..."
+	@docker-compose -f docker-compose.test.yml run --rm -e TRUE_E2E=true -e E2E_ONLY=true -e INTEGRATION_ONLY=false -e PERFORMANCE_ONLY=false -e UNIT_ONLY=false test-runner || echo "TRUE_E2E tests failed"
 	@echo "\n4. Unit tests (Python 3.9)..."
 	@docker-compose -f docker-compose.test.yml run --rm test-python39 || echo "Python 3.9 tests failed"
 	@docker-compose -f docker-compose.test.yml down
