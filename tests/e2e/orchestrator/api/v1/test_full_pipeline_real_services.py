@@ -609,6 +609,66 @@ async def test_complete_invoice_processing_flow(
     assert job_doc is not None
     assert job_doc.get("status") == "complete"
 
+    # ===== 5. GET FINAL RESULT =====
+    _p("5. Retrieving final result...")
+
+    max_attempts = 3
+    result_data = None
+
+    for attempt in range(max_attempts):
+        result_response = await client.get(f"/api/v1/pipeline/jobs/{job_id}/result")
+
+        if result_response.status_code == status.HTTP_200_OK:
+            result_data = result_response.json()
+            _p("   Got result on attempt %s", attempt + 1)
+            break
+        elif result_response.status_code == 202:
+            _p("   Result not ready yet (attempt %s), waiting...", attempt + 1)
+            await asyncio.sleep(2)
+        else:
+            _p("   Unexpected status: %s", result_response.status_code)
+            break
+
+    assert result_data is not None, f"Could not get result for job {job_id}"
+    assert result_data.get("status") == "complete", f"Job failed: {result_data.get('error')}"
+
+    # ===== 6. VALIDATE RESULT STRUCTURE =====
+    _p("6. Validating result structure...")
+
+    # Basic structure validation
+    assert "result" in result_data
+    assert "metadata" in result_data['result']
+    assert "invoice" in result_data['result']
+    assert "validation" in result_data['result']
+    assert "business_intelligence" in result_data['result']
+    assert "processing_insights" in result_data['result']
+    assert "transformed" in result_data['result']
+
+    extracted_data = result_data["result"]
+
+    # Check extraction (accept any result for MVP)
+    if extracted_data:
+        _p("   ✓ Data extracted: %s fields", len(extracted_data))
+        # Log first few fields for debugging
+        for key, value in list(extracted_data.items())[:5]:
+            _p("     %s: %s", key, value)
+    else:
+        _p("   ⚠ No data extracted (OCR may have failed)")
+
+    # ===== 7. VERIFY DATABASE STATE =====
+    _p("7. Verifying database state...")
+
+    job_doc = await test_mongodb_client.pipeline_orchestration_jobs.find_one(
+        {"job_id": job_id}
+    )
+
+    assert job_doc is not None
+    assert job_doc["status"] == "complete"
+    assert job_doc["user_id"] == test_user_data["user_id"]
+    assert "result" in job_doc
+
+    _p("✓ E2E pipeline test completed successfully")
+
     # Trigger invoice generation via admin endpoint (remote)
     endpoint_path = "/api/v1/business/internal/generate-invoices"
     test_internal_token = os.getenv("INTERNAL_API_TOKEN")
