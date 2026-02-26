@@ -474,3 +474,266 @@ async def test_full_pipeline_real_services(
     invoice_final = await db.billing_invoices.find_one({"user_id": user_id})
     _p("Final invoice state: %s", invoice_final)
     assert invoice_final and invoice_final.get("status") == "paid"
+
+@pytest.mark.true_e2e
+@pytest.mark.asyncio
+async def test_complete_invoice_processing_flow(
+        authenticated_async_client,
+        test_user_data,
+        clean_test_environment,
+        test_mongodb_client,
+        real_virus_scanner,
+):
+    # Migrated from tests/e2e/orchestrator/api/v1/test_pipeline_orchestrator_api_e2e.py
+    print(f"\n=== Starting complete E2E pipeline test ===")
+    print(f"Test user: {test_user_data['email']}")
+    print(f"User ID: {test_user_data['user_id']}")
+
+    # ===== 1. GENERATE TEST PDF =====
+    print("1. Generating OCR-friendly invoice PDF...")
+    from tests.e2e.utils.invoice_generator import generate_ocr_friendly_pdf
+    pdf_content = generate_ocr_friendly_pdf()
+
+    # ===== 2. UPLOAD INVOICE =====
+    print("2. Uploading invoice...")
+    try:
+        from datetime import datetime as _dt
+        billing_cycle = _dt.now().strftime("%Y-%m")
+        await test_mongodb_client.subscriptions.update_one(
+            {"user_id": test_user_data['user_id']},
+            {"$set": {"user_id": test_user_data['user_id'], "tier": "starter", "monthly_quota_documents": 100, "monthly_api_credits": 1000}},
+            upsert=True,
+        )
+
+        await test_mongodb_client.quota_limits.update_one(
+            {"user_id": test_user_data['user_id'], "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle},
+            {"$set": {"user_id": test_user_data['user_id'], "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle, "limit_value": 100, "current_usage": 0, "reset_date": None}},
+            upsert=True,
+        )
+
+        await test_mongodb_client.quota_limits.update_one(
+            {"user_id": test_user_data['user_id'], "usage_type": "API_CALL", "billing_cycle": billing_cycle},
+            {"$set": {"user_id": test_user_data['user_id'], "usage_type": "API_CALL", "billing_cycle": billing_cycle, "limit_value": 1000, "current_usage": 0, "reset_date": None}},
+            upsert=True,
+        )
+    except Exception:
+        pass
+
+    files = {"file": ("test_invoice.pdf", pdf_content, "application/pdf")}
+
+    print(f"File size: {len(pdf_content)} bytes")
+    response = await authenticated_async_client.post(
+        "/api/v1/pipeline/process-invoice",
+        files=files,
+    )
+
+    if response.status_code != status.HTTP_200_OK:
+        try:
+            req_headers = dict(response.request.headers) if hasattr(response, 'request') and getattr(response.request, 'headers', None) else {}
+        except Exception:
+            req_headers = {}
+        try:
+            resp_text = await response.text()
+        except Exception:
+            try:
+                resp_text = response.text
+            except Exception:
+                resp_text = '<unavailable>'
+
+        print("DEBUG UPLOAD FAILURE:")
+        print("  status:", response.status_code)
+        print("  request headers:", req_headers)
+        print("  response body:", resp_text)
+
+    assert response.status_code == status.HTTP_200_OK
+    upload_response = response.json()
+    job_id = upload_response["job_id"]
+    assert job_id is not None
+
+    print(f"Job created: {job_id}")
+
+    # ===== 3. CHECK JOB STATUS =====
+    print("3. Checking job status...")
+    await asyncio.sleep(2)
+
+    status_response = await authenticated_async_client.get(f"/api/v1/pipeline/jobs/{job_id}/status")
+    assert status_response.status_code == status.HTTP_200_OK
+    status_data = status_response.json()
+
+    assert status_data["job_id"] == job_id
+    assert status_data["status"] in ["processing", "complete"]
+    print(f"   Status: {status_data['status']}, Step: {status_data.get('current_step')}")
+
+    # ===== 4. WAIT FOR COMPLETION =====
+    print("4. Waiting for job completion...")
+    completed = await wait_for_job_completion_async(
+        authenticated_async_client,
+        job_id,
+        timeout_seconds=180,
+        poll_interval=5,
+    )
+
+    assert completed, f"Job {job_id} did not complete within timeout"
+    print(f"   Job {job_id} completed")
+
+    # ===== 5. GET FINAL RESULT =====
+    print("5. Retrieving final result...")
+
+    max_attempts = 3
+    result_data = None
+
+    for attempt in range(max_attempts):
+        result_response = await authenticated_async_client.get(f"/api/v1/pipeline/jobs/{job_id}/result")
+
+        if result_response.status_code == status.HTTP_200_OK:
+            result_data = result_response.json()
+            print(f"   Got result on attempt {attempt + 1}")
+            break
+        elif result_response.status_code == 202:
+            print(f"   Result not ready yet (attempt {attempt + 1}), waiting...")
+            await asyncio.sleep(2)
+        else:
+            print(f"   Unexpected status: {result_response.status_code}")
+            break
+
+    assert result_data is not None, f"Could not get result for job {job_id}"
+    assert result_data.get("status") == "complete", f"Job failed: {result_data.get('error')}"
+
+    # ===== 6. VALIDATE RESULT STRUCTURE =====
+    print("6. Validating result structure...")
+
+    assert "result" in result_data
+    assert "metadata" in result_data['result']
+    assert "invoice" in result_data['result']
+    assert "validation" in result_data['result']
+    assert "business_intelligence" in result_data['result']
+    assert "processing_insights" in result_data['result']
+    assert "transformed" in result_data['result']
+
+    extracted_data = result_data["result"]
+
+    if extracted_data:
+        print(f"   ✓ Data extracted: {len(extracted_data)} fields")
+        for key, value in list(extracted_data.items())[:5]:
+            print(f"     {key}: {value}")
+    else:
+        print("   ⚠ No data extracted (OCR may have failed)")
+
+    # ===== 7. VERIFY DATABASE STATE =====
+    print("7. Verifying database state...")
+
+    job_doc = await test_mongodb_client.pipeline_orchestration_jobs.find_one({"job_id": job_id})
+
+    assert job_doc is not None
+    assert job_doc["status"] == "complete"
+    assert job_doc["user_id"] == test_user_data["user_id"]
+    assert "result" in job_doc
+
+    print("✓ E2E pipeline test completed successfully")
+
+
+@pytest.mark.true_e2e
+@pytest.mark.asyncio
+async def test_consolidated_response_structure_validation(
+        authenticated_async_client,
+        test_user_data,
+        clean_test_environment,
+        test_mongodb_client,
+        real_virus_scanner,
+):
+    # Migrated from tests/e2e/orchestrator/api/v1/test_pipeline_orchestrator_api_e2e.py
+    print(f"\n=== Testing Consolidated Response Structure ===")
+    print(f"Test user: {test_user_data['email']}")
+
+    try:
+        from datetime import datetime as _dt
+        billing_cycle = _dt.now().strftime("%Y-%m")
+        await test_mongodb_client.subscriptions.update_one(
+            {"user_id": test_user_data['user_id']},
+            {"$set": {"user_id": test_user_data['user_id'], "tier": "starter", "monthly_quota_documents": 100, "monthly_api_credits": 1000}},
+            upsert=True,
+        )
+
+        await test_mongodb_client.quota_limits.update_one(
+            {"user_id": test_user_data['user_id'], "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle},
+            {"$set": {"user_id": test_user_data['user_id'], "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle, "limit_value": 100, "current_usage": 0, "reset_date": None}},
+            upsert=True,
+        )
+
+        await test_mongodb_client.quota_limits.update_one(
+            {"user_id": test_user_data['user_id'], "usage_type": "API_CALL", "billing_cycle": billing_cycle},
+            {"$set": {"user_id": test_user_data['user_id'], "usage_type": "API_CALL", "billing_cycle": billing_cycle, "limit_value": 1000, "current_usage": 0, "reset_date": None}},
+            upsert=True,
+        )
+    except Exception:
+        pass
+
+    print("1. Generating comprehensive UK invoice PDF...")
+    from tests.e2e.utils.invoice_generator import generate_comprehensive_uk_invoice_pdf
+
+    pdf_content = generate_comprehensive_uk_invoice_pdf()
+    print(f"   Generated comprehensive invoice ({len(pdf_content)} bytes)")
+
+    print("2. Uploading invoice with consolidated format request...")
+    files = {"file": ("comprehensive_invoice.pdf", pdf_content, "application/pdf")}
+
+    response = await authenticated_async_client.post(
+        "/api/v1/pipeline/process-invoice",
+        files=files,
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    upload_response = response.json()
+    job_id = upload_response["job_id"]
+    assert job_id is not None
+
+    print(f"   Job created: {job_id}")
+
+    print("3. Waiting for job completion...")
+    completed = await wait_for_job_completion_async(
+        authenticated_async_client,
+        job_id,
+        timeout_seconds=300,
+        poll_interval=5,
+    )
+
+    assert completed, f"Job {job_id} did not complete within timeout"
+    print(f"Job {job_id} completed")
+
+    print("4. Testing consolidated format...")
+    consolidated_response = await authenticated_async_client.get(
+        f"/api/v1/pipeline/jobs/{job_id}/result",
+        params={"format": "consolidated"},
+    )
+
+    assert consolidated_response.status_code == status.HTTP_200_OK
+    consolidated_result = consolidated_response.json()
+
+    print(f"   ✓ Consolidated format returned successfully")
+
+    required_sections = [
+        "metadata",
+        "invoice",
+        "validation",
+        "business_intelligence",
+        "processing_insights",
+        "transformed",
+    ]
+
+    missing_sections = [s for s in required_sections if s not in consolidated_result['result']]
+    assert not missing_sections, f"Missing sections in consolidated response: {missing_sections}"
+    print(f"   ✓ All top-level sections present")
+
+    metadata = consolidated_result['result']["metadata"]
+    assert "processing" in metadata
+    assert "source" in metadata
+
+    processing_metadata = metadata["processing"]
+    assert processing_metadata["job_id"] == job_id
+    assert processing_metadata["user_id"] == test_user_data["user_id"]
+    assert processing_metadata["uk_specialized"] == True
+
+    print(f"   ✓ Metadata section validated")
+
+    print(f"\n=== CONSOLIDATED RESPONSE TEST COMPLETE ===")
+    return {"test_type": "consolidated_response_structure", "job_id": job_id, "status": "success"}

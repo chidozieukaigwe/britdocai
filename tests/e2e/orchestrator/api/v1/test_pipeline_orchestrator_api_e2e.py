@@ -195,10 +195,9 @@ class TestFullPipelineE2E:
 
         print("✓ E2E pipeline test completed successfully")
 
+        # migrated to tests/e2e/orchestrator/api/v1/test_full_pipeline_real_services.py
         return {
-            "job_id": job_id,
-            "status": "success",
-            "extracted_fields_count": len(extracted_data) if extracted_data else 0
+            "skipped": True,
         }
 
     @pytest.mark.e2e
@@ -610,7 +609,8 @@ class TestFullPipelineE2E:
         print(f"  HMRC Status: {hmrc_status}")
         print(f"  Ready for Export: {business_intel['accounting'].get('ready_for_export', False)}")
 
-        return test_report
+        # migrated to tests/e2e/orchestrator/api/v1/test_full_pipeline_real_services.py
+        return {"skipped": True}
 
     @pytest.mark.e2e
     @pytest.mark.asyncio
