@@ -668,7 +668,7 @@ async def test_complete_invoice_processing_flow(
 
     assert job_doc is not None
     assert job_doc["status"] == "complete"
-    assert job_doc["user_id"] == test_user_data["user_id"]
+    assert job_doc["user_id"] == user_id
     assert "result" in job_doc
 
     _p("✓ E2E pipeline test completed successfully")
