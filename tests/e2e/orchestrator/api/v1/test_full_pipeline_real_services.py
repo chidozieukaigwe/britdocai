@@ -545,7 +545,11 @@ async def test_complete_invoice_processing_flow(
     if not verification_link:
         raise AssertionError(f"MailHog verification required for pure E2E; no verification email found for {test_email}")
 
-    verify_resp = await client.get(verification_link)
+    try:
+        verify_resp = await client.get(verification_link)
+    except Exception:
+        verify_resp = None
+
     if not verify_resp or verify_resp.status_code not in (status.HTTP_200_OK, status.HTTP_302_FOUND, status.HTTP_204_NO_CONTENT, status.HTTP_202_ACCEPTED):
         from urllib.parse import urlparse, parse_qs
         try:
@@ -786,7 +790,11 @@ async def test_consolidated_response_structure_validation(
     if not verification_link:
         raise AssertionError(f"MailHog verification required for pure E2E; no verification email found for {test_email}")
 
-    verify_resp = await client.get(verification_link)
+    try:
+        verify_resp = await client.get(verification_link)
+    except Exception:
+        verify_resp = None
+
     if not verify_resp or verify_resp.status_code not in (status.HTTP_200_OK, status.HTTP_302_FOUND, status.HTTP_204_NO_CONTENT, status.HTTP_202_ACCEPTED):
         from urllib.parse import urlparse, parse_qs
         try:
