@@ -189,7 +189,10 @@ class TokenService:
             # Check if token exists in database (optional validation)
             token_record = await db.email_verification_tokens.find_one({
                 "token": token,
-                "used_at": {"$exists": False}
+                "$or": [
+                    {"used_at": {"$exists": False}},
+                    {"used_at": None}
+                ]
             })
 
             if not token_record:
@@ -252,7 +255,10 @@ class TokenService:
             # Check if token exists in database
             token_record = await db.password_reset_tokens.find_one({
                 "token": token,
-                "used_at": {"$exists": False}
+                "$or": [
+                    {"used_at": {"$exists": False}},
+                    {"used_at": None}
+                ]
             })
 
             if not token_record:
@@ -367,7 +373,10 @@ class TokenService:
             verification_result = await db.email_verification_tokens.update_many(
                 {
                     "user_id": user_id,
-                    "used_at": {"$exists": False},
+                    "$or": [
+                        {"used_at": {"$exists": False}},
+                        {"used_at": None}
+                    ],
                     "expires_at": {"$gt": now}
                 },
                 {"$set": {"used_at": now}}
@@ -377,7 +386,10 @@ class TokenService:
             reset_result = await db.password_reset_tokens.update_many(
                 {
                     "user_id": user_id,
-                    "used_at": {"$exists": False},
+                    "$or": [
+                        {"used_at": {"$exists": False}},
+                        {"used_at": None}
+                    ],
                     "expires_at": {"$gt": now}
                 },
                 {"$set": {"used_at": now}}

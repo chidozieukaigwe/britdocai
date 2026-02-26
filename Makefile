@@ -66,6 +66,19 @@ test-e2e: build test-up
 	@echo "=== Tests complete, stopping services ==="
 	docker-compose -f docker-compose.test.yml down
 
+# Complete true e2e test workflow (opt-in strict e2e)
+.PHONY: test-true-e2e
+test-true-e2e: build test-up
+	@echo "=== Running TRUE_E2E tests with Python 3.11 ==="
+	docker-compose -f docker-compose.test.yml run --rm \
+		-e TRUE_E2E=true \
+		-e E2E_ONLY=true \
+		-e INTEGRATION_ONLY=false \
+		-e UNIT_ONLY=false \
+		test-runner
+	@echo "=== Tests complete, stopping services ==="
+	docker-compose -f docker-compose.test.yml down
+
 # Complete performance test workflow
 .PHONY: test-performance
 test-performance: build test-up

@@ -10,35 +10,47 @@ import pytest_asyncio
 import asyncio
 from pathlib import Path
 import tempfile
+import os
 import uuid
 from datetime import datetime
-import time
-import json
-import shutil
-from contextlib import asynccontextmanager
+import re
 
-from bson import ObjectId
-from jose import jwt, JWTError, ExpiredSignatureError
-from datetime import datetime, timedelta
+# Determine if we're running a pure E2E run (external API / Dockerized E2E).
+# If so, avoid overriding import-time environment flags so the app initializes
+# middleware in a production-like manner. For local/unit tests we keep the
+# existing behavior of setting test-mode overrides at import-time.
+E2E_MODE = os.environ.get('E2E_ONLY', 'false').lower() == 'true' or bool(os.environ.get('USE_EXTERNAL_API')) or bool(os.environ.get('API_URL'))
+# Opt-in strict mode: when TRUE_E2E is set, require production-like behavior
+TRUE_E2E = os.environ.get('TRUE_E2E', 'false').lower() == 'true'
 
-# Ensure auth middleware is not registered globally when importing the app during tests.
-# Tests should control authentication via fixtures/patching, not by relying on global middleware behavior.
-import os
+if not E2E_MODE:
+    # Force test environment to control auth middleware behaviour for non-E2E runs.
+    # Use explicit assignments (not setdefault) so CI / container env vars don't unexpectedly enable global auth
+    # during import-time app initialization. Unit/integration tests expect middleware to be disabled or lenient.
+    os.environ['AUTH_MIDDLEWARE_GLOBAL'] = 'false'
+    os.environ['AUTH_MIDDLEWARE_STRICT'] = 'false'
+    # Whitelist API paths so middleware (if registered) will allow test requests to /api/ endpoints
+    os.environ['AUTH_MIDDLEWARE_WHITELIST'] = '/api/'
+    # Ensure application config treats this as a testing import-time environment so middleware like
+    # api_quota_middleware is not registered during import. This prevents double-reserving quota
+    # (middleware + route-dependency) in non-E2E tests.
+    os.environ['APP_ENV'] = 'testing'
 
 from business_operations.services.subscription_service import SubscriptionService
 
-# Force test environment to control auth middleware behaviour.
-# Use explicit assignments (not setdefault) so CI / container env vars don't unexpectedly enable global auth
-# during import-time app initialization. Tests expect middleware to be disabled or lenient.
-os.environ['AUTH_MIDDLEWARE_GLOBAL'] = 'false'
-os.environ['AUTH_MIDDLEWARE_STRICT'] = 'false'
-# Whitelist API paths so middleware (if registered) will allow test requests to /api/ endpoints
-os.environ['AUTH_MIDDLEWARE_WHITELIST'] = '/api/'
-# Ensure application config treats this as a testing import-time environment so middleware like
-# api_quota_middleware is not registered during import. This prevents double-reserving quota
-# (middleware + route-dependency) in E2E tests. Setting APP_ENV here mirrors how the
-# initialize_infrastructure fixture sets it later but ensures import-time behavior is correct.
-os.environ['APP_ENV'] = 'testing'
+# Force test environment to control auth middleware behaviour for non-E2E and non-TRUE_E2E runs.
+if not E2E_MODE and not TRUE_E2E:
+    # Use explicit assignments (not setdefault) so CI / container env vars don't unexpectedly enable global auth
+    # during import-time app initialization. Tests expect middleware to be disabled or lenient.
+    os.environ['AUTH_MIDDLEWARE_GLOBAL'] = 'false'
+    os.environ['AUTH_MIDDLEWARE_STRICT'] = 'false'
+    # Whitelist API paths so middleware (if registered) will allow test requests to /api/ endpoints
+    os.environ['AUTH_MIDDLEWARE_WHITELIST'] = '/api/'
+    # Ensure application config treats this as a testing import-time environment so middleware like
+    # api_quota_middleware is not registered during import. This prevents double-reserving quota
+    # (middleware + route-dependency) in non-E2E tests. Setting APP_ENV here mirrors how the
+    # initialize_infrastructure fixture sets it later but ensures import-time behavior is correct.
+    os.environ['APP_ENV'] = 'testing'
 
 from fastapi.testclient import TestClient
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -73,6 +85,37 @@ TEST_CONFIG = {
     "test_user_password": "TestPassword123!",
     "api_base_url": "http://test-api:8000",
 }
+
+
+# Regex to extract verification link from MailHog-captured email bodies.
+# Match either the API path (/api/auth/verify-email?token=...) or the frontend path (/verify-email?token=...)
+VERIFICATION_LINK_RE = re.compile(r"https?://[^\s'\"<>]+/(?:api/auth/verify-email|verify-email)\?token=[A-Za-z0-9._%-]+")
+
+
+async def fetch_verification_link_for_email(email: str, timeout: int = 30, poll_interval: float = 1.0):
+    """Poll MailHog API for an outgoing verification email for `email`.
+    Returns the first verification link found or None on timeout.
+    """
+    mailhog_api = os.environ.get("MAILHOG_API_URL", "http://mailhog:8025")
+    deadline = asyncio.get_event_loop().time() + timeout
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        while asyncio.get_event_loop().time() < deadline:
+            try:
+                resp = await client.get(f"{mailhog_api}/api/v2/search", params={"kind": "to", "query": email})
+                if resp.status_code != 200:
+                    await asyncio.sleep(poll_interval)
+                    continue
+                data = resp.json()
+                for item in data.get("items", []):
+                    body = item.get("Content", {}).get("Body", "") or item.get("Raw", {}).get("Data", "")
+                    m = VERIFICATION_LINK_RE.search(body)
+                    if m:
+                        return m.group(0)
+            except Exception:
+                # transient network / parsing error; retry until timeout
+                pass
+            await asyncio.sleep(poll_interval)
+    return None
 
 
 @pytest.fixture(scope="session")
@@ -160,7 +203,7 @@ async def test_user_data(test_mongodb_client):
     use_external = os.environ.get('E2E_ONLY', 'false').lower() == 'true' or bool(os.environ.get('USE_EXTERNAL_API')) or bool(external_api)
 
     if use_external and external_api:
-        # Try to register the user via external API
+        # Try to register the user via external API and complete verification/login.
         try:
             import httpx
             async with httpx.AsyncClient(base_url=external_api, timeout=20.0) as client:
@@ -170,108 +213,80 @@ async def test_user_data(test_mongodb_client):
                     "full_name": "E2E Test User",
                     "company": "Test Company Ltd"
                 }
+
                 resp = await client.post('/api/auth/register', json=reg_payload, timeout=20.0)
-                if resp.status_code in (200, 201):
-                    # Attempt to login to ensure account active
-                    login_resp = await client.post('/api/auth/login', json={"email": test_email, "password": test_password}, timeout=20.0)
-                    if login_resp.status_code == 200:
-                        logger.info(f"Registered and logged in test user via external API: {test_email}")
-                        # Try to fetch user via API if available
-                        user_doc = None
+                if resp.status_code not in (200, 201):
+                    # Registration failed on remote API; treat as external API failure
+                    raise RuntimeError(f"External API registration failed: status={resp.status_code}")
+
+                # Try to login; if login fails it likely means email verification is required.
+                login_resp = await client.post('/api/auth/login', json={"email": test_email, "password": test_password}, timeout=20.0)
+                if login_resp.status_code != 200:
+                    # Attempt to complete verification via MailHog if available
+                    verification_link = await fetch_verification_link_for_email(test_email, timeout=30)
+                    if verification_link:
                         try:
-                            me_resp = await client.get('/api/auth/me', timeout=10.0, headers={})
+                            verify_get = await client.get(verification_link)
                         except Exception:
-                            me_resp = None
+                            verify_get = None
 
-                        # Build minimal user DB object for tests (will be filled later if needed)
-                        user_doc = {
-                            "_id": None,
-                            "email": test_email.lower(),
-                            "full_name": "E2E Test User",
-                            "company": "Test Company Ltd",
-                            "role": "END_USER",
-                            "status": "ACTIVE",
-                            "email_verified": True,
-                            "hashed_password": get_password_hash(test_password),
-                            "created_at": datetime.now(),
-                            "updated_at": datetime.now()
-                        }
-
-                        # Insert placeholder into local test_mongodb_client as well for test helpers that read DB directly
-                        try:
-                            result = await test_mongodb_client.users.insert_one(user_doc)
-                            user_id = str(result.inserted_id)
-                            user_doc['_id'] = result.inserted_id
-
-                            # --- START: Seed subscription + quota_limits for E2E tests ---
+                        if not verify_get or verify_get.status_code not in (200, 202, 204, 302):
+                            # Try extracting token and POST to verify endpoint
                             try:
-                                from datetime import datetime as _dt
-                                billing_cycle = _dt.now().strftime("%Y-%m")
-
-                                subscription_doc = {
-                                    "user_id": user_id,
-                                    "tier": "starter",
-                                    "monthly_quota_documents": 100,
-                                    "monthly_api_credits": 100,
-                                    "pending_overage_amount": 0.0,
-                                    "pending_overage_units": 0.0,
-                                    "created_at": _dt.now(),
-                                    "updated_at": _dt.now()
-                                }
-
-                                await test_mongodb_client.subscriptions.update_one(
-                                    {"user_id": user_id}, {"$set": subscription_doc}, upsert=True
-                                )
-
-                                quota_doc = {
-                                    "user_id": user_id,
-                                    "usage_type": "API_CALL",
-                                    "limit_value": 100,
-                                    "current_usage": 0,
-                                    "billing_cycle": billing_cycle,
-                                    "reset_date": _dt.now(),
-                                    "is_hard_limit": True
-                                }
-
-                                await test_mongodb_client.quota_limits.update_one(
-                                    {"user_id": user_id, "usage_type": "API_CALL", "billing_cycle": billing_cycle},
-                                    {"$set": quota_doc}, upsert=True
-                                )
-
-                                # Also seed DOCUMENT_PROCESSING quota to avoid page-count reservations failing
-                                doc_quota = {
-                                    "user_id": user_id,
-                                    "usage_type": "DOCUMENT_PROCESSING",
-                                    "limit_value": 100,
-                                    "current_usage": 0,
-                                    "billing_cycle": billing_cycle,
-                                    "reset_date": _dt.now(),
-                                    "is_hard_limit": True
-                                }
-                                await test_mongodb_client.quota_limits.update_one(
-                                    {"user_id": user_id, "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle},
-                                    {"$set": doc_quota}, upsert=True
-                                )
+                                from urllib.parse import urlparse, parse_qs
+                                q = urlparse(verification_link).query
+                                token = parse_qs(q).get('token', [None])[0]
                             except Exception:
-                                # Non-fatal for test setup; if seeding fails tests may still continue but could be flaky
-                                logger.warning("Failed to seed subscription/quota for test user; proceeding without explicit quota seed")
-                            # --- END: Seed subscription + quota_limits for E2E tests ---
+                                token = None
 
-                        except Exception:
-                            # If cannot insert locally, leave _id None - many tests don't need it
-                            user_id = None
+                            if token:
+                                await client.post('/api/auth/verify-email', json={"token": token})
 
-                        user_db = UserService._convert_mongo_doc_to_userdb(user_doc)
+                    # Try login again regardless; if still failing we'll treat as failure below
+                    login_resp = await client.post('/api/auth/login', json={"email": test_email, "password": test_password}, timeout=20.0)
 
-                        return {
-                            "user": user_db,
-                            "email": test_email,
-                            "password": test_password,
-                            "user_id": user_id,
-                            "user_doc": user_doc
-                        }
+                if login_resp.status_code == 200:
+                    logger.info(f"Registered and logged in test user via external API: {test_email}")
+                    # Optionally fetch user profile
+                    try:
+                        me_resp = await client.get('/api/auth/me', timeout=10.0)
+                        me_json = me_resp.json() if me_resp and me_resp.status_code == 200 else None
+                    except Exception:
+                        me_json = None
+
+                    user_doc = {
+                        "_id": None,
+                        "email": test_email.lower(),
+                        "full_name": (me_json.get('full_name') if me_json else "E2E Test User"),
+                        "company": (me_json.get('company') if me_json else "Test Company Ltd"),
+                        "role": "END_USER",
+                        "status": "ACTIVE",
+                        "email_verified": True,
+                        "hashed_password": get_password_hash(test_password),
+                        "created_at": datetime.now(),
+                        "updated_at": datetime.now()
+                    }
+
+                    try:
+                        result = await test_mongodb_client.users.insert_one(user_doc)
+                        user_id = str(result.inserted_id)
+                        user_doc['_id'] = result.inserted_id
+                    except Exception:
+                        user_id = None
+
+                    user_db = UserService._convert_mongo_doc_to_userdb(user_doc)
+                    return {
+                        "user": user_db,
+                        "email": test_email,
+                        "password": test_password,
+                        "user_id": user_id,
+                        "user_doc": user_doc
+                    }
+
         except Exception as e:
             logger.warning(f"External API user registration failed: {e} - falling back to DB insertion")
+            if TRUE_E2E:
+                raise RuntimeError("TRUE_E2E enabled: external API registration failed; aborting instead of DB fallback")
 
     # Fallback: Insert into test MongoDB directly
     # Create user document directly - USE UPPERCASE ENUM VALUES
@@ -393,9 +408,15 @@ async def initialize_infrastructure(test_config, test_mongodb_client, test_s3_cl
         # Get config
         config = get_config()
 
-        # Override config for test environment
+        # Override config for test environment (only set APP_ENV for non-E2E runs)
         import os
-        os.environ["APP_ENV"] = "testing"
+        try:
+            E2E_MODE
+        except NameError:
+            E2E_MODE = os.environ.get('E2E_ONLY', 'false').lower() == 'true' or bool(os.environ.get('USE_EXTERNAL_API')) or bool(os.environ.get('API_URL'))
+
+        if not E2E_MODE:
+            os.environ["APP_ENV"] = "testing"
         os.environ["MONGODB_URI"] = test_config["mongodb_uri"]
         os.environ["MONGODB_DB"] = test_config["mongodb_db"]
         os.environ["STORAGE_ENDPOINT_URL"] = test_config["s3_endpoint"]

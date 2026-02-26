@@ -36,8 +36,8 @@ services:
       - TESSERACT_LANGUAGES=eng,deu
       - CORS_ORIGINS=http://localhost:3000,http://localhost:8080,http://test-api:8000
       - API_URL=http://test-api:8000
-      - EMAIL_VERIFICATION_ENABLED=false
-      - DISABLE_EMAIL_VERIFICATION=true
+      - EMAIL_VERIFICATION_ENABLED=true
+      - DISABLE_EMAIL_VERIFICATION=false
       - EMAIL_TEST_MODE=true
       - SECRET_KEY=test_secret_key_for_jwt_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF
       - ALGORITHM=HS256
@@ -49,6 +49,9 @@ services:
       - STRIPE_WEBHOOK_SECRET=whsec_test
       - INTERNAL_API_TOKEN=your_internal_api_token_here
       - CLAMD_HOST=clamd:3310
+      - SMTP_HOST=mailhog
+      - SMTP_PORT=1025
+      - MAILHOG_API_URL=http://mailhog:8025
 
     ports:
       - "8001:8000" # Different port from dev
@@ -109,8 +112,8 @@ services:
       - CORS_ORIGINS=http://localhost:3000,http://localhost:8080, http://test-api:8000
       - API_URL=http://test-api:8000
       - EMAIL_TEST_MODE=true
-      - EMAIL_VERIFICATION_ENABLED=false # Disable for easier testing
-      - DISABLE_EMAIL_VERIFICATION=true # Additional flag
+      - EMAIL_VERIFICATION_ENABLED=true
+      - DISABLE_EMAIL_VERIFICATION=false
       - INTERNAL_API_TOKEN=your_internal_api_token_here
       # Test runner specific
       - PYTEST_MARKERS=integration,unit,docker,slow,e2e,performance
@@ -130,6 +133,9 @@ services:
       - PAYMENT_GATEWAY=stripe
       - STRIPE_SECRET_KEY=sk_test_placeholder
       - STRIPE_WEBHOOK_SECRET=whsec_test
+      - SMTP_HOST=mailhog
+      - SMTP_PORT=1025
+      - MAILHOG_API_URL=http://mailhog:8025
     volumes:
       - ./tests:/app/tests
       - ./src:/app/src
@@ -438,6 +444,22 @@ services:
         "-lc",
         "freshclam || true && celery -A src.business_operations.tasks.celery_tasks:celery_app beat --loglevel=info",
       ]
+
+  # MailHog: lightweight SMTP + web UI for capturing outbound emails in tests
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: ocr-test-mailhog
+    ports:
+      - "8025:8025" # HTTP API / UI
+      - "1025:1025" # SMTP
+    networks:
+      - test-network
+    healthcheck:
+      test: ["CMD", "bash", "-lc", "curl -f http://localhost:8025/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
 
 networks:
   test-network:

@@ -105,6 +105,7 @@ markers = [
     "unit: unit tests (mocked dependencies)",
     "integration: integration tests (real services)",
     "e2e: End-to-end tests (require real services)",
+    "true_e2e: Strict end-to-end tests (production-like infra, no fallbacks)",
     "uk_vat: UK VAT specific tests",
     "performance: performance/benchmark tests",
     "stress: mark test as stress test (run separately)",

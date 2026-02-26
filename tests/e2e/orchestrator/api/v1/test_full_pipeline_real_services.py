@@ -26,6 +26,7 @@ from tests.e2e.utils.invoice_generator import generate_ocr_friendly_pdf
 from app.main import app as _app
 from business_operations.api.v1 import admin_billing as _admin_billing
 from user_management.models.user_models import UserDB, UserRole, UserStatus
+from tests.e2e.conftest import fetch_verification_link_for_email
 
 # Quick runtime check: ensure an async test plugin is available (pytest-asyncio or anyio).
 if not (importlib_util.find_spec("pytest_asyncio") or importlib_util.find_spec("anyio")):
@@ -46,7 +47,7 @@ def _p(msg, *args):
         print(msg, args)
 
 
-@pytest.mark.e2e
+@pytest.mark.true_e2e
 @pytest.mark.asyncio
 async def test_full_pipeline_real_services(
     initialize_infrastructure,
@@ -71,6 +72,12 @@ async def test_full_pipeline_real_services(
     # Determine whether to talk to external API or in-process app
     external_api = os.environ.get('API_URL') or os.environ.get('TEST_API_URL') or None
     use_external = os.environ.get('E2E_ONLY', 'false').lower() == 'true' or bool(external_api)
+    # TRUE_E2E opt-in: require production-like external API usage
+    TRUE_E2E = os.environ.get('TRUE_E2E', 'false').lower() == 'true'
+    if TRUE_E2E:
+        assert use_external and external_api, (
+            "TRUE_E2E requires an external API (set API_URL or TEST_API_URL and run against the API container)"
+        )
 
     # Ensure a clean DB state for pipeline-related collections
     try:
@@ -113,32 +120,73 @@ async def test_full_pipeline_real_services(
     user_id = reg_body.get('id') or reg_body.get('user_id')
     assert user_id, f"Register response did not include user id: {reg_body}"
 
-    # Wait for the email verification token to be written to DB, then verify the email
-    token_doc = None
-    deadline = time.time() + 10
-    while time.time() < deadline:
-        # Try to find token by stored user_id first; fall back to email search which covers
-        # cases where the token record stores an email or has different user_id typing.
-        token_doc = await db.email_verification_tokens.find_one({"user_id": user_id})
-        if not token_doc:
-            token_doc = await db.email_verification_tokens.find_one({"email": test_email})
-        if token_doc:
-            break
-        await asyncio.sleep(0.5)
+    # Attempt to verify email by exercising the real verification flow.
+    verify_resp = None
 
-    assert token_doc and token_doc.get('token'), "Email verification token not created by registration flow"
+    # 1) Try MailHog-captured email first (if MailHog is available in the test stack)
+    try:
+        verification_link = await fetch_verification_link_for_email(test_email, timeout=30)
+    except Exception:
+        verification_link = None
 
-    token_value = token_doc.get('token')
-    verify_resp = await client.post("/api/auth/verify-email", json={"token": token_value})
-    if verify_resp.status_code != status.HTTP_200_OK:
-        # Fallback: some deployments write tokens to a different DB instance visible to the API.
-        # To keep this test progressing without editing conftest, mark the user active directly in the test DB.
-        _p("Email verification via API failed (status=%s) — marking user active directly in test DB", getattr(verify_resp, 'status_code', None))
+    if verification_link:
+        # Try GET the full link (some apps implement verification via GET redirect)
         try:
-            from bson import ObjectId
-            await db.users.update_one({"_id": ObjectId(user_id)}, {"$set": {"status": "ACTIVE", "email_verified": True}})
+            verify_resp = await client.get(verification_link)
         except Exception:
-            await db.users.update_one({"id": user_id}, {"$set": {"status": "ACTIVE", "email_verified": True}})
+            verify_resp = None
+
+        # If GET wasn't successful, try extracting token and POST to verify endpoint
+        if not verify_resp or verify_resp.status_code not in (status.HTTP_200_OK, status.HTTP_302_FOUND, status.HTTP_204_NO_CONTENT, status.HTTP_202_ACCEPTED):
+            try:
+                from urllib.parse import urlparse, parse_qs
+                q = urlparse(verification_link).query
+                token = parse_qs(q).get('token', [None])[0]
+            except Exception:
+                token = None
+
+            if token:
+                verify_resp = await client.post("/api/auth/verify-email", json={"token": token})
+
+        # Debug: log verification response for triage
+        try:
+            _p("Verification attempted via link/token; verify_resp status=%s body=%s", getattr(verify_resp, 'status_code', None), getattr(verify_resp, 'text', None))
+        except Exception:
+            pass
+
+    # 2) For pure E2E require MailHog-captured verification link only.
+    # Do not fall back to DB token lookup here — that bypasses the email transport.
+    if not verification_link:
+        raise AssertionError(f"MailHog verification required for pure E2E; no verification email found for {test_email}")
+
+    # Enforce verification success; DO NOT modify DB to mark users active in this test.
+    # Accept a range of successful responses (200, 202, 204, 302) as different
+    # implementations may redirect or return no-content on success.
+    if not verify_resp or verify_resp.status_code not in (
+        status.HTTP_200_OK,
+        status.HTTP_202_ACCEPTED,
+        status.HTTP_204_NO_CONTENT,
+        status.HTTP_302_FOUND,
+    ):
+        # Diagnostics: fetch MailHog API messages for this recipient and dump DB token record if present
+        try:
+            mailhog_api = os.environ.get('MAILHOG_API_URL', 'http://mailhog:8025')
+            async with httpx.AsyncClient(timeout=5.0) as mhc:
+                mh_resp = await mhc.get(f"{mailhog_api}/api/v2/search", params={"kind": "to", "query": test_email})
+                mh_text = mh_resp.text if mh_resp is not None else '<no mailhog response>'
+        except Exception as _e:
+            mh_text = f"<mailhog fetch error: {_e}>"
+
+        try:
+            token_doc = await db.email_verification_tokens.find_one({"user_id": user_id})
+            if not token_doc:
+                token_doc = await db.email_verification_tokens.find_one({"email": test_email})
+        except Exception as _e:
+            token_doc = f"<db lookup error: {_e}>"
+
+        _p("MAILHOG API search result: %s", mh_text)
+        _p("DB email_verification_tokens record: %s", token_doc)
+        raise AssertionError("Email verification failed; test requires exercising the real verification flow")
 
     # Login to obtain access token
     login_resp = await client.post("/api/auth/login", json={"email": test_email, "password": test_password})
@@ -263,35 +311,29 @@ async def test_full_pipeline_real_services(
         endpoint_path = "/api/v1/business/internal/billing/generate"
         headers = {}
         # Ensure INTERNAL_API_TOKEN is present in the test process so admin endpoint validation succeeds.
-        test_internal_token = os.getenv("INTERNAL_API_TOKEN") or "your_internal_api_token_here"
-        # Set env for the app process (the app reads env at request time)
-        os.environ["INTERNAL_API_TOKEN"] = test_internal_token
-        headers = {"X-INTERNAL-TOKEN": test_internal_token}
+        test_internal_token = os.getenv("INTERNAL_API_TOKEN")
+        if TRUE_E2E and not test_internal_token:
+            raise AssertionError("TRUE_E2E requires INTERNAL_API_TOKEN to be set in the test environment")
+        # Set env for the app process only if the token exists
+        if test_internal_token:
+            os.environ["INTERNAL_API_TOKEN"] = test_internal_token
+            headers = {"X-INTERNAL-TOKEN": test_internal_token}
+        else:
+            headers = {}
 
         # Apply override only if the client is the in-process TestClient (it exposes .app)
         gen_resp = None
         try:
+            # For pure E2E require calling the external API container for admin endpoints.
             if hasattr(client, 'app'):
-                # In-process: dependency_overrides will affect the app instance the client talks to
-                async def _fake_admin_user():
-                    return admin_user
+                raise AssertionError("Pure E2E requires running against an external API; in-process admin overrides are not allowed")
 
-                _app.dependency_overrides[_admin_billing.get_current_user] = _fake_admin_user
-                try:
-                    endpoint_path = "/api/v1/business/internal/generate-invoices"
-                    gen_resp = await client.post(endpoint_path, json={"billing_cycle": billing_cycle}, headers=headers)
-                finally:
-                    _app.dependency_overrides.pop(_admin_billing.get_current_user, None)
-            else:
-                # Remote API container: dependency_overrides won't help; rely on INTERNAL token header only.
-                endpoint_path = "/api/v1/business/internal/generate-invoices"
-                gen_resp = await client.post(endpoint_path, json={"billing_cycle": billing_cycle}, headers=headers)
+            # Remote API container: call admin endpoint using X-INTERNAL-TOKEN header only.
+            endpoint_path = "/api/v1/business/internal/generate-invoices"
+            gen_resp = await client.post(endpoint_path, json={"billing_cycle": billing_cycle}, headers=headers)
         finally:
-            # Clean up the env var we set for the test process (harmless for remote calls)
-            try:
-                del os.environ["INTERNAL_API_TOKEN"]
-            except KeyError:
-                pass
+            # Do not mutate process environment in tests; headers are sufficient for remote calls.
+            pass
     except Exception as e:
         _p("Invoice generation endpoint call raised exception: %s", e)
         gen_resp = None
