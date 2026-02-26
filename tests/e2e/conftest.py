@@ -304,26 +304,115 @@ async def test_user_data(test_mongodb_client):
                         me_json = me_resp.json() if me_resp and me_resp.status_code == 200 else None
                     except Exception:
                         me_json = None
-
-                    user_doc = {
-                        "_id": None,
-                        "email": test_email.lower(),
-                        "full_name": (me_json.get('full_name') if me_json else "E2E Test User"),
-                        "company": (me_json.get('company') if me_json else "Test Company Ltd"),
-                        "role": "END_USER",
-                        "status": "ACTIVE",
-                        "email_verified": True,
-                        "hashed_password": get_password_hash(test_password),
-                        "created_at": datetime.now(),
-                        "updated_at": datetime.now()
-                    }
-
+                    # Prefer to use the user created by the external API (preserve same _id)
+                    api_user_id = None
                     try:
-                        result = await test_mongodb_client.users.insert_one(user_doc)
-                        user_id = str(result.inserted_id)
-                        user_doc['_id'] = result.inserted_id
+                        if me_json:
+                            api_user_id = me_json.get('id') or me_json.get('_id')
                     except Exception:
-                        user_id = None
+                        api_user_id = None
+
+                    if not api_user_id:
+                        try:
+                            reg_json = resp.json() if resp is not None else {}
+                            api_user_id = reg_json.get('id') or reg_json.get('user_id')
+                        except Exception:
+                            api_user_id = None
+
+                    if not api_user_id:
+                        try:
+                            login_json = login_resp.json() if login_resp is not None else {}
+                            api_user_id = login_json.get('id') or login_json.get('user_id')
+                        except Exception:
+                            api_user_id = None
+
+                    user_doc = None
+                    user_id = None
+
+                    # If we have the API-created user id, fetch that document from the test MongoDB
+                    if api_user_id:
+                        try:
+                            from bson import ObjectId as _ObjectId
+                            query_id = _ObjectId(api_user_id) if isinstance(api_user_id, str) and len(api_user_id) == 24 else api_user_id
+                            user_doc_db = await test_mongodb_client.users.find_one({"_id": query_id})
+                            if user_doc_db:
+                                user_doc = user_doc_db
+                                user_id = str(user_doc_db.get('_id'))
+                        except Exception:
+                            user_doc = None
+                            user_id = None
+
+                    # If we couldn't locate the API user document, insert a local copy as a fallback
+                    if not user_doc:
+                        user_doc = {
+                            "_id": None,
+                            "email": test_email.lower(),
+                            "full_name": (me_json.get('full_name') if me_json else "E2E Test User"),
+                            "company": (me_json.get('company') if me_json else "Test Company Ltd"),
+                            "role": "END_USER",
+                            "status": "ACTIVE",
+                            "email_verified": True,
+                            "hashed_password": get_password_hash(test_password),
+                            "created_at": datetime.now(),
+                            "updated_at": datetime.now()
+                        }
+                        try:
+                            result = await test_mongodb_client.users.insert_one(user_doc)
+                            user_id = str(result.inserted_id)
+                            user_doc['_id'] = result.inserted_id
+                        except Exception:
+                            user_id = None
+
+                    # Ensure subscription and quota seeding for external-registration-created user
+                    try:
+                        from datetime import datetime as _dt
+                        billing_cycle = _dt.now().strftime("%Y-%m")
+
+                        subscription_doc = {
+                            "user_id": user_id,
+                            "tier": "starter",
+                            "monthly_quota_documents": 100,
+                            "monthly_api_credits": 100,
+                            "pending_overage_amount": 0.0,
+                            "pending_overage_units": 0.0,
+                            "created_at": _dt.now(),
+                            "updated_at": _dt.now()
+                        }
+
+                        await test_mongodb_client.subscriptions.update_one(
+                            {"user_id": user_id}, {"$set": subscription_doc}, upsert=True
+                        )
+
+                        quota_doc = {
+                            "user_id": user_id,
+                            "usage_type": "API_CALL",
+                            "limit_value": 1000,
+                            "current_usage": 0,
+                            "billing_cycle": billing_cycle,
+                            "reset_date": _dt.now(),
+                            "is_hard_limit": True
+                        }
+
+                        await test_mongodb_client.quota_limits.update_one(
+                            {"user_id": user_id, "usage_type": "API_CALL", "billing_cycle": billing_cycle},
+                            {"$set": quota_doc}, upsert=True
+                        )
+
+                        doc_quota = {
+                            "user_id": user_id,
+                            "usage_type": "DOCUMENT_PROCESSING",
+                            "limit_value": 100,
+                            "current_usage": 0,
+                            "billing_cycle": billing_cycle,
+                            "reset_date": _dt.now(),
+                            "is_hard_limit": True
+                        }
+                        await test_mongodb_client.quota_limits.update_one(
+                            {"user_id": user_id, "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle},
+                            {"$set": doc_quota}, upsert=True
+                        )
+                    except Exception:
+                        logger.warning("Failed to seed subscription/quota for external-registered user; continuing without explicit quota seed")
 
                     user_db = UserService._convert_mongo_doc_to_userdb(user_doc)
                     return {

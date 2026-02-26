@@ -23,15 +23,7 @@ pytestmark = pytest.mark.e2e
 
 class TestFullPipelineE2E:
     """Complete end-to-end pipeline tests"""
-    @pytest.mark.e2e
-    @pytest.mark.asyncio
-    async def test_full_pipeline_placeholder(self):
-        """Placeholder: full pipeline test migrated to
-        tests/e2e/orchestrator/api/v1/test_full_pipeline_real_services.py
-        Keeping this placeholder to avoid duplicate runs and to document the move.
-        """
-        pytest.skip("Full pipeline implemented in test_full_pipeline_real_services.py")
-
+ 
     @pytest.mark.e2e
     @pytest.mark.asyncio
     async def test_consolidated_response_edge_cases(
