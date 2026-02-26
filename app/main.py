@@ -164,7 +164,9 @@ app.include_router(
     tags=["business_operations"],
 )
 
-app.include_router(admin_billing_router, prefix='/api/v1')
+# Mount admin billing routes under the business internal prefix so internal
+# admin endpoints match the expected paths used by TRUE_E2E tests.
+app.include_router(admin_billing_router, prefix='/api/v1/business/internal')
 
 
 # Root endpoint
