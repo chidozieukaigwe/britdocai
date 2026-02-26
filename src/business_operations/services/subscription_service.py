@@ -214,23 +214,34 @@ class SubscriptionService:
         try:
             client = getattr(db, 'client', None)
             session = None
+            session_ctx = None
             if client is not None:
                 try:
-                    # start_session may return an async context manager/session object
-                    session_ctx = client.start_session()
+                    # start_session may be a coroutine or return an async context manager directly.
+                    start_fn = getattr(client, 'start_session', None)
+                    if start_fn is not None:
+                        raw = start_fn()
+                        import inspect as _inspect
+                        # If start_session returned an awaitable, await it to get the context manager
+                        if _inspect.isawaitable(raw):
+                            try:
+                                session_ctx = await raw
+                            except Exception:
+                                session_ctx = None
+                        else:
+                            session_ctx = raw
                 except Exception:
                     session_ctx = None
 
-            if session_ctx is not None:
+            # Use the session if it behaves as an async context manager, otherwise fall back
+            if session_ctx is not None and hasattr(session_ctx, '__aenter__'):
                 try:
-                    # Use async context manager to support async session implementations (Motor/FakeSession)
                     async with session_ctx as session:
                         async with session.start_transaction():
                             await db.subscriptions.update_one({"user_id": user_id}, {"$set": {**sub.model_dump(by_alias=True), "subscription_updated_at": now}}, upsert=True, session=session)
                             await self._ensure_quota_limits_for_billing_cycle(db, user_id, self._get_current_billing_cycle(), monthly_quota, monthly_api_credits, subscription_updated_at=now)
                 except Exception:
                     # If sessions aren't supported as async context managers, fall back to sequential path below
-                    # Perform the sequential fallback here to ensure we still persist subscription and quota limits
                     try:
                         await db.subscriptions.update_one({"user_id": user_id}, {"$set": sub.model_dump(by_alias=True)}, upsert=True)
                         billing_cycle = self._get_current_billing_cycle()
@@ -280,13 +291,24 @@ class SubscriptionService:
         try:
             client = getattr(db, 'client', None)
             session = None
+            session_ctx = None
             if client is not None:
                 try:
-                    session_ctx = client.start_session()
+                    start_fn = getattr(client, 'start_session', None)
+                    if start_fn is not None:
+                        raw = start_fn()
+                        import inspect as _inspect
+                        if _inspect.isawaitable(raw):
+                            try:
+                                session_ctx = await raw
+                            except Exception:
+                                session_ctx = None
+                        else:
+                            session_ctx = raw
                 except Exception:
                     session_ctx = None
 
-            if session_ctx is not None:
+            if session_ctx is not None and hasattr(session_ctx, '__aenter__'):
                 try:
                     async with session_ctx as session:
                         async with session.start_transaction():

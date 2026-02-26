@@ -196,51 +196,68 @@ class UsageTrackingService:
                 # where a concurrent subscription upsert may be seeding quota_limits.
                 client = getattr(db, 'client', None)
                 if client is not None:
+                    # Attempt to obtain a session context in a way that supports both
+                    # Motor (async) and sync/patched clients used in tests.
                     try:
-                        # motor/pymongo: start_session returns a session object usable as async context manager
-                        async with client.start_session() as session:
+                        session_ctx = None
+                        start_fn = getattr(client, 'start_session', None)
+                        if start_fn is not None:
+                            raw = start_fn()
+                            import inspect as _inspect
+                            if _inspect.isawaitable(raw):
+                                try:
+                                    session_ctx = await raw
+                                except Exception:
+                                    session_ctx = None
+                            else:
+                                session_ctx = raw
+
+                        # If we received an async context manager, use it; otherwise skip transactional path
+                        if session_ctx is not None and hasattr(session_ctx, '__aenter__'):
                             try:
-                                async with session.start_transaction():
-                                    # Within a transaction: ensure quota_limits exists and perform conditional increment
-                                    quota_doc = await db.quota_limits.find_one(query, session=session)
-                                    if quota_doc is None:
-                                        # Create the quota_limits doc with set_on_insert values
-                                        seed_doc = {
-                                            "user_id": query.get("user_id"),
-                                            "usage_type": query.get("usage_type"),
-                                            "billing_cycle": query.get("billing_cycle"),
-                                            "limit_value": float(limit_value) if limit_value is not None else None,
-                                            "is_hard_limit": is_hard,
-                                            "current_usage": 0,
-                                            "reset_date": set_on_insert["reset_date"],
-                                        }
-                                        await db.quota_limits.insert_one(seed_doc, session=session)
-                                        quota_doc = seed_doc
+                                async with session_ctx as session:
+                                    try:
+                                        async with session.start_transaction():
+                                            # Within a transaction: ensure quota_limits exists and perform conditional increment
+                                            quota_doc = await db.quota_limits.find_one(query, session=session)
+                                            if quota_doc is None:
+                                                seed_doc = {
+                                                    "user_id": query.get("user_id"),
+                                                    "usage_type": query.get("usage_type"),
+                                                    "billing_cycle": query.get("billing_cycle"),
+                                                    "limit_value": float(limit_value) if limit_value is not None else None,
+                                                    "is_hard_limit": is_hard,
+                                                    "current_usage": 0,
+                                                    "reset_date": set_on_insert["reset_date"],
+                                                }
+                                                await db.quota_limits.insert_one(seed_doc, session=session)
+                                                quota_doc = seed_doc
 
-                                    # Now attempt conditional increment inside the transaction
-                                    conditional_filter = {
-                                        **query,
-                                        "$or": [
-                                            {"limit_value": None},
-                                            {"is_hard_limit": False},
-                                            {"current_usage": {"$lte": (quota_doc.get("limit_value") if quota_doc.get("limit_value") is not None else float('inf')) - quantity}}
-                                        ]
-                                    }
+                                            conditional_filter = {
+                                                **query,
+                                                "$or": [
+                                                    {"limit_value": None},
+                                                    {"is_hard_limit": False},
+                                                    {"current_usage": {"$lte": (quota_doc.get("limit_value") if quota_doc.get("limit_value") is not None else float('inf')) - quantity}}
+                                                ]
+                                            }
 
-                                    res = await db.quota_limits.update_one(conditional_filter, {"$inc": {"current_usage": quantity}}, session=session)
-                                    if getattr(res, 'matched_count', 0) == 1:
-                                        after = await db.quota_limits.find_one(query, session=session)
-                                        return {"allowed": True, "limit": after.get("limit_value"), "current_usage": after.get("current_usage")}
+                                            res = await db.quota_limits.update_one(conditional_filter, {"$inc": {"current_usage": quantity}}, session=session)
+                                            if getattr(res, 'matched_count', 0) == 1:
+                                                after = await db.quota_limits.find_one(query, session=session)
+                                                return {"allowed": True, "limit": after.get("limit_value"), "current_usage": after.get("current_usage")}
 
-                                    # Could not increment due to capacity
-                                    after = await db.quota_limits.find_one(query, session=session)
-                                    return {"allowed": False, "limit": after.get("limit_value"), "current_usage": after.get("current_usage")}
+                                            after = await db.quota_limits.find_one(query, session=session)
+                                            return {"allowed": False, "limit": after.get("limit_value"), "current_usage": after.get("current_usage")}
+                                    except Exception:
+                                        # Transaction failed; fall through to non-transactional path
+                                        pass
                             except Exception:
-                                # If transaction fails, fall through to non-transactional path below
+                                # Session context cannot be used as async context manager; continue
                                 pass
+                        # else: no usable session_ctx; continue to non-transactional path
                     except Exception:
-                        # If sessions are not supported or client doesn't provide async context manager,
-                        # continue to non-transactional path below
+                        # Any unexpected error obtaining/using session should not block fallback path
                         pass
 
                 for attempt in range(max_attempts):

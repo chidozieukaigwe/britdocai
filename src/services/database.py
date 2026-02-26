@@ -336,16 +336,22 @@ class DatabaseService:
                     raise RuntimeError(f"Core collection '{name}' missing expected methods")
                 continue
 
-            # For Motor, these are coroutine functions that must be awaited.
+            # Heuristic: prefer Motor (async) driver detection by module name to avoid
+            # false positives from bound method objects which inspect.iscoroutinefunction
+            # may not correctly identify. If the collection implementation comes from
+            # Motor, assume async behavior; otherwise warn (or raise in strict mode).
             try:
-                if not inspect.iscoroutinefunction(insert_one):
+                col_module = getattr(type(col), '__module__', '') or ''
+                if 'motor' in col_module.lower():
+                    # Motor async driver detected; assume methods are awaitable
+                    continue
+                else:
                     msg = (f"Collection '{name}'.insert_one does not appear to be an async coroutine. "
                            "This service expects Motor (async) driver for short-term enforcement.")
                     if strict and name in core_collections:
                         raise RuntimeError(msg)
                     logger.warning(msg)
             except Exception:
-                # Some test doubles may not behave with inspect; skip gracefully but raise for core
                 if strict and name in core_collections:
                     raise
-                logger.debug(f"Could not determine coroutine-ness for collection '{name}'")
+                logger.debug(f"Could not determine async driver for collection '{name}'")
