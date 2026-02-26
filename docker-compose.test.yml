@@ -51,7 +51,9 @@ services:
       - CLAMD_HOST=clamd:3310
       - SMTP_HOST=mailhog
       - SMTP_PORT=1025
-      - MAILHOG_API_URL=http://mailhog:8025
+      - SMTP_HOST=maildev
+      - MAILDEV_API_URL=http://maildev:1080
+      - MAILDEV_ENABLED=true
 
     ports:
       - "8001:8000" # Different port from dev
@@ -133,9 +135,10 @@ services:
       - PAYMENT_GATEWAY=stripe
       - STRIPE_SECRET_KEY=sk_test_placeholder
       - STRIPE_WEBHOOK_SECRET=whsec_test
-      - SMTP_HOST=mailhog
+      - SMTP_HOST=maildev
       - SMTP_PORT=1025
-      - MAILHOG_API_URL=http://mailhog:8025
+      - MAILDEV_API_URL=http://maildev:1080
+      - MAILDEV_ENABLED=true
     volumes:
       - ./tests:/app/tests
       - ./src:/app/src
@@ -192,6 +195,7 @@ services:
       - EMAIL_TEST_MODE=true
       - EMAIL_VERIFICATION_ENABLED=false # Disable for easier testing
       - DISABLE_EMAIL_VERIFICATION=true # Additional flag
+      - MAILDEV_ENABLED=true
       # Test runner specific
       - PYTEST_MARKERS=integration,unit,docker,slow,e2e,performance
       - MAX_WAIT=180 # 3 minutes
@@ -445,17 +449,17 @@ services:
         "freshclam || true && celery -A src.business_operations.tasks.celery_tasks:celery_app beat --loglevel=info",
       ]
 
-  # MailHog: lightweight SMTP + web UI for capturing outbound emails in tests
-  mailhog:
-    image: mailhog/mailhog:latest
-    container_name: ocr-test-mailhog
+  # MailDev: lightweight SMTP + web UI for capturing outbound emails in tests
+  maildev:
+    image: maildev/maildev:latest
+    container_name: ocr-test-maildev
     ports:
-      - "8025:8025" # HTTP API / UI
+      - "1080:1080" # HTTP API / UI (MailDev default)
       - "1025:1025" # SMTP
     networks:
       - test-network
     healthcheck:
-      test: ["CMD", "bash", "-lc", "curl -f http://localhost:8025/ || exit 1"]
+      test: ["CMD", "bash", "-lc", "curl -f http://localhost:1080/ || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5

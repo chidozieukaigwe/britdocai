@@ -12,7 +12,36 @@ from pathlib import Path
 import tempfile
 import os
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
+try:
+    import jwt as _pyjwt
+
+    def _encode_jwt(payload, secret, algorithm="HS256"):
+        return _pyjwt.encode(payload, secret, algorithm=algorithm)
+except Exception:
+    import base64
+    import hmac
+    import hashlib
+    import json
+
+    def _b64url(data: bytes):
+        return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+    def _encode_jwt(payload, secret, algorithm="HS256"):
+        header = {"alg": algorithm, "typ": "JWT"}
+        segs = [
+            _b64url(json.dumps(header, separators=(",", ":"), sort_keys=True).encode("utf-8")),
+            _b64url(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")),
+        ]
+        signing_input = (".").join(segs).encode("ascii")
+        if algorithm.upper().startswith("HS"):
+            hash_name = "sha256" if algorithm.upper() == "HS256" else "sha384" if algorithm.upper() == "HS384" else "sha512"
+            sig = hmac.new(secret.encode("utf-8"), signing_input, getattr(hashlib, hash_name)).digest()
+            segs.append(_b64url(sig))
+            return ".".join(segs)
+        # Unsupported algorithm: return unsigned token
+        segs.append("")
+        return ".".join(segs)
 import re
 
 # Determine if we're running a pure E2E run (external API / Dockerized E2E).
@@ -93,24 +122,44 @@ VERIFICATION_LINK_RE = re.compile(r"https?://[^\s'\"<>]+/(?:api/auth/verify-emai
 
 
 async def fetch_verification_link_for_email(email: str, timeout: int = 30, poll_interval: float = 1.0):
-    """Poll MailHog API for an outgoing verification email for `email`.
+    """Poll mail capture API for an outgoing verification email for `email`.
+    Prefer MailDev API (common in the test stack); fall back to MailHog if needed.
     Returns the first verification link found or None on timeout.
     """
+    maildev_api = os.environ.get("MAILDEV_API_URL", "http://maildev:1080")
     mailhog_api = os.environ.get("MAILHOG_API_URL", "http://mailhog:8025")
     deadline = asyncio.get_event_loop().time() + timeout
     async with httpx.AsyncClient(timeout=5.0) as client:
         while asyncio.get_event_loop().time() < deadline:
             try:
-                resp = await client.get(f"{mailhog_api}/api/v2/search", params={"kind": "to", "query": email})
-                if resp.status_code != 200:
-                    await asyncio.sleep(poll_interval)
-                    continue
-                data = resp.json()
-                for item in data.get("items", []):
-                    body = item.get("Content", {}).get("Body", "") or item.get("Raw", {}).get("Data", "")
-                    m = VERIFICATION_LINK_RE.search(body)
-                    if m:
-                        return m.group(0)
+                # Try MailDev API first (preferred in our Docker test stack)
+                try:
+                    md_resp = await client.get(f"{maildev_api}/email")
+                    if md_resp.status_code == 200:
+                        md_data = md_resp.json()
+                        for item in md_data:
+                            tos = item.get("to", [])
+                            if any(email in t.get("address", "") for t in tos):
+                                body = item.get("html") or item.get("text") or ""
+                                m = VERIFICATION_LINK_RE.search(body)
+                                if m:
+                                    return m.group(0)
+                except Exception:
+                    # Fall through to try MailHog-style API below
+                    pass
+
+                # Try MailHog API as a fallback
+                try:
+                    resp = await client.get(f"{mailhog_api}/api/v2/search", params={"kind": "to", "query": email})
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        for item in data.get("items", []):
+                            body = item.get("Content", {}).get("Body", "") or item.get("Raw", {}).get("Data", "")
+                            m = VERIFICATION_LINK_RE.search(body)
+                            if m:
+                                return m.group(0)
+                except Exception:
+                    pass
             except Exception:
                 # transient network / parsing error; retry until timeout
                 pass
@@ -719,14 +768,14 @@ async def test_auth_token(test_user_data):
             "role": "end_user",
             "permissions": [],  # Add actual permissions if needed
             "type": "access",
-            "iat": datetime.now(),
-            "exp": datetime.now() + timedelta(hours=1)
+            "iat": int(datetime.now().timestamp()),
+            "exp": int((datetime.now() + timedelta(hours=1)).timestamp())
         }
 
         secret_key = config.secret_key or "test-secret-key-for-jwt"
         algorithm = config.api.algorithm if hasattr(config, 'api') else "HS256"
 
-        token = jwt.encode(
+        token = _encode_jwt(
             payload,
             secret_key,
             algorithm=algorithm
@@ -738,7 +787,7 @@ async def test_auth_token(test_user_data):
     except Exception as e:
         logger.error(f"Failed to create test token: {e}")
         # Final fallback
-        return jwt.encode(
+        return _encode_jwt(
             {"sub": test_user_data["user_id"], "exp": datetime.now() + timedelta(hours=1)},
             "test-secret-key",
             algorithm="HS256"

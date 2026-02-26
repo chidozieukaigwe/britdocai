@@ -55,11 +55,25 @@ async def test_full_pipeline_real_services(
     real_virus_scanner,
 ):
     """
-    Golden-path E2E test that exercises the real stack.
+    Golden-path TRUE_E2E test exercising the full system end-to-end.
 
-    This test mirrors the style and patterns used in the project's other E2E tests
-    (see `tests/e2e/orchestrator/api/v1/test_pipeline_orchestrator_api_e2e.py`) so it is
-    consistent with fixtures, DB access (async Motor), and poll helpers.
+    Purpose / high-level steps:
+    1. Register a real user via the public API (no DB shortcuts).
+    2. Poll MailHog for the verification email, exercise the verification flow
+       (follow the link or POST the token to the verify endpoint).
+    3. Login as the verified user to obtain a real access token.
+    4. Subscribe the user to a plan via the public API (seed quotas via app code).
+    5. Upload a test PDF to the pipeline and wait for the background job to complete.
+    6. Trigger invoice generation via the app's admin endpoint and poll the DB.
+    7. Post a signed Stripe-style webhook to mark the invoice as paid.
+    8. Assert final invoice and usage records are present and correct in the DB.
+
+    Notes:
+    - This test intentionally avoids direct DB writes that would bypass the email
+      transport or admin endpoints; it is intended to validate the real integration
+      points of the running application.
+    - For local convenience, the test supports both in-process app client and
+      external API container runs; enable TRUE_E2E to force the external-path checks.
     """
 
     db = test_mongodb_client
@@ -99,6 +113,9 @@ async def test_full_pipeline_real_services(
     test_email = f"e2e_{uuid.uuid4().hex[:8]}@example.com"
     test_password = "TestPassword123!"
 
+    # Step 1: Register a fresh test user via the public API.
+    # We intentionally call the public registration endpoint to exercise validation
+    # and token creation logic in the app rather than seeding DB documents.
     _p("Registering test user %s", test_email)
     reg_payload = {
         "email": test_email,
@@ -120,7 +137,9 @@ async def test_full_pipeline_real_services(
     user_id = reg_body.get('id') or reg_body.get('user_id')
     assert user_id, f"Register response did not include user id: {reg_body}"
 
-    # Attempt to verify email by exercising the real verification flow.
+    # Step 2: Attempt to verify email by exercising the real verification flow.
+    # Prefer MailHog as the canonical verification source and do not fall back
+    # to direct DB manipulation when running TRUE_E2E.
     verify_resp = None
 
     # 1) Try MailHog-captured email first (if MailHog is available in the test stack)
@@ -155,7 +174,7 @@ async def test_full_pipeline_real_services(
             pass
 
     # 2) For pure E2E require MailHog-captured verification link only.
-    # Do not fall back to DB token lookup here — that bypasses the email transport.
+    # Do not fall back to DB token lookup here — that would weaken the TRUE_E2E guarantee.
     if not verification_link:
         raise AssertionError(f"MailHog verification required for pure E2E; no verification email found for {test_email}")
 
@@ -188,7 +207,7 @@ async def test_full_pipeline_real_services(
         _p("DB email_verification_tokens record: %s", token_doc)
         raise AssertionError("Email verification failed; test requires exercising the real verification flow")
 
-    # Login to obtain access token
+    # Step 3: Login to obtain an access token for authenticated API calls.
     login_resp = await client.post("/api/auth/login", json={"email": test_email, "password": test_password})
     assert login_resp.status_code == status.HTTP_200_OK, ("Login failed", login_resp.status_code, getattr(login_resp, 'text', None))
     token = login_resp.json().get('access_token') or login_resp.json().get('token')
@@ -208,6 +227,10 @@ async def test_full_pipeline_real_services(
 
     _p("Starting full-pipeline E2E test for user_id=%s", user_id)
 
+    # Step 4: Ensure the user has a valid subscription and quota_limits.
+    # We exercise the public subscription API to seed quotas via application logic
+    # instead of directly inserting documents into MongoDB.
+    # This validates the subscription flow as well as quota seeding.
     # ===== 1. Seed subscription + quota limits to avoid 429/402 flakes =====
     billing_cycle = _dt.now().strftime("%Y-%m")
     # Use the real subscription API and assert expected responses; do not fallback to direct DB seeding.
@@ -252,6 +275,8 @@ async def test_full_pipeline_real_services(
     )
     _p("Subscription seeding complete for user=%s", user_id)
 
+    # Step 5: Generate a small, OCR-friendly PDF and upload it to the pipeline.
+    # This triggers job creation and background processing by Celery/workers.
     # ===== 2. Generate small test PDF and upload =====
     pdf_content = generate_ocr_friendly_pdf()
     files = {"file": ("test_invoice.pdf", pdf_content, "application/pdf")}
@@ -270,6 +295,8 @@ async def test_full_pipeline_real_services(
 
     _p("Upload returned job_id=%s, waiting for completion...", job_id)
 
+    # Step 6: Wait for background job completion using the shared helper.
+    # The helper polls the job status endpoint until the pipeline marks it complete.
     # ===== 3. Wait for job completion using shared helper =====
     completed = await wait_for_job_completion_async(client, job_id, timeout_seconds=180, poll_interval=3)
     _p("Job %s completion status: %s", job_id, completed)
@@ -300,6 +327,9 @@ async def test_full_pipeline_real_services(
     except Exception as e:
         _p("DEBUG dump failed: %s", e)
 
+    # Step 7: Trigger invoice generation via the application's admin endpoint.
+    # We require an external admin endpoint and an `INTERNAL_API_TOKEN` when running
+    # in TRUE_E2E mode to avoid in-process overrides.
     # ===== 4. Find generated invoice =====
     # Prefer triggering invoice generation via the application's API (exercise real BillingService in-app).
     try:
@@ -483,9 +513,23 @@ async def test_complete_invoice_processing_flow(
     real_virus_scanner,
 ):
     """
-    True E2E: register via public API, verify via MailHog, login, subscribe, upload PDF,
-    wait for processing, trigger invoice generation via admin endpoint, post signed Stripe webhook,
-    and assert final paid invoice state.
+    Golden-path TRUE_E2E: complete invoice processing flow.
+
+    Purpose / high-level steps:
+    1. Register a new user via the public API (no DB shortcuts).
+    2. Poll MailHog for the verification email and exercise the verification flow
+       (follow the link or POST the token to the verify endpoint).
+    3. Login as the verified user to obtain a real access token.
+    4. Subscribe the user via the public API to seed quota limits.
+    5. Upload a small OCR-friendly PDF to trigger job creation and background processing.
+    6. Poll for job completion and validate the processing result.
+    7. Trigger invoice generation via the admin endpoint and poll the DB for an invoice.
+    8. Post a signed Stripe-style webhook to mark the invoice as paid and assert final state.
+
+    Notes:
+    - This test intentionally avoids direct DB writes that would bypass the email transport
+      or admin endpoints to preserve TRUE_E2E semantics. Use `MAILHOG_API_URL`,
+      `INTERNAL_API_TOKEN`, and `STRIPE_WEBHOOK_SECRET` in the test environment.
     """
 
     db = test_mongodb_client
@@ -536,7 +580,7 @@ async def test_complete_invoice_processing_flow(
     user_id = reg_body.get('id') or reg_body.get('user_id')
     assert user_id, f"Register response did not include user id: {reg_body}"
 
-    # Verify via MailHog
+    # Step 2: Verify email via MailHog (canonical verification source for TRUE_E2E)
     try:
         verification_link = await fetch_verification_link_for_email(test_email, timeout=30)
     except Exception:
@@ -550,6 +594,7 @@ async def test_complete_invoice_processing_flow(
     except Exception:
         verify_resp = None
 
+    # If GET did not complete verification, extract token and POST to the verify endpoint
     if not verify_resp or verify_resp.status_code not in (status.HTTP_200_OK, status.HTTP_302_FOUND, status.HTTP_204_NO_CONTENT, status.HTTP_202_ACCEPTED):
         from urllib.parse import urlparse, parse_qs
         try:
@@ -578,7 +623,7 @@ async def test_complete_invoice_processing_flow(
 
     _p("Starting full-pipeline E2E test for user_id=%s", user_id)
 
-    # Subscribe via API
+    # Step 4: Subscribe user via public API to seed quotas (exercise subscription flow)
     billing_cycle = _dt.now().strftime("%Y-%m")
     _p("Creating subscription via API for user=%s billing_cycle=%s", user_id, billing_cycle)
     resp = await client.post("/api/v1/business/subscribe", params={"tier": "starter"})
@@ -595,7 +640,7 @@ async def test_complete_invoice_processing_flow(
         await asyncio.sleep(0.5)
     assert quota_doc is not None, ("quota_limits not created after subscribing; subscription flow failed to seed quota_limits",)
 
-    # Upload PDF
+    # Step 5: Upload PDF to trigger background processing
     pdf_content = generate_ocr_friendly_pdf()
     files = {"file": ("test_invoice.pdf", pdf_content, "application/pdf")}
     _p("Uploading PDF of %d bytes for user=%s", len(pdf_content), user_id)
@@ -605,7 +650,7 @@ async def test_complete_invoice_processing_flow(
     job_id = upload_body.get("job_id")
     assert job_id, "Upload response did not return a job_id"
 
-    # Wait for completion
+    # Step 6: Wait for background job completion
     completed = await wait_for_job_completion_async(client, job_id, timeout_seconds=180, poll_interval=3)
     assert completed, f"Job {job_id} did not complete in time"
 
@@ -613,7 +658,7 @@ async def test_complete_invoice_processing_flow(
     assert job_doc is not None
     assert job_doc.get("status") == "complete"
 
-    # ===== 5. GET FINAL RESULT =====
+    # Step 7: Retrieve final result and validate returned structure
     _p("5. Retrieving final result...")
 
     max_attempts = 3
@@ -636,7 +681,7 @@ async def test_complete_invoice_processing_flow(
     assert result_data is not None, f"Could not get result for job {job_id}"
     assert result_data.get("status") == "complete", f"Job failed: {result_data.get('error')}"
 
-    # ===== 6. VALIDATE RESULT STRUCTURE =====
+    # Step 8: Validate result structure and database state
     _p("6. Validating result structure...")
 
     # Basic structure validation
@@ -673,7 +718,7 @@ async def test_complete_invoice_processing_flow(
 
     _p("✓ E2E pipeline test completed successfully")
 
-    # Trigger invoice generation via admin endpoint (remote)
+    # Step 9: Trigger invoice generation via admin endpoint (remote)
     endpoint_path = "/api/v1/business/internal/generate-invoices"
     test_internal_token = os.getenv("INTERNAL_API_TOKEN")
     if TRUE_E2E and not test_internal_token:
@@ -740,9 +785,20 @@ async def test_consolidated_response_structure_validation(
     real_virus_scanner,
 ):
     """
-    True E2E consolidated-format validation.
-    Register via public API, verify via MailHog, login, subscribe via API, upload comprehensive UK invoice,
-    request consolidated format result and run full assertions from the original test.
+    TRUE_E2E consolidated-format validation.
+
+    Purpose / high-level steps:
+    1. Register a new user via the public API (no DB shortcuts).
+    2. Poll MailHog for the verification email and exercise the verification flow.
+    3. Login and obtain a real access token.
+    4. Subscribe to seed quota limits via the public API.
+    5. Upload a comprehensive UK invoice PDF requesting the consolidated format.
+    6. Wait for pipeline processing and request the consolidated result.
+    7. Assert the consolidated response contains all expected sections and UK-specific fields.
+
+    Notes:
+    - This test uses MailHog as the canonical verification source and requires
+      the app's admin/invoice endpoints to be exercised via real API calls.
     """
 
     db = test_mongodb_client
@@ -781,7 +837,7 @@ async def test_consolidated_response_structure_validation(
     user_id = reg_body.get('id') or reg_body.get('user_id')
     assert user_id, f"Register response did not include user id: {reg_body}"
 
-    # Verify via MailHog
+    # Step 2: Verify email via MailHog (canonical verification source for TRUE_E2E)
     try:
         verification_link = await fetch_verification_link_for_email(test_email, timeout=30)
     except Exception:
@@ -823,7 +879,7 @@ async def test_consolidated_response_structure_validation(
 
     _p("Test user: %s", test_email)
 
-    # Subscribe via API to seed quota_limits
+    # Step 4: Subscribe via API to seed quota_limits (exercise subscription flow)
     billing_cycle = _dt.now().strftime("%Y-%m")
     _p("Creating subscription via API for user=%s billing_cycle=%s", user_id, billing_cycle)
     resp = await client.post("/api/v1/business/subscribe", params={"tier": "starter"})
