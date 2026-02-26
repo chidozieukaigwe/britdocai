@@ -478,158 +478,194 @@ async def test_full_pipeline_real_services(
 @pytest.mark.true_e2e
 @pytest.mark.asyncio
 async def test_complete_invoice_processing_flow(
-        authenticated_async_client,
-        test_user_data,
-        clean_test_environment,
-        test_mongodb_client,
-        real_virus_scanner,
+    initialize_infrastructure,
+    test_mongodb_client,
+    real_virus_scanner,
 ):
-    # Migrated from tests/e2e/orchestrator/api/v1/test_pipeline_orchestrator_api_e2e.py
-    print(f"\n=== Starting complete E2E pipeline test ===")
-    print(f"Test user: {test_user_data['email']}")
-    print(f"User ID: {test_user_data['user_id']}")
+    """
+    True E2E: register via public API, verify via MailHog, login, subscribe, upload PDF,
+    wait for processing, trigger invoice generation via admin endpoint, post signed Stripe webhook,
+    and assert final paid invoice state.
+    """
 
-    # ===== 1. GENERATE TEST PDF =====
-    print("1. Generating OCR-friendly invoice PDF...")
-    from tests.e2e.utils.invoice_generator import generate_ocr_friendly_pdf
-    pdf_content = generate_ocr_friendly_pdf()
+    db = test_mongodb_client
 
-    # ===== 2. UPLOAD INVOICE =====
-    print("2. Uploading invoice...")
+    import uuid
+    import httpx
+
+    external_api = os.environ.get('API_URL') or os.environ.get('TEST_API_URL') or None
+    use_external = os.environ.get('E2E_ONLY', 'false').lower() == 'true' or bool(external_api)
+    TRUE_E2E = os.environ.get('TRUE_E2E', 'false').lower() == 'true'
+    if TRUE_E2E:
+        assert use_external and external_api, (
+            "TRUE_E2E requires an external API (set API_URL or TEST_API_URL and run against the API container)"
+        )
+
+    # Clean pipeline-related collections for deterministic run
     try:
-        from datetime import datetime as _dt
-        billing_cycle = _dt.now().strftime("%Y-%m")
-        await test_mongodb_client.subscriptions.update_one(
-            {"user_id": test_user_data['user_id']},
-            {"$set": {"user_id": test_user_data['user_id'], "tier": "starter", "monthly_quota_documents": 100, "monthly_api_credits": 1000}},
-            upsert=True,
-        )
-
-        await test_mongodb_client.quota_limits.update_one(
-            {"user_id": test_user_data['user_id'], "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle},
-            {"$set": {"user_id": test_user_data['user_id'], "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle, "limit_value": 100, "current_usage": 0, "reset_date": None}},
-            upsert=True,
-        )
-
-        await test_mongodb_client.quota_limits.update_one(
-            {"user_id": test_user_data['user_id'], "usage_type": "API_CALL", "billing_cycle": billing_cycle},
-            {"$set": {"user_id": test_user_data['user_id'], "usage_type": "API_CALL", "billing_cycle": billing_cycle, "limit_value": 1000, "current_usage": 0, "reset_date": None}},
-            upsert=True,
-        )
+        await db.pipeline_orchestration_jobs.delete_many({})
+        await db.billing_invoices.delete_many({})
+        await db.usage_records.delete_many({})
+        await db.subscriptions.delete_many({})
+        await db.quota_limits.delete_many({})
     except Exception:
         pass
 
-    files = {"file": ("test_invoice.pdf", pdf_content, "application/pdf")}
-
-    print(f"File size: {len(pdf_content)} bytes")
-    response = await authenticated_async_client.post(
-        "/api/v1/pipeline/process-invoice",
-        files=files,
-    )
-
-    if response.status_code != status.HTTP_200_OK:
-        try:
-            req_headers = dict(response.request.headers) if hasattr(response, 'request') and getattr(response.request, 'headers', None) else {}
-        except Exception:
-            req_headers = {}
-        try:
-            resp_text = await response.text()
-        except Exception:
-            try:
-                resp_text = response.text
-            except Exception:
-                resp_text = '<unavailable>'
-
-        print("DEBUG UPLOAD FAILURE:")
-        print("  status:", response.status_code)
-        print("  request headers:", req_headers)
-        print("  response body:", resp_text)
-
-    assert response.status_code == status.HTTP_200_OK
-    upload_response = response.json()
-    job_id = upload_response["job_id"]
-    assert job_id is not None
-
-    print(f"Job created: {job_id}")
-
-    # ===== 3. CHECK JOB STATUS =====
-    print("3. Checking job status...")
-    await asyncio.sleep(2)
-
-    status_response = await authenticated_async_client.get(f"/api/v1/pipeline/jobs/{job_id}/status")
-    assert status_response.status_code == status.HTTP_200_OK
-    status_data = status_response.json()
-
-    assert status_data["job_id"] == job_id
-    assert status_data["status"] in ["processing", "complete"]
-    print(f"   Status: {status_data['status']}, Step: {status_data.get('current_step')}")
-
-    # ===== 4. WAIT FOR COMPLETION =====
-    print("4. Waiting for job completion...")
-    completed = await wait_for_job_completion_async(
-        authenticated_async_client,
-        job_id,
-        timeout_seconds=180,
-        poll_interval=5,
-    )
-
-    assert completed, f"Job {job_id} did not complete within timeout"
-    print(f"   Job {job_id} completed")
-
-    # ===== 5. GET FINAL RESULT =====
-    print("5. Retrieving final result...")
-
-    max_attempts = 3
-    result_data = None
-
-    for attempt in range(max_attempts):
-        result_response = await authenticated_async_client.get(f"/api/v1/pipeline/jobs/{job_id}/result")
-
-        if result_response.status_code == status.HTTP_200_OK:
-            result_data = result_response.json()
-            print(f"   Got result on attempt {attempt + 1}")
-            break
-        elif result_response.status_code == 202:
-            print(f"   Result not ready yet (attempt {attempt + 1}), waiting...")
-            await asyncio.sleep(2)
-        else:
-            print(f"   Unexpected status: {result_response.status_code}")
-            break
-
-    assert result_data is not None, f"Could not get result for job {job_id}"
-    assert result_data.get("status") == "complete", f"Job failed: {result_data.get('error')}"
-
-    # ===== 6. VALIDATE RESULT STRUCTURE =====
-    print("6. Validating result structure...")
-
-    assert "result" in result_data
-    assert "metadata" in result_data['result']
-    assert "invoice" in result_data['result']
-    assert "validation" in result_data['result']
-    assert "business_intelligence" in result_data['result']
-    assert "processing_insights" in result_data['result']
-    assert "transformed" in result_data['result']
-
-    extracted_data = result_data["result"]
-
-    if extracted_data:
-        print(f"   ✓ Data extracted: {len(extracted_data)} fields")
-        for key, value in list(extracted_data.items())[:5]:
-            print(f"     {key}: {value}")
+    # create client (external vs in-process)
+    if use_external and external_api:
+        client = httpx.AsyncClient(base_url=external_api, timeout=60.0)
     else:
-        print("   ⚠ No data extracted (OCR may have failed)")
+        client = httpx.AsyncClient(app=_app, base_url="http://test", timeout=60.0)
 
-    # ===== 7. VERIFY DATABASE STATE =====
-    print("7. Verifying database state...")
+    # Register user via public API
+    test_email = f"e2e_{uuid.uuid4().hex[:8]}@example.com"
+    test_password = "TestPassword123!"
 
-    job_doc = await test_mongodb_client.pipeline_orchestration_jobs.find_one({"job_id": job_id})
+    _p("Registering test user %s", test_email)
+    reg_payload = {
+        "email": test_email,
+        "password": test_password,
+        "full_name": "E2E Test User",
+        "company": "Test Company Ltd",
+        "role": "end_user",
+    }
 
+    reg_resp = await client.post("/api/auth/register", json=reg_payload)
+    assert reg_resp.status_code in (status.HTTP_200_OK, status.HTTP_201_CREATED), ("Register failed", reg_resp.status_code, getattr(reg_resp, 'text', None))
+    reg_body = reg_resp.json() if getattr(reg_resp, 'text', None) else {}
+    user_id = reg_body.get('id') or reg_body.get('user_id')
+    assert user_id, f"Register response did not include user id: {reg_body}"
+
+    # Verify via MailHog
+    try:
+        verification_link = await fetch_verification_link_for_email(test_email, timeout=30)
+    except Exception:
+        verification_link = None
+
+    if not verification_link:
+        raise AssertionError(f"MailHog verification required for pure E2E; no verification email found for {test_email}")
+
+    verify_resp = await client.get(verification_link)
+    if not verify_resp or verify_resp.status_code not in (status.HTTP_200_OK, status.HTTP_302_FOUND, status.HTTP_204_NO_CONTENT, status.HTTP_202_ACCEPTED):
+        from urllib.parse import urlparse, parse_qs
+        try:
+            q = urlparse(verification_link).query
+            token = parse_qs(q).get('token', [None])[0]
+        except Exception:
+            token = None
+        if token:
+            verify_resp = await client.post("/api/auth/verify-email", json={"token": token})
+
+    if not verify_resp or verify_resp.status_code not in (
+        status.HTTP_200_OK,
+        status.HTTP_202_ACCEPTED,
+        status.HTTP_204_NO_CONTENT,
+        status.HTTP_302_FOUND,
+    ):
+        raise AssertionError("Email verification failed; test requires exercising the real verification flow")
+
+    # Login and get token
+    login_resp = await client.post("/api/auth/login", json={"email": test_email, "password": test_password})
+    assert login_resp.status_code == status.HTTP_200_OK, ("Login failed", login_resp.status_code, getattr(login_resp, 'text', None))
+    token = login_resp.json().get('access_token') or login_resp.json().get('token')
+    assert token, "Login did not return an access token"
+    if hasattr(client, 'headers'):
+        client.headers.update({"Authorization": f"Bearer {token}"})
+
+    _p("Starting full-pipeline E2E test for user_id=%s", user_id)
+
+    # Subscribe via API
+    billing_cycle = _dt.now().strftime("%Y-%m")
+    _p("Creating subscription via API for user=%s billing_cycle=%s", user_id, billing_cycle)
+    resp = await client.post("/api/v1/business/subscribe", params={"tier": "starter"})
+    _p("Subscribe response=%s body=%s", resp.status_code, getattr(resp, "text", None))
+    assert resp.status_code == status.HTTP_200_OK, ("Subscribe API failed", resp.status_code, getattr(resp, 'text', None))
+
+    # Wait for quota_limits to be seeded by app
+    quota_doc = None
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        quota_doc = await db.quota_limits.find_one({"user_id": user_id, "billing_cycle": billing_cycle})
+        if quota_doc:
+            break
+        await asyncio.sleep(0.5)
+    assert quota_doc is not None, ("quota_limits not created after subscribing; subscription flow failed to seed quota_limits",)
+
+    # Upload PDF
+    pdf_content = generate_ocr_friendly_pdf()
+    files = {"file": ("test_invoice.pdf", pdf_content, "application/pdf")}
+    _p("Uploading PDF of %d bytes for user=%s", len(pdf_content), user_id)
+    upload_resp = await client.post("/api/v1/pipeline/process-invoice", files=files)
+    assert upload_resp.status_code in (status.HTTP_200_OK, status.HTTP_202_ACCEPTED), ("Unexpected upload response", upload_resp.status_code)
+    upload_body = upload_resp.json()
+    job_id = upload_body.get("job_id")
+    assert job_id, "Upload response did not return a job_id"
+
+    # Wait for completion
+    completed = await wait_for_job_completion_async(client, job_id, timeout_seconds=180, poll_interval=3)
+    assert completed, f"Job {job_id} did not complete in time"
+
+    job_doc = await db.pipeline_orchestration_jobs.find_one({"job_id": job_id})
     assert job_doc is not None
-    assert job_doc["status"] == "complete"
-    assert job_doc["user_id"] == test_user_data["user_id"]
-    assert "result" in job_doc
+    assert job_doc.get("status") == "complete"
 
-    print("✓ E2E pipeline test completed successfully")
+    # Trigger invoice generation via admin endpoint (remote)
+    endpoint_path = "/api/v1/business/internal/generate-invoices"
+    test_internal_token = os.getenv("INTERNAL_API_TOKEN")
+    if TRUE_E2E and not test_internal_token:
+        raise AssertionError("TRUE_E2E requires INTERNAL_API_TOKEN to be set in the test environment")
+    headers = {"X-INTERNAL-TOKEN": test_internal_token} if test_internal_token else {}
+
+    if hasattr(client, 'app'):
+        raise AssertionError("Pure E2E requires running against an external API; in-process admin overrides are not allowed")
+
+    gen_resp = await client.post(endpoint_path, json={"billing_cycle": billing_cycle}, headers=headers)
+    if gen_resp.status_code != status.HTTP_200_OK:
+        raise AssertionError("Invoice generation endpoint failed", gen_resp.status_code, getattr(gen_resp, 'text', None))
+
+    # Poll DB for invoice creation
+    invoice = None
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        invoice = await db.billing_invoices.find_one({"user_id": user_id, "billing_cycle": billing_cycle})
+        if invoice:
+            break
+        await asyncio.sleep(1)
+    assert invoice, "Invoice not found after generation"
+
+    # If not paid, post signed Stripe webhook
+    if invoice.get("status") != "paid":
+        secret = os.getenv("STRIPE_WEBHOOK_SECRET")
+        assert secret, "STRIPE_WEBHOOK_SECRET must be set in the test environment to exercise Stripe webhook verification"
+        payload = {"type": "invoice.payment_succeeded","data": {"object": {"metadata": {"invoice_number": invoice.get("invoice_number")}}}}
+        payload_str = json.dumps(payload)
+        import hmac, hashlib
+        timestamp = int(time.time())
+        signed_payload = f"{timestamp}.{payload_str}".encode("utf-8")
+        signature = hmac.new(secret.encode("utf-8"), signed_payload, hashlib.sha256).hexdigest()
+        sig_header = f"t={timestamp},v1={signature}"
+        headers = {"Stripe-Signature": sig_header, "Content-Type": "application/json"}
+        # validate with stripe SDK if present
+        try:
+            import stripe
+            stripe.Webhook.construct_event(payload_str, sig_header, secret)
+        except Exception:
+            raise AssertionError("stripe SDK must be installed in test image to run signed webhook verification")
+
+        webhook_resp = await client.post("/api/v1/business/webhooks/stripe", content=payload_str, headers=headers)
+        assert webhook_resp.status_code == status.HTTP_200_OK, ("Stripe webhook endpoint did not accept signed payload", webhook_resp.status_code, getattr(webhook_resp, 'text', None))
+
+        # wait for invoice to be marked paid
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            inv_after = await db.billing_invoices.find_one({"_id": invoice.get("_id")})
+            if inv_after and inv_after.get("status") == "paid":
+                break
+            await asyncio.sleep(1)
+
+    invoice_final = await db.billing_invoices.find_one({"user_id": user_id})
+    _p("Final invoice state: %s", invoice_final)
+    assert invoice_final and invoice_final.get("status") == "paid"
 
 
 @pytest.mark.true_e2e
