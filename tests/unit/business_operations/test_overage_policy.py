@@ -11,8 +11,7 @@ pytestmark = pytest.mark.unit
 
 @pytest.mark.asyncio
 async def test_record_overage_triggers_immediate_invoice(monkeypatch):
-    # Arrange: set env to immediate policy and enable billing
-    monkeypatch.setenv('BILLING_OVERAGE_POLICY', 'immediate')
+    # Arrange: enable billing (deferred invoicing enforced)
     monkeypatch.setenv('BILLING_ENABLED', 'true')
 
     svc = SubscriptionService()
@@ -24,6 +23,6 @@ async def test_record_overage_triggers_immediate_invoice(monkeypatch):
         # Act: call record_overage
         await svc.record_overage('user-1', '2026-02', units=2, amount=10.0, usage_type=UsageType.DOCUMENT_PROCESSING, usage_record_id='u123')
 
-    # Assert: BillingService.generate_invoice called once with the user and billing cycle
-    fake_generate.assert_called_once_with('user-1', '2026-02', )
+    # Assert: BillingService.generate_invoice should not be called (deferred billing enforced)
+    fake_generate.assert_not_called()
 

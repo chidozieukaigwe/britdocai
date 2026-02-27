@@ -471,10 +471,9 @@ class BillingConfig(BaseModel):
         default_factory=lambda: (os.getenv('API_OVERAGE_POLICY', 'allow_overage') or '').lower()
     )
 
-    # Billing overage policy controls immediate vs deferred invoicing for usage overages.
-    # Acceptable values: 'immediate'|'choice_a' or 'next_invoice'|'deferred'|'choice_b'
+    # Billing overage policy: only 'next_invoice' (deferred invoicing) is supported.
     billing_overage_policy: str = Field(
-        default_factory=lambda: (os.getenv('BILLING_OVERAGE_POLICY', 'next_invoice') or '').lower()
+        default_factory=lambda: 'next_invoice'
     )
 
     # Payment gateway selection (placeholder|stripe|<other>)

@@ -1,18 +1,19 @@
 Business Operations Refactor Plan
 
-Summary
--------
+## Summary
+
 This document maps the original `plan.txt` to an actionable refactor plan, shows progress against each major task, provides a feature-to-tier mapping (based on scanning `src/uk_invoice_processing` and orchestrator endpoints), and lists the sprint plan/status and next actionable work items.
 
-Feature-to-Tier Mapping (current capabilities)
----------------------------------------------
+## Feature-to-Tier Mapping (current capabilities)
+
 Notes: capabilities are derived from scanning `src/uk_invoice_processing` and the orchestrator `process-invoice` flow. The primary axis used today is document volume, but features below can be used to differentiate tiers.
 
 Tier mapping table (feature-oriented)
+
 - free
   - Documents/month: 100
   - Features: Basic OCR extraction (pattern-based), basic VAT extraction, minimal validation, email support (manual)
-  - Applicable components: UKInvoiceProcessingService -> _fast_extraction (PatternBasedExtractor)
+  - Applicable components: UKInvoiceProcessingService -> \_fast_extraction (PatternBasedExtractor)
 - starter
   - Documents/month: 500
   - Features: Everything in free + improved extraction for amounts, basic address parsing, MTD transformation (limited), integration-visible usage reporting via `GET /api/v1/business/usage/my-usage`
@@ -27,13 +28,15 @@ Tier mapping table (feature-oriented)
   - Applicable components: plugin points in UKInvoiceProcessingService and orchestrator; operational changes needed (queues, worker scaling)
 
 Observations from scanning code
+
 - The UK invoice processor supports multiple extraction strategies: pattern-based, zone-aware, BIO-entity extraction, layout analysis, address parsing, HMRC validation, MTD transformation, line item extraction, etc. These are natural feature flags for tier differentiation.
 - The `process-invoice` orchestrator endpoint calls `subscription_service.check_and_reserve()` to reserve quota before starting processing. This is the integration point for usage enforcement and is already wired.
 - `business_operations` package contains: usage tracking, subscription service, billing service, celery tasks, and API endpoints (usage, invoices, subscribe). This is mostly ready but required the refactor items we have implemented (billing flow, Celery task improvements, admin endpoint hardening).
 
-Sprint breakdown and current status
-----------------------------------
+## Sprint breakdown and current status
+
 Planned sprints (high-level):
+
 - Sprint 0 (setup, safety, tests)
   - Goals: Add safety checks, create integration test harness, add CI-oriented docker-compose.test services, ensure tests run in Docker, wire ApplicationBootstrap to avoid test-time DB calls.
   - Status: Done (items completed during prior work):
@@ -56,16 +59,17 @@ Planned sprints (high-level):
   - Goals:
     - Integrate real payment processor (Stripe) using a small adapter pattern behind PaymentGateway.
     - Implement subscription lifecycle webhook handlers (Stripe webhooks -> subscription status / invoice payment events).
-    - Implement overage billing strategy (Choice A/B options documented and implemented as desired).
+    - Implement overage billing strategy: deferred billing (monthly aggregation) is the supported approach; immediate on-overage charging is deprecated.
     - Add dunning strategy and retries, notification emails, and analytics.
   - Status: Planned / next (not yet implemented in code). We have placeholders and tests prepared to graft in gateway integration.
 
 Sprint 3 (hardening + scaling + monitoring)
-  - Goals: Rate limiting per tier, API keys/credits, monitoring & billing analytics, scaling Celery workers and queue separation for tiers.
-  - Status: Planned.
 
-Mapping of completed code tasks -> plan items
---------------------------------------------
+- Goals: Rate limiting per tier, API keys/credits, monitoring & billing analytics, scaling Celery workers and queue separation for tiers.
+- Status: Planned.
+
+## Mapping of completed code tasks -> plan items
+
 - Hardening admin billing endpoint: Implemented (X-INTERNAL-TOKEN check). -> improves security (Sprint 0/1)
 - Celery task improvements: task accepts mongodb URI/db and starts its own async loop -> resolves cross-event-loop issues in integration testing (Sprint 1)
 - Celery services in `docker-compose.test.yml`: added `test-celery` and `test-celery-beat` -> test infra (Sprint 0)
@@ -73,27 +77,27 @@ Mapping of completed code tasks -> plan items
 - PaymentGateway interface and rudimentary charging attempt in BillingService -> placeholder for production gateway (Sprint 1)
 - Unit and integration tests for invoice generation, idempotency, and Celery task -> test coverage (Sprint 0/1)
 
-Risks & open issues
--------------------
+## Risks & open issues
+
 - Payment gateway is a placeholder. Real gateway integration requires API keys, webhooks, idempotency keys, and reconciliation.
 - Overage billing policy needs to be finalized (how to charge: immediate vs next-invoice). Currently BillingService records payment attempts synchronously and marks invoice paid/due.
 - API policy: we added admin/internal token protection to admin endpoints; consider service-to-service client credentials or network policies in production.
 - Rate limiting: there's middleware in place but we should map rate-limit quotas to tiers and connect usage checks to the API layer more explicitly.
 
-Next concrete tasks (ordered)
-----------------------------
+## Next concrete tasks (ordered)
+
 1. Add developer documentation for running billing tasks, admin/dev-trigger endpoint usage, and simple payment workflow. (I'll create `docs/DEVELOPER_BILLING_GUIDE.md` now.)
 2. Add a small README section in `docs/` describing the monthly billing workflow from a user's perspective (how the £29.99 starter tier billing would work). (I'll include this in the developer-docs file.)
 3. Implement a Stripe adapter and unit tests (Sprint 2 work). This requires API keys and env var wiring; we'll prepare code skeleton and tests that run with a mock.
-4. Implement overage billing policy (Choice A) as a configurable option (immediate vs next-invoice). Add tests and admin reporting.
+4. Finalize overage billing policy as deferred aggregation (next-invoice). Add tests and admin reporting for monthly invoicing and idempotency.
 5. Implement webhook handlers for payment provider to update invoice and subscription states.
 
-Re-run tests & verification
----------------------------
+## Re-run tests & verification
+
 We already ran `make test-unit` and `make test-all` and fixed issues until green. The repo test logs are available at `/Users/chido/Desktop/britdocai/test-unit.log` and `/Users/chido/Desktop/britdocai/test-all.log`.
 
-Plan artifacts created in repo
------------------------------
+## Plan artifacts created in repo
+
 - `src/business_operations/tasks/celery_tasks.py` (improved)
 - `src/business_operations/services/billing_service.py` (billing + payment attempts)
 - `src/business_operations/services/payment_gateway.py` (placeholder)
@@ -103,8 +107,8 @@ Plan artifacts created in repo
 - `tests/integration/business_operations/test_celery_billing_task.py` (integration test)
 - `docs/CELERY_BILLING.md` (Celery quickstart) — created earlier
 
-Status summary (Sprint tracker)
--------------------------------
+## Status summary (Sprint tracker)
+
 - Sprint 0: Complete
 - Sprint 1: In progress (core implementation done; docs pending)
 - Sprint 2: Planned (payments production integration)
@@ -112,4 +116,3 @@ Status summary (Sprint tracker)
 I'll now create the developer guide file `docs/DEVELOPER_BILLING_GUIDE.md` describing the admin/dev-trigger endpoint, how to run Celery worker/beat, and the simple user payment workflow for the starter tier (charging £29.99 monthly). Then I'll commit both the plan file and the docs file and run `make test-unit` to confirm tests remain green.
 
 Proceeding to create developer guide and commit files.
-

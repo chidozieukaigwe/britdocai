@@ -19,8 +19,7 @@ async def test_record_overage_triggers_immediate_invoice(monkeypatch):
     db.overage_records = Col()
     db.subscriptions = Col()
 
-    # Ensure environment enables immediate billing
-    monkeypatch.setenv('BILLING_OVERAGE_POLICY', 'immediate')
+    # Enable billing (deferred invoicing is enforced)
     monkeypatch.setenv('BILLING_ENABLED', 'true')
 
     # Patch SubscriptionService._get_db to return our fake db and patch BillingService class
@@ -32,8 +31,8 @@ async def test_record_overage_triggers_immediate_invoice(monkeypatch):
             svc = SubscriptionService()
             await svc.record_overage('user1', '2026-02', 2, 10.0, usage_type=UsageType.DOCUMENT_PROCESSING)
 
-            # Assert generate_invoice was awaited on the BillingService instance
-            mock_instance.generate_invoice.assert_awaited()
+            # Assert generate_invoice was NOT awaited (deferred invoicing enforced)
+            mock_instance.generate_invoice.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -48,7 +47,6 @@ async def test_record_overage_defers_when_policy_choice_b(monkeypatch):
     db.overage_records = Col()
     db.subscriptions = Col()
 
-    monkeypatch.setenv('BILLING_OVERAGE_POLICY', 'choice_b')
     monkeypatch.setenv('BILLING_ENABLED', 'true')
 
     with patch.object(SubscriptionService, '_get_db', return_value=db):

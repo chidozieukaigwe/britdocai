@@ -130,6 +130,8 @@ class DatabaseInitializer(ComponentInitializer):
             try:
                 billing_invoices = database.billing_invoices
                 await billing_invoices.create_index('invoice_number', unique=True)
+                # Prevent duplicate invoices for the same user and billing cycle
+                await billing_invoices.create_index([('user_id', 1), ('billing_cycle', 1)], unique=True, name='uq_invoice_user_cycle')
                 await billing_invoices.create_index('user_id')
                 await billing_invoices.create_index('status')
                 await billing_invoices.create_index('created_at')

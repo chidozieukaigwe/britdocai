@@ -738,31 +738,14 @@ class SubscriptionService:
 
         # Choice A: immediate invoice generation/charging for overages
         try:
-            # Default billing overage policy: 'next_invoice' (deferred billing)
-            # Acceptable values (case-insensitive):
-            #   - 'immediate'|'choice_a' -> charge immediately
-            #   - 'deferred'|'choice_b'|'cycle'|'next_invoice' -> invoice on next billing cycle
-            policy = (os.getenv("BILLING_OVERAGE_POLICY") or "next_invoice").lower()
+            # Enforce deferred invoicing: always invoice pending overages on the next billing cycle.
+            # Ignore any external env override; 'next_invoice' is the only supported behavior.
             billing_enabled = os.getenv("BILLING_ENABLED", "false").lower() == "true"
             if not billing_enabled:
                 return
-            if policy in ("immediate", "choice_a"):
-                # Lazily import BillingService to avoid circular dependency at module import time
-                try:
-                    from business_operations.services.billing_service import BillingService
-                    svc = BillingService()
-                    # Run generate_invoice for this billing cycle (await since we're in async function)
-                    # When DB was not available we call without passing db to match test fixtures that expect a two-arg call.
-                    if db is not None:
-                        await svc.generate_invoice(user_id, billing_cycle, db=db)
-                    else:
-                        await svc.generate_invoice(user_id, billing_cycle)
-                except Exception as e:
-                    logger.warning(f"Immediate overage invoice generation failed for {user_id}: {e}")
-            elif policy in ("deferred", "choice_b", "cycle", "next_invoice"):
-                logger.debug("Overage policy is deferred; pending amount will be invoiced in regular cycle")
+            logger.debug("Overage policy enforced as next_invoice; pending amount will be invoiced in regular cycle", extra={"user_id": user_id, "billing_cycle": billing_cycle})
         except Exception as e:
-            logger.warning(f"Failed to evaluate overage billing policy: {e}")
+            logger.warning(f"Failed to enforce deferred overage billing policy: {e}")
 
     def _get_current_billing_cycle(self) -> str:
         now = datetime.now()
