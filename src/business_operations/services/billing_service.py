@@ -2,6 +2,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional, List
 import uuid
+from pymongo.errors import DuplicateKeyError
 import os
 
 from ocr_engine.config.dependencies import get_database_service
@@ -91,20 +92,20 @@ class BillingService:
                 due_date=datetime.now() + timedelta(days=30)
             )
 
+            # Add an idempotency key to make invoice creation idempotent across concurrent callers
+            invoice_doc = invoice.model_dump(by_alias=True)
+            invoice_doc.setdefault('status', 'draft')
+            invoice_doc.setdefault('payment_attempts', [])
+            invoice_doc.setdefault('invoice_key', f"{user_id}:{billing_cycle}")
+
             # Save to database
             # Ensure usage_records list uses the computed ids (could be empty for pending overage invoices)
             invoice.usage_records = usage_record_ids
             # Add initial status and attempts to invoice doc
-            invoice_doc = invoice.model_dump(by_alias=True)
-            invoice_doc.setdefault('status', 'draft')
-            invoice_doc.setdefault('payment_attempts', [])
-
-            # Save invoice document (original behavior). We rely on DB unique
-            # indexes to prevent duplicates in production; unit tests use mocks
-            # and expect a simple insert_one flow.
+            # Attempt to insert; if a concurrent process created the same invoice_key,
+            # treat the DuplicateKeyError as "already created" and load the existing doc.
             try:
                 result = await db.billing_invoices.insert_one(invoice_doc)
-
                 logger.info(f"Invoice generated for user {user_id}", extra={
                     "user_id": user_id,
                     "invoice_number": invoice.invoice_number,
@@ -112,7 +113,22 @@ class BillingService:
                     "billing_cycle": billing_cycle,
                     "action": "invoice_generated"
                 })
-
+            except DuplicateKeyError:
+                # Another process created the invoice with same invoice_key; load it
+                existing = await db.billing_invoices.find_one({"invoice_key": invoice_doc.get('invoice_key')})
+                if existing is None:
+                    logger.error("DuplicateKeyError on insert but unable to find existing invoice")
+                    return None
+                # Emulate an insert result for downstream logic
+                class _R: pass
+                result = _R()
+                result.inserted_id = existing.get('_id')
+                # Update invoice model to reflect existing doc
+                try:
+                    invoice = BillingInvoice(**existing)
+                except Exception:
+                    # Best-effort: keep original invoice object
+                    pass
             except Exception as e:
                 logger.error(f"Failed to insert invoice document: {e}")
                 return None
