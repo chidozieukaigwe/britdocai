@@ -479,7 +479,7 @@ class BillingConfig(BaseModel):
 
     # Payment gateway selection (placeholder|stripe|<other>)
     payment_gateway: str = Field(
-        default_factory=lambda: (os.getenv('PAYMENT_GATEWAY', 'placeholder') or '').lower()
+        default_factory=lambda: (os.getenv('PAYMENT_GATEWAY', 'stripe') or '').lower()
     )
 
     # Billing feature toggle: enable/disable billing behavior and quota enforcement

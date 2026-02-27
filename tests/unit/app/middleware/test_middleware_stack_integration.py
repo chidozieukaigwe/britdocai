@@ -34,14 +34,17 @@ async def test_auth_then_api_quota_middleware_enforces_quota(monkeypatch):
         return Response(status_code=200)
 
     # Patch token decode to return payload with sub=user-id
-    monkeypatch.setattr('user_management.auth.auth.decode_jwt_token', lambda token: {"sub": "user-from-token"})
+    # auth_middleware imports decode_jwt_token and UserService at module import time,
+    # so patch the names on that module to ensure the middleware sees our fakes.
+    import app.middleware.auth_middleware as auth_mod
+    monkeypatch.setattr(auth_mod, 'decode_jwt_token', lambda token: {"sub": "user-from-token"})
 
     # Patch UserService.get_user_by_id to return a DummyUser
     class FakeUserService:
         async def get_user_by_id(self, user_id):
             return DummyUser(user_id)
 
-    monkeypatch.setattr('user_management.services.user_service.UserService', lambda: FakeUserService())
+    monkeypatch.setattr(auth_mod, 'UserService', lambda: FakeUserService())
 
     # Patch SubscriptionService.check_and_reserve_api_calls to assert it is called
     with patch('business_operations.services.subscription_service.SubscriptionService.check_and_reserve_api_calls', new_callable=AsyncMock) as mock_reserve:
