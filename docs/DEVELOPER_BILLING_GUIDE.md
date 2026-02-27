@@ -8,6 +8,15 @@ export BILLING_ENABLED=true
 export INTERNAL_API_TOKEN=dev_secret_token
 ```
 
+## Operational flags (middleware & rate-limiting)
+
+- `AUTH_MIDDLEWARE_GLOBAL`: set to `true` to register global authentication middleware that populates `request.state.current_user`. Default: `false`. If unset, some middleware (like `api_quota_middleware`) will not enforce user quotas unless routes/dependencies set the user on the request.
+- `RATE_LIMIT_DEFAULT_API`: default per-hour API limit for anonymous/unspecified tiers (default `100`).
+- `RATE_LIMIT_WINDOW_API`: window in seconds used for API rate limits (default `3600`).
+- `RATE_LIMIT_FAIL_CLOSED`: when `true`, the rate limiter will deny requests on cache errors; otherwise it fails open.
+- `API_OVERAGE_POLICY`: `allow_overage` (default) or `hard_limit` to control behavior when quotas exhausted.
+- `TIER_MAP` / tier mapping: load tier-to-limit mapping via env (see `business_operations.models.subscription_models.load_tier_map_from_env`), e.g. `TIER_MAP=free:100,starter:500,professional:2000`
+
 Example minimal webhook verification (local test via stripe CLI):
 
 ```bash
