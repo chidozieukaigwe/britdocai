@@ -103,3 +103,22 @@ def test_get_default_gateway_fallback(monkeypatch):
     gateway = pg.get_default_gateway()
 
     assert isinstance(gateway, pg.PaymentGateway)
+
+
+def test_stripe_metadata_merge(fake_stripe):
+    """Ensure metadata passed to charge() is merged with user_id and preserved."""
+    captured = fake_stripe(status="succeeded", intent_id="pi_meta")
+    gateway = StripeGateway(api_key="sk_test_meta")
+
+    res = gateway.charge(
+        "user-merge",
+        2.5,
+        currency="GBP",
+        metadata={"plan": "starter", "note": "test"},
+    )
+
+    assert res == {"success": True, "transaction_id": "pi_meta", "error": None}
+    # metadata should include the provided keys and the user_id inserted by the gateway
+    assert captured["metadata"]["plan"] == "starter"
+    assert captured["metadata"]["note"] == "test"
+    assert captured["metadata"]["user_id"] == "user-merge"
