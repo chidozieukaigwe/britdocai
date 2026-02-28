@@ -95,7 +95,6 @@ class TokenService:
             max_attempts = 3
             for attempt in range(1, max_attempts + 1):
                 # increment attempt counter
-                global token_insert_attempts_total
                 token_insert_attempts_total += 1
                 try:
                     result = await db.email_verification_tokens.insert_one(insert_doc)
@@ -121,7 +120,6 @@ class TokenService:
                                 })
                                 break
                             # not found yet - record a confirm retry and backoff
-                            global token_insert_confirm_retries_total
                             token_insert_confirm_retries_total += 1
                             logger.warning("Token not visible yet after insert (confirm attempt %s/%s)", confirm_attempt, confirm_max, extra={
                                 "user_id": user.id,
@@ -136,7 +134,6 @@ class TokenService:
 
                     # If still not found, attempt an upsert by token jti as a fallback
                     if not found:
-                        global token_insert_upsert_total
                         token_insert_upsert_total += 1
                         logger.warning("Token not visible after confirm attempts; attempting upsert", extra={
                             "user_id": user.id,
@@ -157,7 +154,6 @@ class TokenService:
                                     "inserted_id": str(found.get('_id'))
                                 })
                             else:
-                                global token_insert_failures_total
                                 token_insert_failures_total += 1
                                 logger.error("Token still missing after upsert", extra={"user_id": user.id, "token_id": token_id})
                                 logger.info("metric:token_insert_failures_total=%s", token_insert_failures_total)
@@ -168,7 +164,6 @@ class TokenService:
                     break
                 except (WriteError, AutoReconnect) as _e:
                     # increment retry counter and log as metric
-                    global token_insert_retries_total
                     token_insert_retries_total += 1
                     logger.warning(
                         "Transient DB error inserting email verification token (attempt %s/%s): %s",
@@ -179,7 +174,6 @@ class TokenService:
                     logger.info("metric:token_insert_retry_total=%s", token_insert_retries_total)
                     if attempt == max_attempts:
                         # increment failure metric and emit final metric line
-                        global token_insert_failures_total
                         token_insert_failures_total += 1
                         logger.exception("Failed to insert email verification token into DB for user %s after retries", user.id)
                         logger.info("metric:token_insert_failures_total=%s", token_insert_failures_total)
