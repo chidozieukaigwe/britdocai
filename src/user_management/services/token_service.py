@@ -16,6 +16,11 @@ from user_management.models.user_models import UserDB, UserResponse
 
 logger = logging.getLogger("user_management.services.token")
 
+# Lightweight in-process metrics (counts are per-process; used for CI visibility)
+token_insert_attempts_total = 0
+token_insert_retries_total = 0
+token_insert_failures_total = 0
+
 
 class TokenService:
     """Service for generating and validating various types of tokens"""
@@ -84,23 +89,54 @@ class TokenService:
             result = None
             max_attempts = 3
             for attempt in range(1, max_attempts + 1):
+                # increment attempt counter
+                global token_insert_attempts_total
+                token_insert_attempts_total += 1
                 try:
                     result = await db.email_verification_tokens.insert_one(insert_doc)
+                    # Log success with attempt metadata
+                    inserted_id = str(result.inserted_id) if getattr(result, 'inserted_id', None) else None
                     logger.info("Email verification token stored", extra={
                         "user_id": user.id,
-                        "inserted_id": str(result.inserted_id) if getattr(result, 'inserted_id', None) else None,
+                        "inserted_id": inserted_id,
+                        "attempt": attempt,
                         "action": "email_verification_token_stored",
                     })
+                    # Read-after-write verification: confirm token is queryable
+                    try:
+                        found = await db.email_verification_tokens.find_one({"_id": result.inserted_id})
+                        if not found:
+                            logger.error("Token insert not immediately visible via find_one", extra={
+                                "user_id": user.id,
+                                "inserted_id": inserted_id,
+                                "attempt": attempt
+                            })
+                        else:
+                            logger.debug("Token found after insert", extra={
+                                "user_id": user.id,
+                                "inserted_id": inserted_id,
+                                "token_preview": (insert_doc.get('token') or '')[:40] + '...'
+                            })
+                    except Exception as _e:
+                        logger.warning("Failed to verify token after insert: %s", _e, extra={"user_id": user.id, "attempt": attempt})
                     break
                 except (WriteError, AutoReconnect) as _e:
+                    # increment retry counter and log as metric
+                    global token_insert_retries_total
+                    token_insert_retries_total += 1
                     logger.warning(
                         "Transient DB error inserting email verification token (attempt %s/%s): %s",
                         attempt,
                         max_attempts,
                         _e,
                     )
+                    logger.info("metric:token_insert_retry_total=%s", token_insert_retries_total)
                     if attempt == max_attempts:
+                        # increment failure metric and emit final metric line
+                        global token_insert_failures_total
+                        token_insert_failures_total += 1
                         logger.exception("Failed to insert email verification token into DB for user %s after retries", user.id)
+                        logger.info("metric:token_insert_failures_total=%s", token_insert_failures_total)
                         raise
                     # exponential backoff
                     await asyncio.sleep(0.05 * (2 ** attempt))
@@ -115,6 +151,10 @@ class TokenService:
                 "expires_at": expires_at.isoformat(),
                 "action": "email_verification_token_created"
             })
+            # Emit attempt metric for CI scraping in logs
+            logger.info("metric:token_insert_attempts_total=%s", token_insert_attempts_total)
+            logger.info("metric:token_insert_retries_total=%s", token_insert_retries_total)
+            logger.info("metric:token_insert_failures_total=%s", token_insert_failures_total)
 
             return jwt_token, token_model
 
