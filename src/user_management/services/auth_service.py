@@ -187,6 +187,18 @@ class AuthService:
                 minutes=config_app_settings.api.token_expire_minutes
             )
 
+            # Log token creation context (avoid printing secret)
+            alg = getattr(config_app_settings.api, 'algorithm', None)
+            secret_present = bool(getattr(config_app_settings, 'secret_key', None))
+            secret_len = len(config_app_settings.secret_key) if secret_present else 0
+            logger.debug("Creating access token", extra={
+                "user_id": user_id,
+                "permissions_count": len(permissions or []),
+                "algorithm": alg,
+                "secret_present": secret_present,
+                "secret_len": secret_len
+            })
+
             token = create_jwt_token(
                 data={
                     "sub": user_id,
@@ -201,7 +213,7 @@ class AuthService:
             return token
 
         except Exception as e:
-            logger.error(f"Failed to create access token: {e}")
+            logger.exception(f"Failed to create access token for user {user_id}: {e}")
             return None
 
     async def create_refresh_token(self, user_id: str) -> Tuple[str, str]:
