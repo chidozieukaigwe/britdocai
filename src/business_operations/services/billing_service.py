@@ -105,14 +105,35 @@ class BillingService:
             # Attempt to insert; if a concurrent process created the same invoice_key,
             # treat the DuplicateKeyError as "already created" and load the existing doc.
             try:
-                result = await db.billing_invoices.insert_one(invoice_doc)
-                logger.info(f"Invoice generated for user {user_id}", extra={
-                    "user_id": user_id,
-                    "invoice_number": invoice.invoice_number,
-                    "total_amount": total_amount,
-                    "billing_cycle": billing_cycle,
-                    "action": "invoice_generated"
-                })
+                # Attempt insert with small retry/backoff for transient DB errors
+                import asyncio
+                from pymongo.errors import WriteError, AutoReconnect
+
+                result = None
+                max_attempts = 3
+                for attempt in range(1, max_attempts + 1):
+                    try:
+                        result = await db.billing_invoices.insert_one(invoice_doc)
+                        logger.info(f"Invoice generated for user {user_id}", extra={
+                            "user_id": user_id,
+                            "invoice_number": invoice.invoice_number,
+                            "total_amount": total_amount,
+                            "billing_cycle": billing_cycle,
+                            "action": "invoice_generated"
+                        })
+                        break
+                    except (WriteError, AutoReconnect) as _e:
+                        logger.warning(
+                            "Transient DB error inserting invoice (attempt %s/%s) for %s: %s",
+                            attempt,
+                            max_attempts,
+                            user_id,
+                            _e,
+                        )
+                        if attempt == max_attempts:
+                            logger.exception("Failed to insert invoice for %s after retries", user_id)
+                            raise
+                        await asyncio.sleep(0.05 * (2 ** attempt))
             except DuplicateKeyError:
                 # Another process created the invoice with same invoice_key; load it
                 existing = await db.billing_invoices.find_one({"invoice_key": invoice_doc.get('invoice_key')})

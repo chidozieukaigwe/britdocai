@@ -133,10 +133,21 @@ class EmailService:
         """Setup template environment"""
         try:
             templates_dir = Path(self.email_config.email_templates_dir)
+            # Ensure the configured templates directory exists (may be relative to cwd)
             templates_dir.mkdir(parents=True, exist_ok=True)
 
+            # Fallback directory: package-provided templates under src/templates/emails
+            try:
+                fallback_dir = Path(__file__).resolve().parents[2] / 'templates' / 'emails'
+                if fallback_dir.exists():
+                    loader = FileSystemLoader([templates_dir, fallback_dir])
+                else:
+                    loader = FileSystemLoader(templates_dir)
+            except Exception:
+                loader = FileSystemLoader(templates_dir)
+
             self.jinja_env = Environment(
-                loader=FileSystemLoader(templates_dir),
+                loader=loader,
                 autoescape=select_autoescape(['html', 'xml'])
             )
 
@@ -266,7 +277,7 @@ class EmailService:
             return True
 
         except Exception as e:
-            logger.error(f"Failed to send email: {e}")
+            logger.error(f"Failed to send email: {e}", exc_info=True)
             return False
 
     def _render_template(

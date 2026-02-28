@@ -38,7 +38,14 @@ async def login(
         )
 
     # Create tokens
-    return await auth_service.create_tokens(user.id)
+    try:
+        return await auth_service.create_tokens(user.id)
+    except HTTPException:
+        # Preserve intentional HTTPExceptions
+        raise
+    except Exception as e:
+        logger.exception("Token creation failed for user %s", getattr(user, 'id', 'unknown'))
+        raise
 
 
 @router.post("/refresh", response_model=Token)
@@ -83,18 +90,26 @@ async def register_user(
         user = await user_service.create_user(user_create)
 
         # Generate verification token
-        verification_token, token_model = await token_service.create_email_verification_token(user)
+        try:
+            verification_token, token_model = await token_service.create_email_verification_token(user)
+        except Exception:
+            logger.exception("Failed creating verification token for user %s", getattr(user, 'email', 'unknown'))
+            raise
 
         # Build verification URL
         verification_url = f"{config_app_settings.frontend_url}/verify-email?token={verification_token}"
 
         # Send verification email
-        await email_service.send_verification_email(
-            to_email=str(user.email),
-            full_name=user.full_name,
-            verification_token=verification_token,
-            verification_url=verification_url
-        )
+        try:
+            await email_service.send_verification_email(
+                to_email=str(user.email),
+                full_name=user.full_name,
+                verification_token=verification_token,
+                verification_url=verification_url
+            )
+        except Exception:
+            logger.exception("Failed sending verification email to %s", getattr(user, 'email', 'unknown'))
+            raise
 
         logger.info("User registered and verification email sent", extra={
             "user_id": user.id,

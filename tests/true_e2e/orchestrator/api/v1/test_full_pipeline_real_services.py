@@ -59,7 +59,7 @@ async def test_full_pipeline_real_services(
 
     Purpose / high-level steps:
     1. Register a real user via the public API (no DB shortcuts).
-    2. Poll MailHog for the verification email, exercise the verification flow
+    2. Poll MailDev for the verification email, exercise the verification flow
        (follow the link or POST the token to the verify endpoint).
     3. Login as the verified user to obtain a real access token.
     4. Subscribe the user to a plan via the public API (seed quotas via app code).
@@ -138,11 +138,11 @@ async def test_full_pipeline_real_services(
     assert user_id, f"Register response did not include user id: {reg_body}"
 
     # Step 2: Attempt to verify email by exercising the real verification flow.
-    # Prefer MailHog as the canonical verification source and do not fall back
+    # Prefer MailDev as the canonical verification source and do not fall back
     # to direct DB manipulation when running TRUE_E2E.
     verify_resp = None
 
-    # 1) Try MailHog-captured email first (if MailHog is available in the test stack)
+    # 1) Try MailDev-captured email first (MailDev is the canonical test capture service)
     try:
         verification_link = await fetch_verification_link_for_email(test_email, timeout=30)
     except Exception:
@@ -173,10 +173,10 @@ async def test_full_pipeline_real_services(
         except Exception:
             pass
 
-    # 2) For pure E2E require MailHog-captured verification link only.
+    # 2) For pure E2E require MailDev-captured verification link only.
     # Do not fall back to DB token lookup here — that would weaken the TRUE_E2E guarantee.
     if not verification_link:
-        raise AssertionError(f"MailHog verification required for pure E2E; no verification email found for {test_email}")
+        raise AssertionError(f"MailDev verification required for pure E2E; no verification email found for {test_email}")
 
     # Enforce verification success; DO NOT modify DB to mark users active in this test.
     # Accept a range of successful responses (200, 202, 204, 302) as different
@@ -187,14 +187,14 @@ async def test_full_pipeline_real_services(
         status.HTTP_204_NO_CONTENT,
         status.HTTP_302_FOUND,
     ):
-        # Diagnostics: fetch MailHog API messages for this recipient and dump DB token record if present
+        # Diagnostics: fetch MailDev API messages for this recipient and dump DB token record if present
         try:
-            mailhog_api = os.environ.get('MAILHOG_API_URL', 'http://mailhog:8025')
+            maildev_api = os.environ.get('MAILDEV_API_URL', 'http://maildev:1080')
             async with httpx.AsyncClient(timeout=5.0) as mhc:
-                mh_resp = await mhc.get(f"{mailhog_api}/api/v2/search", params={"kind": "to", "query": test_email})
-                mh_text = mh_resp.text if mh_resp is not None else '<no mailhog response>'
+                md_resp = await mhc.get(f"{maildev_api}/email")
+                md_text = md_resp.text if md_resp is not None else '<no maildev response>'
         except Exception as _e:
-            mh_text = f"<mailhog fetch error: {_e}>"
+            md_text = f"<maildev fetch error: {_e}>"
 
         try:
             token_doc = await db.email_verification_tokens.find_one({"user_id": user_id})
@@ -203,7 +203,7 @@ async def test_full_pipeline_real_services(
         except Exception as _e:
             token_doc = f"<db lookup error: {_e}>"
 
-        _p("MAILHOG API search result: %s", mh_text)
+        _p("MAILDEV API search result: %s", md_text)
         _p("DB email_verification_tokens record: %s", token_doc)
         raise AssertionError("Email verification failed; test requires exercising the real verification flow")
 
@@ -517,7 +517,7 @@ async def test_complete_invoice_processing_flow(
 
     Purpose / high-level steps:
     1. Register a new user via the public API (no DB shortcuts).
-    2. Poll MailHog for the verification email and exercise the verification flow
+    2. Poll MailDev for the verification email and exercise the verification flow
        (follow the link or POST the token to the verify endpoint).
     3. Login as the verified user to obtain a real access token.
     4. Subscribe the user via the public API to seed quota limits.
@@ -528,7 +528,7 @@ async def test_complete_invoice_processing_flow(
 
     Notes:
     - This test intentionally avoids direct DB writes that would bypass the email transport
-      or admin endpoints to preserve TRUE_E2E semantics. Use `MAILHOG_API_URL`,
+    or admin endpoints to preserve TRUE_E2E semantics. Use `MAILDEV_API_URL`,
       `INTERNAL_API_TOKEN`, and `STRIPE_WEBHOOK_SECRET` in the test environment.
     """
 
@@ -580,14 +580,14 @@ async def test_complete_invoice_processing_flow(
     user_id = reg_body.get('id') or reg_body.get('user_id')
     assert user_id, f"Register response did not include user id: {reg_body}"
 
-    # Step 2: Verify email via MailHog (canonical verification source for TRUE_E2E)
+    # Step 2: Verify email via MailDev (canonical verification source for TRUE_E2E)
     try:
         verification_link = await fetch_verification_link_for_email(test_email, timeout=30)
     except Exception:
         verification_link = None
 
     if not verification_link:
-        raise AssertionError(f"MailHog verification required for pure E2E; no verification email found for {test_email}")
+        raise AssertionError(f"MailDev verification required for pure E2E; no verification email found for {test_email}")
 
     try:
         verify_resp = await client.get(verification_link)
@@ -789,7 +789,7 @@ async def test_consolidated_response_structure_validation(
 
     Purpose / high-level steps:
     1. Register a new user via the public API (no DB shortcuts).
-    2. Poll MailHog for the verification email and exercise the verification flow.
+    2. Poll MailDev for the verification email and exercise the verification flow.
     3. Login and obtain a real access token.
     4. Subscribe to seed quota limits via the public API.
     5. Upload a comprehensive UK invoice PDF requesting the consolidated format.
@@ -797,7 +797,7 @@ async def test_consolidated_response_structure_validation(
     7. Assert the consolidated response contains all expected sections and UK-specific fields.
 
     Notes:
-    - This test uses MailHog as the canonical verification source and requires
+    - This test uses MailDev as the canonical verification source and requires
       the app's admin/invoice endpoints to be exercised via real API calls.
     """
 
@@ -837,14 +837,14 @@ async def test_consolidated_response_structure_validation(
     user_id = reg_body.get('id') or reg_body.get('user_id')
     assert user_id, f"Register response did not include user id: {reg_body}"
 
-    # Step 2: Verify email via MailHog (canonical verification source for TRUE_E2E)
+    # Step 2: Verify email via MailDev (canonical verification source for TRUE_E2E)
     try:
         verification_link = await fetch_verification_link_for_email(test_email, timeout=30)
     except Exception:
         verification_link = None
 
     if not verification_link:
-        raise AssertionError(f"MailHog verification required for pure E2E; no verification email found for {test_email}")
+        raise AssertionError(f"MailDev verification required for pure E2E; no verification email found for {test_email}")
 
     try:
         verify_resp = await client.get(verification_link)

@@ -3,6 +3,9 @@ import os
 from datetime import datetime
 from typing import Optional, Dict, Any, List
 import logging
+import asyncio
+
+from pymongo.errors import WriteError, AutoReconnect
 
 from bson import ObjectId
 from fastapi import HTTPException, status, Depends
@@ -210,9 +213,35 @@ class UserService:
                 "current_usage": 0
             }
 
-            # Insert user
-            result = await db.users.insert_one(user_data)
-            user_id = str(result.inserted_id)
+            # Insert user with a small retry/backoff to tolerate transient DB drop/reconnect races
+            result = None
+            max_attempts = 3
+            for attempt in range(1, max_attempts + 1):
+                try:
+                    result = await db.users.insert_one(user_data)
+                    user_id = str(result.inserted_id)
+                    break
+                except (WriteError, AutoReconnect) as _e:
+                    logger.warning(
+                        "Transient DB error inserting user (attempt %s/%s) for %s: %s",
+                        attempt,
+                        max_attempts,
+                        normalized_email,
+                        _e,
+                    )
+                    if attempt == max_attempts:
+                        logger.exception("Failed to insert user %s after retries", normalized_email)
+                        raise HTTPException(
+                            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                            detail="Failed to create user",
+                        )
+                    await asyncio.sleep(0.05 * (2 ** attempt))
+                except Exception as _e:
+                    logger.exception("Unexpected error inserting user %s: %s", normalized_email, _e)
+                    raise HTTPException(
+                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                        detail="Failed to create user",
+                    )
 
             logger.info("User created successfully", extra={
                 "user_id": user_id,

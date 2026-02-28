@@ -3,6 +3,9 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Tuple, Dict, Any
 import logging
+import asyncio
+
+from pymongo.errors import WriteError, AutoReconnect
 
 from fastapi import HTTPException, status
 
@@ -76,9 +79,34 @@ class TokenService:
             )
 
             # Store in database (optional - for tracking)
-            await db.email_verification_tokens.insert_one(
-                token_model.model_dump(by_alias=True)
-            )
+            insert_doc = token_model.model_dump(by_alias=True)
+            # Attempt to insert token with a small retry/backoff for transient DB errors
+            result = None
+            max_attempts = 3
+            for attempt in range(1, max_attempts + 1):
+                try:
+                    result = await db.email_verification_tokens.insert_one(insert_doc)
+                    logger.info("Email verification token stored", extra={
+                        "user_id": user.id,
+                        "inserted_id": str(result.inserted_id) if getattr(result, 'inserted_id', None) else None,
+                        "action": "email_verification_token_stored",
+                    })
+                    break
+                except (WriteError, AutoReconnect) as _e:
+                    logger.warning(
+                        "Transient DB error inserting email verification token (attempt %s/%s): %s",
+                        attempt,
+                        max_attempts,
+                        _e,
+                    )
+                    if attempt == max_attempts:
+                        logger.exception("Failed to insert email verification token into DB for user %s after retries", user.id)
+                        raise
+                    # exponential backoff
+                    await asyncio.sleep(0.05 * (2 ** attempt))
+                except Exception as _e:
+                    logger.exception("Failed to insert email verification token into DB for user %s", user.id)
+                    raise
 
             logger.info("Email verification token created", extra={
                 "user_id": user.id,

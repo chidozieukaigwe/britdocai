@@ -116,18 +116,17 @@ TEST_CONFIG = {
 }
 
 
-# Regex to extract verification link from MailHog-captured email bodies.
+# Regex to extract verification link from MailDev-captured email bodies.
 # Match either the API path (/api/auth/verify-email?token=...) or the frontend path (/verify-email?token=...)
 VERIFICATION_LINK_RE = re.compile(r"https?://[^\s'\"<>]+/(?:api/auth/verify-email|verify-email)\?token=[A-Za-z0-9._%-]+")
 
 
 async def fetch_verification_link_for_email(email: str, timeout: int = 30, poll_interval: float = 1.0):
     """Poll mail capture API for an outgoing verification email for `email`.
-    Prefer MailDev API (common in the test stack); fall back to MailHog if needed.
+    Prefer MailDev API (common in the test stack); do not use MailHog.
     Returns the first verification link found or None on timeout.
     """
     maildev_api = os.environ.get("MAILDEV_API_URL", "http://maildev:1080")
-    mailhog_api = os.environ.get("MAILHOG_API_URL", "http://mailhog:8025")
     deadline = asyncio.get_event_loop().time() + timeout
     async with httpx.AsyncClient(timeout=5.0) as client:
         while asyncio.get_event_loop().time() < deadline:
@@ -145,19 +144,22 @@ async def fetch_verification_link_for_email(email: str, timeout: int = 30, poll_
                                 if m:
                                     return m.group(0)
                 except Exception:
-                    # Fall through to try MailHog-style API below
+                    # Fall through to try alternative MailDev endpoints if needed
                     pass
 
-                # Try MailHog API as a fallback
+                # Do not fall back to MailHog; use MailDev only in our test stack
+                # MailDev API response shape: list of messages
                 try:
-                    resp = await client.get(f"{mailhog_api}/api/v2/search", params={"kind": "to", "query": email})
-                    if resp.status_code == 200:
-                        data = resp.json()
-                        for item in data.get("items", []):
-                            body = item.get("Content", {}).get("Body", "") or item.get("Raw", {}).get("Data", "")
-                            m = VERIFICATION_LINK_RE.search(body)
-                            if m:
-                                return m.group(0)
+                    md_resp = await client.get(f"{maildev_api}/email")
+                    if md_resp.status_code == 200:
+                        md_data = md_resp.json()
+                        for item in md_data:
+                            tos = item.get("to", [])
+                            if any(email in t.get("address", "") for t in tos):
+                                body = item.get("html") or item.get("text") or ""
+                                m = VERIFICATION_LINK_RE.search(body)
+                                if m:
+                                    return m.group(0)
                 except Exception:
                     pass
             except Exception:
@@ -273,7 +275,7 @@ async def test_user_data(test_mongodb_client):
                 # Try to login; if login fails it likely means email verification is required.
                 login_resp = await client.post('/api/auth/login', json={"email": test_email, "password": test_password}, timeout=20.0)
                 if login_resp.status_code != 200:
-                    # Attempt to complete verification via MailHog if available
+                    # Attempt to complete verification via MailDev if available
                     verification_link = await fetch_verification_link_for_email(test_email, timeout=30)
                     if verification_link:
                         try:

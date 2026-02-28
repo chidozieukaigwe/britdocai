@@ -3,6 +3,9 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Optional, Tuple, Any
 import logging
+import asyncio
+
+from pymongo.errors import WriteError, AutoReconnect
 
 from bson import ObjectId
 from fastapi import HTTPException, status, Depends
@@ -236,12 +239,31 @@ class AuthService:
                 "revoked": False
             }
 
-            await db.refresh_tokens.insert_one(refresh_token_doc)
-
-            logger.debug("Refresh token created", extra={
-                "user_id": user_id,
-                "jti": jti
-            })
+            # Insert refresh token with small retry/backoff for transient errors
+            max_attempts = 3
+            for attempt in range(1, max_attempts + 1):
+                try:
+                    await db.refresh_tokens.insert_one(refresh_token_doc)
+                    logger.debug("Refresh token created", extra={
+                        "user_id": user_id,
+                        "jti": jti
+                    })
+                    break
+                except (WriteError, AutoReconnect) as _e:
+                    logger.warning(
+                        "Transient DB error inserting refresh token (attempt %s/%s) for %s: %s",
+                        attempt,
+                        max_attempts,
+                        user_id,
+                        _e,
+                    )
+                    if attempt == max_attempts:
+                        logger.exception("Failed to insert refresh token for %s after retries", user_id)
+                        raise HTTPException(
+                            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                            detail="Failed to create refresh token",
+                        )
+                    await asyncio.sleep(0.05 * (2 ** attempt))
 
             return refresh_token, jti
 
@@ -266,14 +288,24 @@ class AuthService:
             access_token = await self.create_access_token(user_id)
             refresh_token, jti = await self.create_refresh_token(user_id)
 
+            # Fail fast with a clear error if access token generation returned None
+            if not access_token:
+                logger.error("Access token generation returned None for user %s", user_id)
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="Failed to create authentication tokens: access token generation failed",
+                )
+
             return Token(
                 access_token=access_token,
                 refresh_token=refresh_token,
                 token_type="bearer"
             )
 
+        except HTTPException:
+            raise
         except Exception as e:
-            logger.error(f"Failed to create tokens: {e}")
+            logger.error(f"Failed to create tokens: {e}", exc_info=True)
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="Failed to create authentication tokens"

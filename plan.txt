@@ -50,3 +50,6 @@ Next steps:
 4. Test the integration thoroughly to ensure that usage tracking and billing are functioning correctly.
 
 This plan will be an interactive process, and I will provide you with updates and feedback as we progress through each step. Please let me know if you have any questions or need further clarification on any of the tasks outlined above.
+
+
+Finalize per-tier feature gating (map features in uk_invoice_processing to tiers and enforce in orchestrator/usage checks).

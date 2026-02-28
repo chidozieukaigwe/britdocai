@@ -49,7 +49,6 @@ services:
       - STRIPE_WEBHOOK_SECRET=whsec_test
       - INTERNAL_API_TOKEN=test_internal_api_token
       - CLAMD_HOST=clamd:3310
-      - SMTP_HOST=mailhog
       - SMTP_PORT=1025
       - SMTP_HOST=maildev
       - MAILDEV_API_URL=http://maildev:1080
@@ -126,7 +125,7 @@ services:
       - WAIT_INTERVAL=5
       - CHECK_MONGODB=true
       - CHECK_REDIS=true
-      - CLEAN_TEST_DB=true
+      - CLEAN_TEST_DB=false
       # Coverage reporting
       - COVERAGE_FILE=/app/.coverage
       - COVERAGE_HTML_DIR=/app/htmlcov
