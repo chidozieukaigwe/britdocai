@@ -20,6 +20,8 @@ logger = logging.getLogger("user_management.services.token")
 token_insert_attempts_total = 0
 token_insert_retries_total = 0
 token_insert_failures_total = 0
+token_insert_confirm_retries_total = 0
+token_insert_upsert_total = 0
 
 
 class TokenService:
@@ -102,23 +104,64 @@ class TokenService:
                         "attempt": attempt,
                         "action": "email_verification_token_stored",
                     })
-                    # Read-after-write verification: confirm token is queryable
-                    try:
-                        found = await db.email_verification_tokens.find_one({"_id": result.inserted_id})
-                        if not found:
-                            logger.error("Token insert not immediately visible via find_one", extra={
+                    # Confirm-after-insert: try to read the token several times before proceeding
+                    found = None
+                    confirm_max = 5
+                    for confirm_attempt in range(1, confirm_max + 1):
+                        try:
+                            found = await db.email_verification_tokens.find_one({"_id": result.inserted_id})
+                            if found:
+                                logger.debug("Token found after insert", extra={
+                                    "user_id": user.id,
+                                    "inserted_id": inserted_id,
+                                    "token_preview": (insert_doc.get('token') or '')[:40] + '...'
+                                })
+                                break
+                            # not found yet - record a confirm retry and backoff
+                            global token_insert_confirm_retries_total
+                            token_insert_confirm_retries_total += 1
+                            logger.warning("Token not visible yet after insert (confirm attempt %s/%s)", confirm_attempt, confirm_max, extra={
                                 "user_id": user.id,
                                 "inserted_id": inserted_id,
-                                "attempt": attempt
+                                "confirm_attempt": confirm_attempt
                             })
-                        else:
-                            logger.debug("Token found after insert", extra={
-                                "user_id": user.id,
-                                "inserted_id": inserted_id,
-                                "token_preview": (insert_doc.get('token') or '')[:40] + '...'
-                            })
-                    except Exception as _e:
-                        logger.warning("Failed to verify token after insert: %s", _e, extra={"user_id": user.id, "attempt": attempt})
+                            logger.info("metric:token_insert_confirm_retries_total=%s", token_insert_confirm_retries_total)
+                            await asyncio.sleep(0.02 * (2 ** confirm_attempt))
+                        except Exception as _e:
+                            logger.warning("Error while verifying token after insert: %s", _e, extra={"user_id": user.id, "confirm_attempt": confirm_attempt})
+                            await asyncio.sleep(0.02)
+
+                    # If still not found, attempt an upsert by token jti as a fallback
+                    if not found:
+                        global token_insert_upsert_total
+                        token_insert_upsert_total += 1
+                        logger.warning("Token not visible after confirm attempts; attempting upsert", extra={
+                            "user_id": user.id,
+                            "inserted_id": inserted_id,
+                            "token_id": token_id,
+                            "attempt": attempt
+                        })
+                        logger.info("metric:token_insert_upsert_total=%s", token_insert_upsert_total)
+                        try:
+                            # use jti as the canonical idempotency key for tokens
+                            await db.email_verification_tokens.replace_one({"jti": token_id}, insert_doc, upsert=True)
+                            # final verification
+                            found = await db.email_verification_tokens.find_one({"jti": token_id})
+                            if found:
+                                logger.info("Token present after upsert", extra={
+                                    "user_id": user.id,
+                                    "token_id": token_id,
+                                    "inserted_id": str(found.get('_id'))
+                                })
+                            else:
+                                global token_insert_failures_total
+                                token_insert_failures_total += 1
+                                logger.error("Token still missing after upsert", extra={"user_id": user.id, "token_id": token_id})
+                                logger.info("metric:token_insert_failures_total=%s", token_insert_failures_total)
+                                raise Exception("Token persistence confirmation failed after upsert")
+                        except Exception as _e:
+                            logger.exception("Upsert attempt for email verification token failed: %s", _e)
+                            raise
                     break
                 except (WriteError, AutoReconnect) as _e:
                     # increment retry counter and log as metric
