@@ -56,6 +56,9 @@ class TokenService:
         """
         db = await self._get_db()
 
+        # Declare module-level metrics as globals so assignments below are valid
+        global token_insert_attempts_total, token_insert_retries_total, token_insert_failures_total, token_insert_confirm_retries_total, token_insert_upsert_total
+
         try:
             # Generate unique token ID
             token_id = str(uuid.uuid4())
