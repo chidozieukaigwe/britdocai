@@ -106,6 +106,12 @@ class TokenService:
                         "attempt": attempt,
                         "action": "email_verification_token_stored",
                     })
+                    # Emit a lightweight correlation log that ties the JWT jti -> DB _id -> token prefix
+                    try:
+                        jwt_prefix = (insert_doc.get('token') or '')[:40]
+                        logger.info("correlation:email_token jti=%s inserted_id=%s jwt_prefix=%s", token_id, inserted_id, jwt_prefix)
+                    except Exception:
+                        logger.debug("Failed to emit email token correlation log", exc_info=True)
                     # Confirm-after-insert: try to read the token several times before proceeding
                     found = None
                     confirm_max = 5
@@ -153,6 +159,12 @@ class TokenService:
                                     "token_id": token_id,
                                     "inserted_id": str(found.get('_id'))
                                 })
+                                # Emit correlation log after upsert-confirm
+                                try:
+                                    jwt_prefix = (insert_doc.get('token') or '')[:40]
+                                    logger.info("correlation:email_token jti=%s inserted_id=%s jwt_prefix=%s", token_id, str(found.get('_id')), jwt_prefix)
+                                except Exception:
+                                    logger.debug("Failed to emit email token correlation log after upsert", exc_info=True)
                             else:
                                 token_insert_failures_total += 1
                                 logger.error("Token still missing after upsert", extra={"user_id": user.id, "token_id": token_id})

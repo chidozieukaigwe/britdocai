@@ -255,11 +255,18 @@ class AuthService:
             max_attempts = 3
             for attempt in range(1, max_attempts + 1):
                 try:
-                    await db.refresh_tokens.insert_one(refresh_token_doc)
+                    result = await db.refresh_tokens.insert_one(refresh_token_doc)
+                    inserted_id = str(result.inserted_id) if getattr(result, 'inserted_id', None) else None
                     logger.debug("Refresh token created", extra={
                         "user_id": user_id,
-                        "jti": jti
+                        "jti": jti,
+                        "inserted_id": inserted_id
                     })
+                    # Emit correlation log tying refresh token jti -> DB _id -> token prefix
+                    try:
+                        logger.info("correlation:refresh_token jti=%s inserted_id=%s jwt_prefix=%s", jti, inserted_id, refresh_token[:40])
+                    except Exception:
+                        logger.debug("Failed to emit refresh token correlation log", exc_info=True)
                     break
                 except (WriteError, AutoReconnect) as _e:
                     logger.warning(

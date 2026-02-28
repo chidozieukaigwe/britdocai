@@ -8,9 +8,34 @@ import logging
 from ocr_engine.config.factory import get_config
 from ocr_engine.config.dependencies import get_database_service
 from user_management.models.user_models import UserDB, UserStatus
+import os
 
 logger = logging.getLogger("user_management.auth.auth")
 config_app_settings = get_config()
+
+
+# Startup sanity check for JWT configuration. This warns by default and will
+# raise only if the environment variable `FAIL_ON_MISSING_JWT_CONFIG` is set
+# to "true" (useful for CI/strict runs).
+def _jwt_startup_sanity_check():
+    try:
+        alg = getattr(config_app_settings.api, 'algorithm', None)
+        secret = getattr(config_app_settings, 'secret_key', None)
+        secret_present = bool(secret)
+        secret_len = len(secret) if secret_present else 0
+        if not alg or not secret_present or secret_len < 8:
+            msg = f"JWT config issue: algorithm={alg}, secret_present={secret_present}, secret_len={secret_len}"
+            if os.getenv('FAIL_ON_MISSING_JWT_CONFIG', 'false').lower() == 'true':
+                logger.critical(msg)
+                raise RuntimeError(msg)
+            else:
+                logger.warning(msg)
+    except Exception:
+        logger.exception("Error while performing JWT startup sanity check")
+
+
+# Run the sanity check at module import time (non-fatal unless env forces it)
+_jwt_startup_sanity_check()
 
 try:
     pwd_context = CryptContext(
