@@ -138,6 +138,9 @@ services:
       - SMTP_PORT=1025
       - MAILDEV_API_URL=http://maildev:1080
       - MAILDEV_ENABLED=true
+      # Ensure Celery broker/backend available to in-process workers started by tests
+      - CELERY_BROKER_URL=redis://test-redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://test-redis:6379/0
     volumes:
       - ./tests:/app/tests
       - ./src:/app/src

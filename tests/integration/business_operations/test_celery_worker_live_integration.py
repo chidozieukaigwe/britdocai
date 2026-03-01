@@ -16,10 +16,11 @@ def test_celery_worker_processes_generate_monthly_invoices():
     This is more robust than relying on a separate `test-celery` container. The worker started here will consume
     from the same broker (`CELERY_BROKER_URL` env) and execute the task.
     """
-    mongodb_uri = os.getenv('MONGODB_URI', 'mongodb://test-mongodb:27017/ocr_test')
+    mongodb_uri = os.getenv('MONGODB_URI', 'mongodb://test-mongodb:27017')
+    mongodb_db = os.getenv('MONGODB_DB', 'ocr_test')
     # Connect synchronously to MongoDB for assertion
     client = MongoClient(mongodb_uri)
-    db = client.get_default_database()
+    db = client[mongodb_db]
 
     billing_cycle = '2026-02'
     test_user = 'integ_user_celery'
@@ -40,7 +41,11 @@ def test_celery_worker_processes_generate_monthly_invoices():
     # Start an in-process worker; it will use the celery_app configuration (broker from env)
     with start_worker(celery_app, perform_ping_check=False):
         # Send the celery task through the broker. The in-process worker should pick it up.
-        celery_app.send_task('business.generate_monthly_invoices', args=(billing_cycle,))
+        # Provide MongoDB connection info so the worker can create its own Motor client
+        # inside the task's event loop to avoid dependency/bootstrap issues.
+        mongodb_uri_arg = os.getenv('MONGODB_URI', 'mongodb://test-mongodb:27017')
+        mongodb_db_arg = os.getenv('MONGODB_DB', 'ocr_test')
+        celery_app.send_task('business.generate_monthly_invoices', args=(billing_cycle, mongodb_uri_arg, mongodb_db_arg))
 
         # Poll MongoDB for up to 30s to allow the worker to persist the invoice
         found = None
