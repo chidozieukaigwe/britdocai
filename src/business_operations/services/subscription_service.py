@@ -56,6 +56,13 @@ class SubscriptionService:
         doc = await db.subscriptions.find_one({"user_id": user_id})
         if not doc:
             return None
+        # Ensure Mongo ObjectId values are converted to strings for Pydantic
+        try:
+            if "_id" in doc and not isinstance(doc.get("_id"), str):
+                doc["_id"] = str(doc["_id"])
+        except Exception:
+            # If coercion fails for any reason, fall back and let Pydantic raise a clear error
+            pass
         return Subscription(**doc)
 
     async def _ensure_quota_limits_for_billing_cycle(self, db, user_id: str, billing_cycle: str, monthly_quota: int, monthly_api_credits: int, subscription_updated_at: Optional[datetime] = None):
