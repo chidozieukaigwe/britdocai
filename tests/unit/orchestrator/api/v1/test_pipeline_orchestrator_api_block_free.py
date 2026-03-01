@@ -78,10 +78,12 @@ def test_process_invoice_blocks_free_tier(client):
     # Mocks for dependencies used inside handler
     sub = Mock()
     sub.check_and_reserve = AsyncMock(return_value={"allowed": False, "remaining": 0, "tier": "free"})
+    # Provide an awaitable get_subscription to match application usage (returns None by default)
+    sub.get_subscription = AsyncMock(return_value=None)
 
     # Use a lightweight coroutine-based orchestrator so `await orchestrator.process_invoice(...)` works
     class DummyOrchestrator:
-        async def process_invoice(self, pdf_file_path, user_id, original_filename=None):
+        async def process_invoice(self, pdf_file_path, user_id, original_filename=None, **kwargs):
             return "job123"
 
         async def cleanup_job_file(self, path, job_id):

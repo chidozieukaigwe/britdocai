@@ -214,14 +214,22 @@ class PipelineDependencyFactory:
         if "uk_invoice_service" not in self._initialized_services:
             try:
                 from uk_invoice_processing.services.uk_invoice_processing_service import UKInvoiceProcessingService
+                # Use centralized feature policy defaults for app-level instance
+                try:
+                    from business_operations.services.feature_policy import flags_for_tier
+                    # Default shared instance should use the 'free' tier by design
+                    _default = flags_for_tier("free")
+                except Exception:
+                    # Fallback to sensible defaults if policy unavailable
+                    _default = {"enable_hmrc_validation": True, "enable_mtd_transformation": True, "enable_address_parsing": True}
 
                 # Create UK invoice processing service with configuration
                 self._initialized_services["uk_invoice_service"] = UKInvoiceProcessingService(
-                    enable_hmrc_validation= True,
-                    enable_mtd_transformation=True,
-                    enable_address_parsing= True,
+                    enable_hmrc_validation=_default.get("enable_hmrc_validation", True),
+                    enable_mtd_transformation=_default.get("enable_mtd_transformation", True),
+                    enable_address_parsing=_default.get("enable_address_parsing", True),
                     performance_timeout=30,
-                    cache_ttl= 300
+                    cache_ttl=300,
                 )
                 logger.info("UKInvoiceProcessingService initialized")
             except ImportError as e:

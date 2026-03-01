@@ -66,7 +66,8 @@ class PipelineOrchestrator:
         self,
         pdf_file_path: Optional[Union[str, Path]],
         user_id: str,
-        original_filename: str = None
+        original_filename: str = None,
+        uk_invoice_service: Optional[object] = None,
     ) -> str:
         """
         Process invoice - returns job ID immediately.
@@ -95,7 +96,8 @@ class PipelineOrchestrator:
                      job_id=job_id,
                      pdf_file_path=pdf_file_path,
                      user_id=user_id,
-                     original_filename=original_filename
+                     original_filename=original_filename,
+                     uk_invoice_service=uk_invoice_service,
                  )
              )
 
@@ -107,11 +109,12 @@ class PipelineOrchestrator:
             raise
 
     async def _process_background(
-            self,
-            job_id: str,
-            pdf_file_path: str,
-            user_id: str,
-            original_filename: str
+        self,
+        job_id: str,
+        pdf_file_path: str,
+        user_id: str,
+        original_filename: str,
+        uk_invoice_service: Optional[object] = None,
     ):
         """
         Background processing pipeline.
@@ -183,7 +186,8 @@ class PipelineOrchestrator:
 
             # Call UK Invoice Processing Service with minimal data
             try:
-                uk_result = await self.uk_invoice_service.process_uk_invoice(
+                uk_service = uk_invoice_service or self.uk_invoice_service
+                uk_result = await uk_service.process_uk_invoice(
                     ocr_dataframes=ocr_dataframes,  # The actual data it needs
                     zone_results=[],  # Empty - UK system will use pattern extraction
                     bio_results=[],  # Empty - UK system will use pattern extraction

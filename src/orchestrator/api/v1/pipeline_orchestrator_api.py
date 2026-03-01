@@ -22,6 +22,9 @@ from orchestrator.models.job_models import JobStatusResponse
 from orchestrator.pipeline_orchestrator import PipelineOrchestrator
 from ocr_engine.config.dependencies import get_pipeline_orchestrator, get_file_virus_scanner
 from business_operations.services.subscription_service import SubscriptionService
+from business_operations.services.tier_resolver import resolve_user_tier
+from business_operations.services.feature_policy import flags_for_tier, max_pages_for_tier
+from uk_invoice_processing.services.uk_invoice_processing_service import UKInvoiceProcessingService
 
 # User management imports
 from user_management.auth.auth import get_current_user, get_current_active_user
@@ -173,6 +176,45 @@ async def process_invoice(
             logger.error(f"Failed to count PDF pages: {e}")
             raise HTTPException(status_code=400, detail="Uploaded file is not a valid PDF")
 
+        # --- Tier-based page-limit enforcement (feature gating) ---
+        try:
+            tier = await resolve_user_tier(current_user, subscription_service)
+        except Exception:
+            # If tier resolution fails, default to 'free' to be conservative
+            tier = "free"
+
+        if not tier:
+            tier = "free"
+
+        # subscription-level override (optional)
+        sub = await subscription_service.get_subscription(str(current_user.id))
+        meta_max = None
+        if sub:
+            meta = getattr(sub, "metadata", {}) or {}
+            meta_max = meta.get("max_pages_per_document")
+
+        if meta_max:
+            try:
+                max_pages = int(meta_max)
+            except Exception:
+                max_pages = max_pages_for_tier(tier)
+        else:
+            max_pages = max_pages_for_tier(tier)
+
+        if page_count > max_pages:
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail=f"Document has {page_count} pages; {tier} tier allows max {max_pages} pages. Upgrade to continue.",
+            )
+
+        # Build a per-job UKInvoiceProcessingService from policy flags (defense-in-depth)
+        flags = flags_for_tier(tier)
+        uk_service_for_job = UKInvoiceProcessingService(
+            enable_hmrc_validation=flags["enable_hmrc_validation"],
+            enable_mtd_transformation=flags["enable_mtd_transformation"],
+            enable_address_parsing=flags["enable_address_parsing"],
+        )
+
         temp_path.write_bytes(content)
 
         # Validate path security
@@ -313,8 +355,9 @@ async def process_invoice(
         try:
             job_id = await orchestrator.process_invoice(
                 pdf_file_path=job_temp_path,  # Use persistent copy
-                user_id=current_user.id,
-                original_filename=sanitized_filename
+                user_id=str(current_user.id),
+                original_filename=sanitized_filename,
+                uk_invoice_service=uk_service_for_job,
             )
         except Exception as e:
             # Log full exception with stack trace for debugging failing E2E tests
