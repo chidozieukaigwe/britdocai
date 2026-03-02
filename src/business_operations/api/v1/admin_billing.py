@@ -27,6 +27,21 @@ class TopUpRequest(BaseModel):
     user_id: str
     credits: int
 
+
+class SetMaxPagesRequest(BaseModel):
+    user_id: str
+    max_pages_per_document: Optional[int] = None
+
+    def validate_max_pages(self):
+        if self.max_pages_per_document is None:
+            return
+        try:
+            v = int(self.max_pages_per_document)
+        except Exception:
+            raise ValueError("max_pages_per_document must be an integer")
+        if v < 1 or v > 2000:
+            raise ValueError("max_pages_per_document must be between 1 and 2000")
+
 @router.post("/billing/generate", response_model=GenerateResponse)
 async def generate_invoices(
     cycle: Optional[str] = None,
@@ -99,6 +114,73 @@ async def topup_credits(
 
         return {"status": "ok", "user_id": request.user_id, "added_credits": request.credits}
     except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/subscription/metadata/max-pages")
+async def admin_set_subscription_max_pages(
+    request: Request,
+    body: SetMaxPagesRequest,
+):
+    """Set or clear `metadata.max_pages_per_document` for a user's subscription.
+
+    Protected by `X-INTERNAL-TOKEN` header or admin/internal role when token is not set.
+    """
+    # Validate internal token first (will raise 403 if invalid when configured)
+    _ = _validate_internal_token(request)
+
+    # Additional validation of payload
+    try:
+        body.validate_max_pages()
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(ve))
+
+    sub_svc = SubscriptionService()
+    db = sub_svc._get_db()
+    if db is None:
+        raise HTTPException(status_code=500, detail="DB not available")
+
+    # Load existing subscription to preserve other fields
+    existing = await db.subscriptions.find_one({"user_id": body.user_id})
+    if not existing:
+        # If no subscription exists, create a minimal one with free tier
+        tier = "free"
+        monthly_quota = existing.get("monthly_quota_documents", 100) if existing else 100
+        monthly_api_credits = existing.get("monthly_api_credits", 100) if existing else 100
+    else:
+        tier = existing.get("tier", "free")
+        monthly_quota = existing.get("monthly_quota_documents", 100)
+        monthly_api_credits = existing.get("monthly_api_credits", 100)
+
+    # Prepare metadata update
+    metadata = existing.get("metadata", {}) if existing else {}
+    if body.max_pages_per_document is None:
+        # Clear the override
+        if "max_pages_per_document" in metadata:
+            metadata.pop("max_pages_per_document")
+    else:
+        metadata["max_pages_per_document"] = int(body.max_pages_per_document)
+
+    # Persist via SubscriptionService helper to ensure quota seeding behavior
+    try:
+        await sub_svc.update_subscription(body.user_id, tier, monthly_quota=monthly_quota, monthly_api_credits=monthly_api_credits, metadata=metadata)
+
+        # Insert audit record
+        try:
+            audit_doc = {
+                "action": "admin_set_max_pages",
+                "target_user_id": body.user_id,
+                "set_value": metadata.get("max_pages_per_document"),
+                "timestamp": datetime.now(timezone.utc),
+                "meta": {},
+            }
+            await db.billing_audit.insert_one(audit_doc)
+        except Exception:
+            logger.warning("Failed to write audit record for admin_set_max_pages")
+
+        return {"ok": True, "user_id": body.user_id, "max_pages_per_document": metadata.get("max_pages_per_document")}
+    except Exception as e:
+        logger.exception("Failed to update subscription metadata: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
 
 
