@@ -201,6 +201,27 @@ async def process_invoice(
         else:
             max_pages = max_pages_for_tier(tier)
 
+        # Strict blocking: if the effective flags disable core UK invoice features,
+        # deny processing to avoid running a degraded pipeline for tiers that
+        # should not have access. This enforces feature gating at the API edge.
+        flags = flags_for_tier(tier)
+        core_features_enabled = any([
+            bool(flags.get("enable_hmrc_validation")),
+            bool(flags.get("enable_mtd_transformation")),
+            bool(flags.get("enable_address_parsing")),
+        ])
+
+        if not core_features_enabled:
+            # Treat as a payment-required gating decision; clients should be
+            # instructed to upgrade to enable full UK invoice processing.
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail=(
+                    f"Your current plan ('{tier}') does not allow UK invoice processing. "
+                    "Upgrade to a paid tier to enable this feature."
+                ),
+            )
+
         if page_count > max_pages:
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
