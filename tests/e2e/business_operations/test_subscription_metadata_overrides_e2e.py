@@ -46,5 +46,5 @@ async def test_subscription_metadata_override_e2e(initialize_infrastructure, aut
     # 3) POST to process-invoice endpoint and expect a 402 due to page limit override
     resp = await client.post("/api/v1/pipeline/process-invoice", files=files)
     assert resp.status_code == 402
-    data = await resp.json()
+    data = resp.json()
     assert "Upgrade" in data.get("detail", "") or "allows max" in data.get("detail", "")
