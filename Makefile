@@ -101,7 +101,7 @@ test-compatibility: build test-up
 
 # One command to run everything
 .PHONY: test-all
-test-all: build test-up
+test-all: clean build test-up
 	@echo "=== Running all tests ==="
 	@echo "1. Integration tests (Python 3.11)..."
 	@docker-compose -f docker-compose.test.yml run --rm -e INTEGRATION_ONLY=true -e E2E_ONLY=false -e PERFORMANCE_ONLY=false -e UNIT_ONLY=false test-runner || echo "Integration tests failed"

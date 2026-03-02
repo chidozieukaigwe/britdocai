@@ -121,16 +121,18 @@ TEST_CONFIG = {
 VERIFICATION_LINK_RE = re.compile(r"https?://[^\s'\"<>]+/(?:api/auth/verify-email|verify-email)\?token=[A-Za-z0-9._%-]+")
 
 
-async def fetch_verification_link_for_email(email: str, timeout: int = 30, poll_interval: float = 1.0):
+async def fetch_verification_link_for_email(email: str, timeout: int = 120, poll_interval: float = 1.0):
     """Poll mail capture API for an outgoing verification email for `email`.
     Prefer MailDev API (common in the test stack); do not use MailHog.
     Returns the first verification link found or None on timeout.
     """
     maildev_api = os.environ.get("MAILDEV_API_URL", "http://maildev:1080")
+    # Give MailDev more time in slow CI environments
     deadline = asyncio.get_event_loop().time() + timeout
     async with httpx.AsyncClient(timeout=5.0) as client:
         while asyncio.get_event_loop().time() < deadline:
             try:
+                logger.debug("Polling MailDev for verification email for %s", email)
                 # Try MailDev API first (preferred in our Docker test stack)
                 try:
                     md_resp = await client.get(f"{maildev_api}/email")
@@ -196,9 +198,30 @@ async def test_mongodb_client(test_config):
 
     yield db
 
-    # Cleanup
-    await client.drop_database(test_config["mongodb_db"])
-    client.close()
+    # Cleanup: drop database with retry to avoid transient
+    # 'DatabaseDropPending' errors when Mongo is still finalizing
+    import time
+    from pymongo.errors import OperationFailure
+
+    max_attempts = 30
+    for attempt in range(1, max_attempts + 1):
+        try:
+            await client.drop_database(test_config["mongodb_db"])
+            break
+        except Exception as e:
+            # motor wraps pymongo exceptions; check code when available
+            code = getattr(e, 'code', None)
+            if isinstance(e, OperationFailure) or code == 215:
+                if attempt == max_attempts:
+                    raise
+                await asyncio.sleep(1)
+                continue
+            # Not a transient drop-in-progress error; re-raise
+            raise
+    try:
+        client.close()
+    except Exception:
+        pass
 
 
 @pytest.fixture(scope="session")

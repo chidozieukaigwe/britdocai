@@ -144,7 +144,7 @@ async def test_full_pipeline_real_services(
 
     # 1) Try MailDev-captured email first (MailDev is the canonical test capture service)
     try:
-        verification_link = await fetch_verification_link_for_email(test_email, timeout=30)
+        verification_link = await fetch_verification_link_for_email(test_email, timeout=120)
     except Exception:
         verification_link = None
 
@@ -582,7 +582,7 @@ async def test_complete_invoice_processing_flow(
 
     # Step 2: Verify email via MailDev (canonical verification source for TRUE_E2E)
     try:
-        verification_link = await fetch_verification_link_for_email(test_email, timeout=30)
+        verification_link = await fetch_verification_link_for_email(test_email, timeout=120)
     except Exception:
         verification_link = None
 
@@ -839,7 +839,7 @@ async def test_consolidated_response_structure_validation(
 
     # Step 2: Verify email via MailDev (canonical verification source for TRUE_E2E)
     try:
-        verification_link = await fetch_verification_link_for_email(test_email, timeout=30)
+        verification_link = await fetch_verification_link_for_email(test_email, timeout=120)
     except Exception:
         verification_link = None
 
