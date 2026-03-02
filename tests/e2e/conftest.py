@@ -13,6 +13,9 @@ import tempfile
 import os
 import uuid
 from datetime import datetime, timedelta
+import io
+from reportlab.pdfgen import canvas
+from reportlab.lib.pagesizes import A4
 try:
     import jwt as _pyjwt
 
@@ -167,6 +170,28 @@ async def fetch_verification_link_for_email(email: str, timeout: int = 30, poll_
                 pass
             await asyncio.sleep(poll_interval)
     return None
+
+
+def sample_pdf_bytes(pages: int = 1) -> bytes:
+    """Generate a simple multi-page PDF for tests.
+
+    Mirrors the style of other helpers in `tests/e2e/utils/invoice_generator.py`
+    but allows creating an arbitrary number of plain pages for page-count testing.
+    """
+    buffer = io.BytesIO()
+    c = canvas.Canvas(buffer, pagesize=A4)
+    width, height = A4
+
+    for i in range(max(1, int(pages))):
+        c.setFont("Helvetica-Bold", 18)
+        c.drawString(72, height - 72, f"Test PDF - Page {i + 1}")
+        c.setFont("Helvetica", 12)
+        c.drawString(72, height - 100, "This is a generated test page for E2E metrics and gating tests.")
+        c.showPage()
+
+    c.save()
+    buffer.seek(0)
+    return buffer.read()
 
 
 @pytest.fixture(scope="session")

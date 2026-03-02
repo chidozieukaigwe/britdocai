@@ -164,7 +164,14 @@ class MonitoringInitializer(ComponentInitializer):
         """Setup metrics collection"""
         try:
             # Initialize Prometheus metrics if needed
-            # This is a placeholder - you'd integrate with prometheus_client
+            # Importing the metrics module registers any counters/gauges with the global registry
+            try:
+                import prometheus_client as _prom
+                # Import our application metrics so counters are registered
+                import ocr_engine.metrics.feature_gating as _fg  # noqa: F401
+                logger.info("Prometheus client available and feature_gating metrics registered")
+            except Exception as e:
+                logger.warning(f"Prometheus client not initialized or metrics import failed: {e}")
 
             logger.info("Metrics system initialized")
             return True

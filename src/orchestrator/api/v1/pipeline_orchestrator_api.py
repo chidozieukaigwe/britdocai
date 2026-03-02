@@ -25,6 +25,7 @@ from business_operations.services.subscription_service import SubscriptionServic
 from business_operations.services.tier_resolver import resolve_user_tier
 from business_operations.services.feature_policy import flags_for_tier, max_pages_for_tier
 from uk_invoice_processing.services.uk_invoice_processing_service import UKInvoiceProcessingService
+from ocr_engine.metrics.feature_gating import feature_gating_block_total
 
 # User management imports
 from user_management.auth.auth import get_current_user, get_current_active_user
@@ -202,6 +203,12 @@ async def process_invoice(
             max_pages = max_pages_for_tier(tier)
 
         if page_count > max_pages:
+            # Increment Prometheus counter for gating events (defensive: swallow metric errors)
+            try:
+                feature_gating_block_total.labels(tier=tier, reason="page_count_exceeds_tier_limit").inc()
+            except Exception:
+                logger.debug("Failed to increment feature gating metric", exc_info=True)
+
             logger.info(
                 "Feature gating: document blocked due to tier page limit",
                 extra={
