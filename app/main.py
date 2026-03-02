@@ -18,6 +18,7 @@ from app.middleware.auth_middleware import auth_middleware
 # routes
 from user_management.api.v1 import auth
 from orchestrator.api.v1 import pipeline_orchestrator_api
+from orchestrator.api.v1 import features_api
 from business_operations.api.v1 import business_operations as business_operations_api
 from business_operations.api.v1.admin_billing import router as admin_billing_router
 
@@ -155,6 +156,12 @@ app.include_router(
     pipeline_orchestrator_api.router,
     prefix="/api/v1/pipeline",
     tags=["pipeline_orchestrator"],
+)
+
+app.include_router(
+    features_api.router,
+    prefix="/api/v1",
+    tags=["features"],
 )
 
 # Business operations router (billing, usage)

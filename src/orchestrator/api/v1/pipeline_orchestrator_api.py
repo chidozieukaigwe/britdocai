@@ -202,6 +202,17 @@ async def process_invoice(
             max_pages = max_pages_for_tier(tier)
 
         if page_count > max_pages:
+            logger.info(
+                "Feature gating: document blocked due to tier page limit",
+                extra={
+                    "action": "feature_block",
+                    "reason": "page_count_exceeds_tier_limit",
+                    "user_id": getattr(current_user, "id", None),
+                    "tier": tier,
+                    "page_count": page_count,
+                    "max_pages_allowed": max_pages,
+                },
+            )
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
                 detail=f"Document has {page_count} pages; {tier} tier allows max {max_pages} pages. Upgrade to continue.",
