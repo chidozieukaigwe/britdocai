@@ -11,11 +11,13 @@ from botocore.client import Config as AWSConfig
 # Load environment variables
 load_dotenv()
 
+
 class Environment(str, Enum):
     DEVELOPMENT = "development"
     STAGING = "staging"
     PRODUCTION = "production"
     TESTING = "testing"
+
 
 class CloudProvider(str, Enum):
     AWS = "aws"
@@ -70,7 +72,8 @@ class StorageConfig(BaseModel):
         default_factory=lambda: os.getenv("STORAGE_BASE_PATH", "documents")
     )
     max_file_size_mb: int = Field(
-        default_factory=lambda: int(os.getenv("STORAGE_MAX_FILE_SIZE_MB", "100"))
+        default_factory=lambda: int(
+            os.getenv("STORAGE_MAX_FILE_SIZE_MB", "100"))
     )
     allowed_extensions: List[str] = Field(
         default_factory=lambda: os.getenv(
@@ -79,10 +82,12 @@ class StorageConfig(BaseModel):
         ).split(",")
     )
     presigned_url_expiry: int = Field(
-        default_factory=lambda: int(os.getenv("STORAGE_PRESIGNED_URL_EXPIRY", "3600"))
+        default_factory=lambda: int(
+            os.getenv("STORAGE_PRESIGNED_URL_EXPIRY", "3600"))
     )
     enable_multipart_uploads: bool = Field(
-        default_factory=lambda: os.getenv("STORAGE_ENABLE_MULTIPART_UPLOADS", "true").lower() == "true"
+        default_factory=lambda: os.getenv(
+            "STORAGE_ENABLE_MULTIPART_UPLOADS", "true").lower() == "true"
     )
     chunk_size_mb: int = Field(
         default_factory=lambda: int(os.getenv("STORAGE_CHUNK_SIZE_MB", "5"))
@@ -129,17 +134,22 @@ class StorageConfig(BaseModel):
                 config=AWSConfig(signature_version='s3v4')
             )
         else:
-            raise NotImplementedError(f"Provider {self.provider} not implemented")
+            raise NotImplementedError(
+                f"Provider {self.provider} not implemented")
 
 
 class DatabaseConfig(BaseModel):
     """MongoDB configuration"""
 
     uri: str = Field(default_factory=lambda: os.getenv("MONGODB_URI", ""))
-    database_name: str = Field(default_factory=lambda: os.getenv("MONGODB_DB", "ocr_mvp"))
-    max_pool_size: int = Field(default_factory=lambda: int(os.getenv("MONGODB_MAX_POOL_SIZE", "100")))
-    min_pool_size: int = Field(default_factory=lambda: int(os.getenv("MONGODB_MIN_POOL_SIZE", "10")))
-    max_idle_time_ms: int = Field(default_factory=lambda: int(os.getenv("MONGODB_MAX_IDLE_TIME_MS", "30000")))
+    database_name: str = Field(
+        default_factory=lambda: os.getenv("MONGODB_DB", "ocr_mvp"))
+    max_pool_size: int = Field(default_factory=lambda: int(
+        os.getenv("MONGODB_MAX_POOL_SIZE", "100")))
+    min_pool_size: int = Field(default_factory=lambda: int(
+        os.getenv("MONGODB_MIN_POOL_SIZE", "10")))
+    max_idle_time_ms: int = Field(default_factory=lambda: int(
+        os.getenv("MONGODB_MAX_IDLE_TIME_MS", "30000")))
 
     model_config = ConfigDict(extra="ignore")
 
@@ -148,7 +158,8 @@ class DatabaseConfig(BaseModel):
         if not v:
             raise ValueError("MongoDB URI is required")
         if not v.startswith(('mongodb://', 'mongodb+srv://')):
-            raise ValueError('MongoDB URI must start with mongodb:// or mongodb+srv://')
+            raise ValueError(
+                'MongoDB URI must start with mongodb:// or mongodb+srv://')
         return v
 
 
@@ -156,11 +167,16 @@ class CacheConfig(BaseModel):
     """Redis cache configuration"""
 
     url: str = Field(default_factory=lambda: os.getenv("REDIS_URL", ""))
-    default_ttl: int = Field(default_factory=lambda: int(os.getenv("REDIS_TTL", "3600")))
-    key_prefix: str = Field(default_factory=lambda: os.getenv("REDIS_KEY_PREFIX", "ocr_mvp:"))
-    max_connections: int = Field(default_factory=lambda: int(os.getenv("REDIS_MAX_CONNECTIONS", "50")))
-    redis_password: str = Field(default_factory=lambda: os.getenv("REDIS_PASSWORD", ""))
-    redis_username: str = Field(default_factory=lambda : os.getenv("REDIS_USERNAME", ""))
+    default_ttl: int = Field(default_factory=lambda: int(
+        os.getenv("REDIS_TTL", "3600")))
+    key_prefix: str = Field(default_factory=lambda: os.getenv(
+        "REDIS_KEY_PREFIX", "ocr_mvp:"))
+    max_connections: int = Field(default_factory=lambda: int(
+        os.getenv("REDIS_MAX_CONNECTIONS", "50")))
+    redis_password: str = Field(
+        default_factory=lambda: os.getenv("REDIS_PASSWORD", ""))
+    redis_username: str = Field(
+        default_factory=lambda: os.getenv("REDIS_USERNAME", ""))
 
     model_config = ConfigDict(extra="ignore")
 
@@ -177,15 +193,22 @@ class OCRConfig(BaseModel):
     """OCR processing configuration"""
 
     tesseract_languages: List[str] = Field(
-        default_factory=lambda: os.getenv("TESSERACT_LANGUAGES", "deu,eng").split(",")
+        default_factory=lambda: os.getenv(
+            "TESSERACT_LANGUAGES", "deu,eng").split(",")
     )
-    tesseract_timeout: int = Field(default_factory=lambda: int(os.getenv("TESSERACT_TIMEOUT", "30")))
-    tessdata_prefix: Optional[str] = Field(default_factory=lambda: os.getenv("TESSDATA_PREFIX"))
-    tesseract_psm: int = Field(default_factory=lambda: int(os.getenv("TESSERACT_PSM", "4")))
-    tesseract_oem: int = Field(default_factory=lambda: int(os.getenv("TESSERACT_OEM", "3")))
-    batch_size: int = Field(default_factory=lambda: int(os.getenv("OCR_BATCH_SIZE", "100")))
+    tesseract_timeout: int = Field(default_factory=lambda: int(
+        os.getenv("TESSERACT_TIMEOUT", "30")))
+    tessdata_prefix: Optional[str] = Field(
+        default_factory=lambda: os.getenv("TESSDATA_PREFIX"))
+    tesseract_psm: int = Field(
+        default_factory=lambda: int(os.getenv("TESSERACT_PSM", "4")))
+    tesseract_oem: int = Field(
+        default_factory=lambda: int(os.getenv("TESSERACT_OEM", "3")))
+    batch_size: int = Field(default_factory=lambda: int(
+        os.getenv("OCR_BATCH_SIZE", "100")))
     max_concurrent_processes: int = Field(
-        default_factory=lambda: int(os.getenv("OCR_MAX_CONCURRENT_PROCESSES", "4"))
+        default_factory=lambda: int(
+            os.getenv("OCR_MAX_CONCURRENT_PROCESSES", "4"))
     )
 
     model_config = ConfigDict(extra="ignore")
@@ -199,29 +222,41 @@ class APIConfig(BaseModel):
     cors_origins: List[str] = Field(
         default_factory=lambda: os.getenv("CORS_ORIGINS", "*").split(",")
     )
-    token_expire_minutes: int = Field(default_factory=lambda: int(os.getenv("TOKEN_EXPIRE_MINUTES", "1440")))
-    refresh_token_expire_days : int = Field(default_factory=lambda : int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "7")))
+    token_expire_minutes: int = Field(default_factory=lambda: int(
+        os.getenv("TOKEN_EXPIRE_MINUTES", "1440")))
+    refresh_token_expire_days: int = Field(
+        default_factory=lambda: int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "7")))
     rate_limit_per_minute: int = Field(
         default_factory=lambda: int(os.getenv("RATE_LIMIT_PER_MINUTE", "100"))
     )
-    api_key_header: Optional[str] = Field(default_factory=lambda: os.getenv("API_KEY_HEADER"))
-    algorithm: str = Field(default_factory=lambda: os.getenv("API_TOKEN_ALGORITHM", "HS256"))
+    api_key_header: Optional[str] = Field(
+        default_factory=lambda: os.getenv("API_KEY_HEADER"))
+    algorithm: str = Field(default_factory=lambda: os.getenv(
+        "API_TOKEN_ALGORITHM", "HS256"))
 
     model_config = ConfigDict(extra="ignore")
 
 
 class MonitoringConfig(BaseModel):
     """Monitoring and logging configuration"""
-    sentry_dsn: Optional[str] = Field(default_factory=lambda: os.getenv("SENTRY_DSN"))
-    log_level: str = Field(default_factory=lambda: os.getenv("LOG_LEVEL", "INFO").upper())
-    enable_metrics: bool = Field(default_factory=lambda: os.getenv("ENABLE_METRICS", "true").lower() == "true")
-    metrics_port: int = Field(default_factory=lambda: int(os.getenv("METRICS_PORT", "9090")))
+    sentry_dsn: Optional[str] = Field(
+        default_factory=lambda: os.getenv("SENTRY_DSN"))
+    log_level: str = Field(
+        default_factory=lambda: os.getenv("LOG_LEVEL", "INFO").upper())
+    enable_metrics: bool = Field(default_factory=lambda: os.getenv(
+        "ENABLE_METRICS", "true").lower() == "true")
+    metrics_port: int = Field(default_factory=lambda: int(
+        os.getenv("METRICS_PORT", "9090")))
     enable_json_logging: bool = Field(
-        default_factory=lambda: os.getenv("ENABLE_JSON_LOGGING", "false").lower() == "true"
+        default_factory=lambda: os.getenv(
+            "ENABLE_JSON_LOGGING", "false").lower() == "true"
     )
-    log_file: Optional[str] = Field(default_factory=lambda: os.getenv("LOG_FILE"))
-    log_rotation_size: int = Field(default_factory=lambda: int(os.getenv("LOG_ROTATION_SIZE", "10485760")))
-    log_backup_count: int = Field(default_factory=lambda: int(os.getenv("LOG_BACKUP_COUNT", "5")))
+    log_file: Optional[str] = Field(
+        default_factory=lambda: os.getenv("LOG_FILE"))
+    log_rotation_size: int = Field(default_factory=lambda: int(
+        os.getenv("LOG_ROTATION_SIZE", "10485760")))
+    log_backup_count: int = Field(
+        default_factory=lambda: int(os.getenv("LOG_BACKUP_COUNT", "5")))
 
     model_config = ConfigDict(extra="ignore")
 
@@ -232,34 +267,52 @@ class MonitoringConfig(BaseModel):
             raise ValueError(f'Log level must be one of {valid_levels}')
         return v.upper()
 
+
 class AuditComplianceConfig(BaseModel):
     """Compliance configuration"""
-    data_retention_days: int = Field(default_factory=lambda : int(os.getenv("COMPLIANCE_RETENTION_DAYS", "30")))
-    gdpr_compliance_enabled: bool = Field(default_factory=lambda: os.getenv("GDPR_COMPLIANCE_ENABLED", "true").lower() == "true")
-    auto_delete_expired_data: bool = Field(default_factory=lambda: os.getenv("AUTODELETE_EXPIRED_DATA", "true").lower() == "true")
-    audit_log_retention_days: int = Field(default_factory=lambda: int(os.getenv("AUDIT_LOG_RETENTION_DAYS", "365")))
-    log_sensitive_actions: bool = Field(default_factory=lambda: os.getenv("LOG_SENSITIVE_ACTIONS", "true").lower() == "true")
+    data_retention_days: int = Field(default_factory=lambda: int(
+        os.getenv("COMPLIANCE_RETENTION_DAYS", "30")))
+    gdpr_compliance_enabled: bool = Field(default_factory=lambda: os.getenv(
+        "GDPR_COMPLIANCE_ENABLED", "true").lower() == "true")
+    auto_delete_expired_data: bool = Field(default_factory=lambda: os.getenv(
+        "AUTODELETE_EXPIRED_DATA", "true").lower() == "true")
+    audit_log_retention_days: int = Field(default_factory=lambda: int(
+        os.getenv("AUDIT_LOG_RETENTION_DAYS", "365")))
+    log_sensitive_actions: bool = Field(default_factory=lambda: os.getenv(
+        "LOG_SENSITIVE_ACTIONS", "true").lower() == "true")
 
 # Add to factory.py after MonitoringConfig class
+
+
 class EmailConfig(BaseModel):
     """Email service configuration"""
 
     # SMTP Configuration
-    smtp_host: str = Field(default_factory=lambda: os.getenv("SMTP_HOST", "smtp.gmail.com"))
-    smtp_port: int = Field(default_factory=lambda: int(os.getenv("SMTP_PORT", "587")))
-    smtp_username: str = Field(default_factory=lambda: os.getenv("SMTP_USERNAME", ""))
-    smtp_password: str = Field(default_factory=lambda: os.getenv("SMTP_PASSWORD", ""))
-    use_tls: bool = Field(default_factory=lambda: os.getenv("SMTP_USE_TLS", "true").lower() == "true")
-    use_ssl: bool = Field(default_factory=lambda: os.getenv("SMTP_USE_SSL", "false").lower() == "true")
+    smtp_host: str = Field(default_factory=lambda: os.getenv(
+        "SMTP_HOST", "smtp.gmail.com"))
+    smtp_port: int = Field(default_factory=lambda: int(
+        os.getenv("SMTP_PORT", "587")))
+    smtp_username: str = Field(
+        default_factory=lambda: os.getenv("SMTP_USERNAME", ""))
+    smtp_password: str = Field(
+        default_factory=lambda: os.getenv("SMTP_PASSWORD", ""))
+    use_tls: bool = Field(default_factory=lambda: os.getenv(
+        "SMTP_USE_TLS", "true").lower() == "true")
+    use_ssl: bool = Field(default_factory=lambda: os.getenv(
+        "SMTP_USE_SSL", "false").lower() == "true")
 
     # Email Content
-    from_email: str = Field(default_factory=lambda: os.getenv("FROM_EMAIL", "noreply@yourdomain.com"))
-    from_name: str = Field(default_factory=lambda: os.getenv("FROM_NAME", "OCR MVP Service"))
-    support_email: str = Field(default_factory=lambda: os.getenv("SUPPORT_EMAIL", "support@yourdomain.com"))
+    from_email: str = Field(default_factory=lambda: os.getenv(
+        "FROM_EMAIL", "noreply@yourdomain.com"))
+    from_name: str = Field(default_factory=lambda: os.getenv(
+        "FROM_NAME", "OCR MVP Service"))
+    support_email: str = Field(default_factory=lambda: os.getenv(
+        "SUPPORT_EMAIL", "support@yourdomain.com"))
 
     # MailDev Configuration
     maildev_enabled: bool = Field(
-        default_factory=lambda: os.getenv("MAILDEV_ENABLED", "true").lower() == "true"
+        default_factory=lambda: os.getenv(
+            "MAILDEV_ENABLED", "true").lower() == "true"
     )
     maildev_web_port: int = Field(
         default_factory=lambda: int(os.getenv("MAILDEV_WEB_PORT", "1080"))
@@ -270,23 +323,28 @@ class EmailConfig(BaseModel):
 
     # Templates
     email_templates_dir: str = Field(
-        default_factory=lambda: os.getenv("EMAIL_TEMPLATES_DIR", "templates/emails")
+        default_factory=lambda: os.getenv(
+            "EMAIL_TEMPLATES_DIR", "templates/emails")
     )
 
     # Features
     email_verification_enabled: bool = Field(
-        default_factory=lambda: os.getenv("EMAIL_VERIFICATION_ENABLED", "true").lower() == "true"
+        default_factory=lambda: os.getenv(
+            "EMAIL_VERIFICATION_ENABLED", "true").lower() == "true"
     )
     password_reset_enabled: bool = Field(
-        default_factory=lambda: os.getenv("PASSWORD_RESET_ENABLED", "true").lower() == "true"
+        default_factory=lambda: os.getenv(
+            "PASSWORD_RESET_ENABLED", "true").lower() == "true"
     )
 
     # Rate limiting
-    emails_per_hour: int = Field(default_factory=lambda: int(os.getenv("EMAILS_PER_HOUR", "100")))
+    emails_per_hour: int = Field(default_factory=lambda: int(
+        os.getenv("EMAILS_PER_HOUR", "100")))
 
     # Testing
     email_test_mode: bool = Field(
-        default_factory=lambda: os.getenv("EMAIL_TEST_MODE", "false").lower() == "true"
+        default_factory=lambda: os.getenv(
+            "EMAIL_TEST_MODE", "false").lower() == "true"
     )
     test_email_recipient: Optional[str] = Field(
         default_factory=lambda: os.getenv("TEST_EMAIL_RECIPIENT")
@@ -319,6 +377,7 @@ class EmailConfig(BaseModel):
             self.from_email
         ])
 
+
 class SpaCyModelConfig(BaseModel):
     """
     SpaCy Natural Language Processing Model Management Configuration
@@ -329,10 +388,12 @@ class SpaCyModelConfig(BaseModel):
 
     # Core functionality
     enabled: bool = Field(
-        default_factory=lambda: os.getenv("SPACY_ENABLED", "true").lower() in ("true", "1", "yes", "on")
+        default_factory=lambda: os.getenv(
+            "SPACY_ENABLED", "true").lower() in ("true", "1", "yes", "on")
     )
     auto_download: bool = Field(
-        default_factory=lambda: os.getenv("SPACY_AUTO_DOWNLOAD", "true").lower() in ("true", "1", "yes", "on")
+        default_factory=lambda: os.getenv(
+            "SPACY_AUTO_DOWNLOAD", "true").lower() in ("true", "1", "yes", "on")
     )
 
     # Model selection and warmup
@@ -358,12 +419,14 @@ class SpaCyModelConfig(BaseModel):
     )
     # Performance and timeouts
     warmup_timeout_seconds: int = Field(
-        default_factory=lambda: int(os.getenv("SPACY_WARMUP_TIMEOUT_SECONDS", "180"))
+        default_factory=lambda: int(
+            os.getenv("SPACY_WARMUP_TIMEOUT_SECONDS", "180"))
     )
 
     # Validation and compatibility
     validate_versions: bool = Field(
-        default_factory=lambda: os.getenv("SPACY_VALIDATE_VERSIONS", "true").lower() in ("true", "1", "yes", "on")
+        default_factory=lambda: os.getenv(
+            "SPACY_VALIDATE_VERSIONS", "true").lower() in ("true", "1", "yes", "on")
     )
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True)
@@ -411,7 +474,8 @@ class SpaCyModelConfig(BaseModel):
 class VirusScannerConfig(BaseModel):
     """Virus scanner configuration"""
     enabled: bool = Field(
-        default_factory=lambda: os.getenv("VIRUS_SCANNER_ENABLED", "true").lower() in ("true", "1", "yes", "on")
+        default_factory=lambda: os.getenv(
+            "VIRUS_SCANNER_ENABLED", "true").lower() in ("true", "1", "yes", "on")
     )
     scanner_path: str = Field(
         default_factory=lambda: os.getenv("CLAMAV_PATH", "/usr/bin/clamscan")
@@ -421,15 +485,18 @@ class VirusScannerConfig(BaseModel):
         default_factory=lambda: int(os.getenv("VIRUS_SCAN_TIMEOUT", "30"))
     )
 
+
 class PipelineOrchestratorConfig(BaseModel):
     """
     Pipeline Orchestrator Configuration
     """
     enabled_review_queue: bool = Field(
-        default_factory=lambda: os.getenv("ENABLE_REVIEW_QUEUE", "false").lower() in ("false", "0", "no", "off")
+        default_factory=lambda: os.getenv(
+            "ENABLE_REVIEW_QUEUE", "false").lower() in ("false", "0", "no", "off")
     )
     enable_ml_training: bool = Field(
-        default_factory=lambda: os.getenv("ENABLE_ML_TRAINING", "false").lower() in ("false", "0", "no", "off")
+        default_factory=lambda: os.getenv(
+            "ENABLE_ML_TRAINING", "false").lower() in ("false", "0", "no", "off")
     )
     validation_profile: str = Field(
         default_factory=lambda: os.getenv("VALIDATION_PROFILE", "strict")
@@ -442,15 +509,18 @@ class PipelineOrchestratorConfig(BaseModel):
     ),
 
     enable_hmrc_validation: bool = Field(
-        default_factory=lambda: os.getenv("ENABLE_HMRC_VALIDATION", "true").lower() in ("true", "1", "yes", "on")
+        default_factory=lambda: os.getenv(
+            "ENABLE_HMRC_VALIDATION", "true").lower() in ("true", "1", "yes", "on")
     )
 
     enable_mtd_transformation: bool = Field(
-        default_factory=lambda: os.getenv("ENABLE_MTD_TRANSFORMATION", "true").lower() in ("true", "1", "yes", "on")
+        default_factory=lambda: os.getenv(
+            "ENABLE_MTD_TRANSFORMATION", "true").lower() in ("true", "1", "yes", "on")
     )
 
     enable_address_parsing: bool = Field(
-        default_factory=lambda: os.getenv("ENABLE_ADDRESS_PARSING", "true").lower() in ("true", "1", "yes", "on")
+        default_factory=lambda: os.getenv(
+            "ENABLE_ADDRESS_PARSING", "true").lower() in ("true", "1", "yes", "on")
     )
 
     uk_invoice_timeout: int = Field(
@@ -468,7 +538,8 @@ class BillingConfig(BaseModel):
     # API overage policy controls whether API overages are allowed or hard-limited.
     # Acceptable values: 'allow_overage'|'allow' or 'hard_limit'|'deny'
     api_overage_policy: str = Field(
-        default_factory=lambda: (os.getenv('API_OVERAGE_POLICY', 'allow_overage') or '').lower()
+        default_factory=lambda: (
+            os.getenv('API_OVERAGE_POLICY', 'allow_overage') or '').lower()
     )
 
     # Billing overage policy: only 'next_invoice' (deferred invoicing) is supported.
@@ -478,12 +549,14 @@ class BillingConfig(BaseModel):
 
     # Payment gateway selection (placeholder|stripe|<other>)
     payment_gateway: str = Field(
-        default_factory=lambda: (os.getenv('PAYMENT_GATEWAY', 'stripe') or '').lower()
+        default_factory=lambda: (
+            os.getenv('PAYMENT_GATEWAY', 'stripe') or '').lower()
     )
 
     # Billing feature toggle: enable/disable billing behavior and quota enforcement
     billing_enabled: bool = Field(
-        default_factory=lambda: os.getenv('BILLING_ENABLED', 'true').lower() in ('true', '1', 'yes', 'on')
+        default_factory=lambda: os.getenv(
+            'BILLING_ENABLED', 'true').lower() in ('true', '1', 'yes', 'on')
     )
 
     # Celery / worker configuration used by billing tasks (optional)
@@ -502,7 +575,8 @@ class BillingConfig(BaseModel):
         default_factory=lambda: int(os.getenv('BILLING_MAX_RETRIES', '3'))
     )
     billing_retry_backoff_seconds: int = Field(
-        default_factory=lambda: int(os.getenv('BILLING_RETRY_BACKOFF_SECONDS', '60'))
+        default_factory=lambda: int(
+            os.getenv('BILLING_RETRY_BACKOFF_SECONDS', '60'))
     )
 
     # Rate limit / tier map environment override (JSON string). Parsed elsewhere.
@@ -547,27 +621,40 @@ class AppConfig(BaseModel):
         )
     )
     debug: bool = Field(
-        default_factory=lambda: os.getenv("DEBUG", "false").lower() in ("true", "1", "yes", "on")
+        default_factory=lambda: os.getenv(
+            "DEBUG", "false").lower() in ("true", "1", "yes", "on")
     )
-    secret_key: str = Field(default_factory=lambda: os.getenv("SECRET_KEY", ""))
+    secret_key: str = Field(
+        default_factory=lambda: os.getenv("SECRET_KEY", ""))
 
     # Service URLs
-    api_url: str = Field(default_factory=lambda: os.getenv("API_URL", "http://localhost:8000"))
-    frontend_url: str = Field(default_factory=lambda: os.getenv("FRONTEND_URL", "http://localhost:3000"))
+    api_url: str = Field(default_factory=lambda: os.getenv(
+        "API_URL", "http://localhost:8000"))
+    frontend_url: str = Field(default_factory=lambda: os.getenv(
+        "FRONTEND_URL", "http://localhost:3000"))
 
     # Feature flags
     enable_cache: bool = Field(
-        default_factory=lambda: os.getenv("ENABLE_CACHE", "true").lower() in ("true", "1", "yes", "on")
+        default_factory=lambda: os.getenv(
+            "ENABLE_CACHE", "true").lower() in ("true", "1", "yes", "on")
     )
     enable_async_processing: bool = Field(
-        default_factory=lambda: os.getenv("ENABLE_ASYNC_PROCESSING", "true").lower() in ("true", "1", "yes", "on")
+        default_factory=lambda: os.getenv(
+            "ENABLE_ASYNC_PROCESSING", "true").lower() in ("true", "1", "yes", "on")
     )
     enable_webhook: bool = Field(
-        default_factory=lambda: os.getenv("ENABLE_WEBHOOK", "false").lower() in ("true", "1", "yes", "on")
+        default_factory=lambda: os.getenv(
+            "ENABLE_WEBHOOK", "false").lower() in ("true", "1", "yes", "on")
+    )
+    # Page-count gating feature flag (controls enforcement of per-tier/page limits)
+    enable_page_count_gating: bool = Field(
+        default_factory=lambda: os.getenv(
+            "ENABLE_PAGE_COUNT_GATING", "true").lower() in ("true", "1", "yes", "on")
     )
     # Billing feature flag - enable billing behavior and quota enforcement
     billing_enabled: bool = Field(
-        default_factory=lambda: os.getenv("BILLING_ENABLED", "true").lower() in ("true", "1", "yes", "on")
+        default_factory=lambda: os.getenv(
+            "BILLING_ENABLED", "true").lower() in ("true", "1", "yes", "on")
     )
 
     # Nested configurations
@@ -579,9 +666,9 @@ class AppConfig(BaseModel):
     monitoring: MonitoringConfig = Field(default_factory=MonitoringConfig)
     email: EmailConfig = Field(default_factory=EmailConfig)
     spacy_model: SpaCyModelConfig = Field(default_factory=SpaCyModelConfig)
-    virus_scanner: VirusScannerConfig = Field(default_factory=VirusScannerConfig)
+    virus_scanner: VirusScannerConfig = Field(
+        default_factory=VirusScannerConfig)
     billing: BillingConfig = Field(default_factory=BillingConfig)
-
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True)
 
@@ -640,5 +727,3 @@ def reload_config() -> AppConfig:
     global _config
     _config = AppConfig()
     return _config
-
-

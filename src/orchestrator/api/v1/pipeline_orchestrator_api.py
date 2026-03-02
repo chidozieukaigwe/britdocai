@@ -24,6 +24,7 @@ from ocr_engine.config.dependencies import get_pipeline_orchestrator, get_file_v
 from business_operations.services.subscription_service import SubscriptionService
 from business_operations.services.tier_resolver import resolve_user_tier
 from business_operations.services.feature_policy import flags_for_tier, max_pages_for_tier
+from ocr_engine.config.factory import get_config
 from uk_invoice_processing.services.uk_invoice_processing_service import UKInvoiceProcessingService
 from ocr_engine.metrics.feature_gating import feature_gating_block_total
 
@@ -72,7 +73,8 @@ class PipelinePermissionChecker:
 
         for perm in required_permissions:
             if perm not in user_permissions:
-                logger.warning(f"User {user.id} missing permission {perm.value}")
+                logger.warning(
+                    f"User {user.id} missing permission {perm.value}")
                 return False
         return True
 
@@ -83,7 +85,8 @@ class PipelinePermissionChecker:
 
         for perm in required_permissions:
             if perm not in user_permissions:
-                logger.warning(f"User {user.id} missing permission {perm.value}")
+                logger.warning(
+                    f"User {user.id} missing permission {perm.value}")
                 return False
         return True
 
@@ -95,7 +98,8 @@ class PipelinePermissionChecker:
             return Permission.DOCUMENT_READ_ALL in user_permissions
 
         if requested_user_id and requested_user_id != user.id:
-            logger.warning(f"User {user.id} attempted to access user {requested_user_id}'s data")
+            logger.warning(
+                f"User {user.id} attempted to access user {requested_user_id}'s data")
             return False
 
         return Permission.DOCUMENT_READ_OWN in user_permissions
@@ -109,8 +113,10 @@ async def process_invoice(
         current_user: UserDB = Depends(get_current_active_user),
         # Route-level quota dependency ensures an atomic reservation of 1 API credit for this processing request
         quota_ok: bool = Depends(require_api_quota),
-        orchestrator: PipelineOrchestrator = Depends(get_pipeline_orchestrator),
-        subscription_service: SubscriptionService = Depends(get_subscription_service),
+        orchestrator: PipelineOrchestrator = Depends(
+            get_pipeline_orchestrator),
+        subscription_service: SubscriptionService = Depends(
+            get_subscription_service),
 ):
     """
     Process a PDF invoice through the complete pipeline.
@@ -166,7 +172,8 @@ async def process_invoice(
         sanitized_filename = FilePathSanitizer.sanitize_filename(file.filename)
 
         # Create secure temp path
-        temp_path = FilePathSanitizer.create_secure_temp_path(sanitized_filename)
+        temp_path = FilePathSanitizer.create_secure_temp_path(
+            sanitized_filename)
 
         # Save uploaded file to secure location
         content = await file.read()
@@ -175,7 +182,8 @@ async def process_invoice(
             page_count = count_pdf_pages(content)
         except ValueError as e:
             logger.error(f"Failed to count PDF pages: {e}")
-            raise HTTPException(status_code=400, detail="Uploaded file is not a valid PDF")
+            raise HTTPException(
+                status_code=400, detail="Uploaded file is not a valid PDF")
 
         # --- Tier-based page-limit enforcement (feature gating) ---
         try:
@@ -202,12 +210,15 @@ async def process_invoice(
         else:
             max_pages = max_pages_for_tier(tier)
 
-        if page_count > max_pages:
+        # Check feature toggle: skip page-count gating if disabled in config
+        if get_config().enable_page_count_gating and page_count > max_pages:
             # Increment Prometheus counter for gating events (defensive: swallow metric errors)
             try:
-                feature_gating_block_total.labels(tier=tier, reason="page_count_exceeds_tier_limit").inc()
+                feature_gating_block_total.labels(
+                    tier=tier, reason="page_count_exceeds_tier_limit").inc()
             except Exception:
-                logger.debug("Failed to increment feature gating metric", exc_info=True)
+                logger.debug(
+                    "Failed to increment feature gating metric", exc_info=True)
 
             logger.info(
                 "Feature gating: document blocked due to tier page limit",
@@ -301,10 +312,12 @@ async def process_invoice(
 
             # For E2E tests, continue processing but log warning
             if "test" in os.environ.get("APP_ENV", "").lower():
-                logger.info(f"Continuing processing in test mode despite scan issue: {scan_reason}")
+                logger.info(
+                    f"Continuing processing in test mode despite scan issue: {scan_reason}")
             else:
                 # In production, consider stricter handling
-                logger.warning(f"Processing file with incomplete virus scan: {scan_reason}")
+                logger.warning(
+                    f"Processing file with incomplete virus scan: {scan_reason}")
 
         # Create job-specific temp directory
         job_temp_dir = Path(tempfile.gettempdir()) / f"ocr_jobs"
@@ -337,7 +350,8 @@ async def process_invoice(
             # Resilient fallback: if reservation failed due to missing quota seed or transient DB race,
             # attempt to seed quota_limits from the user's subscription and retry once. This keeps E2E
             # deterministic without relying on environment-specific bootstrapping.
-            logger.error(f"Quota reservation failed initially: {e}; attempting to seed quota limits and retry")
+            logger.error(
+                f"Quota reservation failed initially: {e}; attempting to seed quota limits and retry")
             try:
                 sub = await subscription_service.get_subscription(str(current_user.id))
                 if sub is not None:
@@ -345,7 +359,8 @@ async def process_invoice(
                     try:
                         await subscription_service.update_subscription(str(current_user.id), sub.tier, monthly_quota=sub.monthly_quota_documents, monthly_api_credits=sub.monthly_api_credits)
                     except Exception as se:
-                        logger.warning(f"Failed to seed quota_limits during fallback: {se}")
+                        logger.warning(
+                            f"Failed to seed quota_limits during fallback: {se}")
 
                     # Retry reservation once
                     try:
@@ -359,15 +374,19 @@ async def process_invoice(
                         raise
                     except Exception as re:
                         logger.error(f"Quota reservation retry failed: {re}")
-                        raise HTTPException(status_code=500, detail="Failed to reserve quota")
+                        raise HTTPException(
+                            status_code=500, detail="Failed to reserve quota")
                 else:
-                    logger.error("Quota reservation failed and no subscription found for user; aborting")
-                    raise HTTPException(status_code=500, detail="Failed to reserve quota")
+                    logger.error(
+                        "Quota reservation failed and no subscription found for user; aborting")
+                    raise HTTPException(
+                        status_code=500, detail="Failed to reserve quota")
             except HTTPException:
                 raise
             except Exception as ee:
                 logger.error(f"Unexpected error during quota fallback: {ee}")
-                raise HTTPException(status_code=500, detail="Failed to reserve quota")
+                raise HTTPException(
+                    status_code=500, detail="Failed to reserve quota")
 
         # Start pipeline processing with job-specific path
         try:
@@ -379,7 +398,8 @@ async def process_invoice(
             )
         except Exception as e:
             # Log full exception with stack trace for debugging failing E2E tests
-            logger.exception(f"Orchestrator failed to start processing for user {current_user.id}, file {sanitized_filename}: {e}")
+            logger.exception(
+                f"Orchestrator failed to start processing for user {current_user.id}, file {sanitized_filename}: {e}")
             raise
 
         # Add cleanup task for job_temp_path
@@ -423,14 +443,13 @@ async def process_invoice(
                 logger.error(f"Failed to clean up temp file {temp_path}: {e}")
 
 
-
-
 @router.get("/jobs/{job_id}/status")
 async def get_job_status(
         job_id: str,
         # Use non-strict current-user dependency to align with E2E test behavior
         current_user: UserDB = Depends(get_current_active_user),
-        orchestrator: PipelineOrchestrator = Depends(get_pipeline_orchestrator),
+        orchestrator: PipelineOrchestrator = Depends(
+            get_pipeline_orchestrator),
 ):
     """
     Get current status of a pipeline job.
@@ -473,11 +492,13 @@ async def get_job_status(
         logger.error(f"Failed to get job status: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @router.get("/jobs/{job_id}/result")
 async def get_job_result(
         job_id: str,
         current_user: UserDB = Depends(get_current_active_user),
-        orchestrator: PipelineOrchestrator = Depends(get_pipeline_orchestrator),
+        orchestrator: PipelineOrchestrator = Depends(
+            get_pipeline_orchestrator),
 ):
     """
     Get final result of a completed pipeline job.
@@ -534,10 +555,12 @@ async def get_job_result(
         logger.error(f"Failed to get job result: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @router.get("/health")
 async def health_check():
     """Health check."""
     return JSONResponse({"status": "healthy", "service": "britdocai"})
+
 
 def serialize_for_json(obj: Any) -> Any:
     """Recursively serialize objects for JSON response."""
@@ -549,4 +572,3 @@ def serialize_for_json(obj: Any) -> Any:
         return [serialize_for_json(item) for item in obj]
     else:
         return obj
-
