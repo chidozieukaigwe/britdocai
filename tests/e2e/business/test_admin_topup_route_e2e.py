@@ -10,7 +10,7 @@ pytestmark = pytest.mark.e2e
 
 @pytest.mark.e2e
 @pytest.mark.asyncio
-async def test_admin_topup_route_http(test_mongodb_client, initialize_infrastructure):
+async def test_admin_topup_route_http(test_mongodb_client, initialize_infrastructure, monkeypatch):
     # Import the admin router
     from business_operations.api.v1 import admin_billing
     from user_management.models.user_models import UserDB
@@ -26,11 +26,11 @@ async def test_admin_topup_route_http(test_mongodb_client, initialize_infrastruc
         user.role = SimpleNamespace(value='ADMIN')
         return user
 
-    app.dependency_overrides[admin_billing.get_current_user] = fake_get_current_user if hasattr(admin_billing, 'get_current_user') else fake_get_current_user
+    app.dependency_overrides[admin_billing.get_current_user] = fake_get_current_user if hasattr(
+        admin_billing, 'get_current_user') else fake_get_current_user
 
-    # Ensure INTERNAL_API_TOKEN expected header value and set it for the test
-    import os
-    os.environ['INTERNAL_API_TOKEN'] = 'your_internal_api_token_here'
+    # Ensure INTERNAL_API_TOKEN expected header value for this test only.
+    monkeypatch.setenv('INTERNAL_API_TOKEN', 'your_internal_api_token_here')
     headers = {"X-INTERNAL-TOKEN": "your_internal_api_token_here"}
 
     # Create target user and subscription in test DB
@@ -59,4 +59,3 @@ async def test_admin_topup_route_http(test_mongodb_client, initialize_infrastruc
 
     sub = await test_mongodb_client.subscriptions.find_one({"user_id": target_id})
     assert sub.get('monthly_api_credits', 0) >= 5
-
