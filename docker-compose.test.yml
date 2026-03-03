@@ -47,7 +47,7 @@ services:
       - PAYMENT_GATEWAY=stripe
       - STRIPE_SECRET_KEY=sk_test_51T27myEs99GiAHctwzX4yzHXx0wsqHDX5YAGDFYcniDsY5zWsCM3VyB7gJByD98GghapgjQyMjPwam4SbiDscFcy00DnL0VJwR
       - STRIPE_WEBHOOK_SECRET=whsec_test
-      - INTERNAL_API_TOKEN=test_internal_api_token
+      - INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN:-test_internal_api_token}
       - CLAMD_HOST=clamd:3310
       - SMTP_PORT=1025
       - SMTP_HOST=maildev
@@ -115,7 +115,7 @@ services:
       - EMAIL_TEST_MODE=true
       - EMAIL_VERIFICATION_ENABLED=true
       - DISABLE_EMAIL_VERIFICATION=false
-      - INTERNAL_API_TOKEN=test_internal_api_token
+      - INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN:-test_internal_api_token}
       # Test runner specific
       - PYTEST_MARKERS=integration,unit,docker,slow,e2e,performance
       - INTEGRATION_ONLY=true
@@ -375,7 +375,7 @@ services:
       - CELERY_TASK_SERIALIZER=json
       - CELERY_RESULT_SERIALIZER=json
       - CELERY_TIMEZONE=UTC
-      - INTERNAL_API_TOKEN=test_internal_api_token
+      - INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN:-test_internal_api_token}
       - PYTHONPATH=/app/src
       - AUTH_MIDDLEWARE_WHITELIST=/api/
     networks:
