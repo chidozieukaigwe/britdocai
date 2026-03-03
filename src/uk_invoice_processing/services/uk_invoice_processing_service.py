@@ -8,7 +8,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Dict, List, Optional, Any, Tuple
+from typing import Dict, List, Optional, Any, Tuple, Callable
 import pandas as pd
 import re
 from cachetools import TTLCache
@@ -73,6 +73,11 @@ class UKInvoiceProcessingService:
 
         logger.info(
             f"UK Invoice Processing Service initialized with timeout: {performance_timeout}s")
+
+        # Optional hook for recording blocked attempts (tests / audit)
+        # Signature: async def hook(event: Dict[str, Any]) -> None  OR sync def
+        self.blocked_audit_hook: Optional[Callable[[
+            Dict[str, Any]], Any]] = None
 
     # Update the process_uk_invoice method to handle document engine data formats
 
@@ -154,6 +159,20 @@ class UKInvoiceProcessingService:
 
                     logger.info(
                         f"Feature gating (central): blocking job {job_context.get('job_id')} for user {user_id} - pages={page_count}, max={max_pages}")
+
+                    # Attempt to record audit/event for blocked attempt
+                    try:
+                        await self._maybe_call_audit_hook({
+                            'job_id': job_context.get('job_id'),
+                            'user_id': user_id,
+                            'tier': tier,
+                            'page_count': page_count,
+                            'max_pages_allowed': max_pages,
+                            'reason': 'page_count_exceeds_tier_limit',
+                        })
+                    except Exception:
+                        logger.debug(
+                            "Blocked-audit hook failed", exc_info=True)
 
                     return {
                         'status': 'error',
@@ -304,6 +323,20 @@ class UKInvoiceProcessingService:
                             "max_pages_allowed": max_pages,
                         },
                     )
+                    # Attempt to record audit/event for blocked attempt, then raise
+                    try:
+                        await self._maybe_call_audit_hook({
+                            'job_id': job_id,
+                            'user_id': user_id,
+                            'tier': tier,
+                            'page_count': page_count,
+                            'max_pages_allowed': max_pages,
+                            'reason': 'page_count_exceeds_tier_limit',
+                        })
+                    except Exception:
+                        logger.debug(
+                            "Blocked-audit hook failed", exc_info=True)
+
                     raise ValueError(
                         f"Document has {page_count} pages; {tier} tier allows max {max_pages} pages")
         except Exception:
@@ -354,6 +387,19 @@ class UKInvoiceProcessingService:
         return self._prepare_final_result(
             enhanced_data, raw_text, job_context, original_pdf_path
         )
+
+    async def _maybe_call_audit_hook(self, event: Dict[str, Any]) -> None:
+        """Call configured audit hook if present. Accepts sync or async callables."""
+        if not self.blocked_audit_hook:
+            return
+
+        try:
+            result = self.blocked_audit_hook(event)
+            if asyncio.iscoroutine(result):
+                await result
+        except Exception as e:
+            # Do not allow audit hook failures to interrupt processing
+            logger.debug(f"Audit hook raised an exception: {e}", exc_info=True)
 
     async def _fast_extraction(
             self,
@@ -694,6 +740,16 @@ class UKInvoiceProcessingService:
         result = consolidated_response.to_dict()
 
         # Preserve the minimal-specific fields for compatibility
+        # Ensure a stable top-level status key for callers/tests
+        result['status'] = 'minimal'
+        # Provide legacy `data` key for compatibility with older callers/tests
+        try:
+            result['data'] = {
+                'invoice': result.get('invoice'),
+                'metadata': result.get('metadata')
+            }
+        except Exception:
+            result['data'] = {}
         result['raw_text'] = raw_text[:1000]
         result['processing_metrics'] = {
             'minimal_data_only': True,
@@ -812,6 +868,9 @@ class UKInvoiceProcessingService:
 
         # Convert to dictionary
         result_dict = consolidated_response.to_dict()
+
+        # Expose stable top-level status for callers/tests
+        result_dict['status'] = 'success'
 
         # Add legacy compatibility marker
         result_dict['response_format'] = 'consolidated_v3'
