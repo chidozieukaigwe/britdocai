@@ -19,9 +19,16 @@ from uk_invoice_processing.models.models import UKInvoiceData, InvoiceLineItem, 
     UKInvoiceResponse
 from uk_invoice_processing.transformers.mtd_data_transformer import MTDDataTransformer
 from uk_invoice_processing.validators.validators import HMRCValidator, UKAddressParser
+from ocr_engine.metrics.feature_gating import feature_gating_block_total
+from ocr_engine.config.factory import get_config
+from business_operations.services.subscription_service import SubscriptionService
+from business_operations.services.feature_policy import max_pages_for_tier
+from business_operations.services.subscription_service import SubscriptionService
+from business_operations.services.feature_policy import max_pages_for_tier
+from ocr_engine.metrics.feature_gating import feature_gating_block_total
+from ocr_engine.config.factory import get_config
 
 logger = logging.getLogger(__name__)
-
 
 
 class UKInvoiceProcessingService:
@@ -59,10 +66,13 @@ class UKInvoiceProcessingService:
 
         # Initialize caches
         self.vat_number_cache = TTLCache(maxsize=1000, ttl=cache_ttl)
-        self.postcode_cache = TTLCache(maxsize=5000, ttl=cache_ttl * 2)  # Longer cache for postcodes
-        self.company_cache = TTLCache(maxsize=100, ttl=cache_ttl * 12)  # 1 hour cache
+        # Longer cache for postcodes
+        self.postcode_cache = TTLCache(maxsize=5000, ttl=cache_ttl * 2)
+        self.company_cache = TTLCache(
+            maxsize=100, ttl=cache_ttl * 12)  # 1 hour cache
 
-        logger.info(f"UK Invoice Processing Service initialized with timeout: {performance_timeout}s")
+        logger.info(
+            f"UK Invoice Processing Service initialized with timeout: {performance_timeout}s")
 
     # Update the process_uk_invoice method to handle document engine data formats
 
@@ -90,6 +100,70 @@ class UKInvoiceProcessingService:
         logger.debug(f"Processing UK invoice with {len(ocr_dataframes)} OCR dataframes, "
                      f"{len(zone_results)} zone results, {len(bio_results)} bio results")
 
+        # ==== Centralized defensive page-count gating ====
+        try:
+            cfg = get_config()
+            if getattr(cfg, 'enable_page_count_gating', False):
+                # Determine page count (fallback to 1)
+                page_count = len(ocr_dataframes) if ocr_dataframes else 1
+
+                # Attempt to resolve subscription/tier via SubscriptionService using job_context.user_id
+                user_id = job_context.get('user_id') if isinstance(
+                    job_context, dict) else None
+                sub = None
+                try:
+                    if user_id:
+                        sub_svc = SubscriptionService()
+                        sub = await sub_svc.get_subscription(str(user_id))
+                except Exception:
+                    sub = None
+
+                # Determine tier and possible metadata override
+                tier = None
+                meta_max = None
+                if sub:
+                    tier = getattr(sub, 'tier', None) or (
+                        sub.get('tier') if isinstance(sub, dict) else None)
+                    meta = getattr(sub, 'metadata', None) or (
+                        sub.get('metadata') if isinstance(sub, dict) else None)
+                    meta_max = meta.get('max_pages_per_document') if isinstance(
+                        meta, dict) else None
+
+                if not tier:
+                    tier = 'free'
+
+                # Determine allowed max pages
+                if meta_max:
+                    try:
+                        max_pages = int(meta_max)
+                    except Exception:
+                        max_pages = max_pages_for_tier(tier)
+                else:
+                    max_pages = max_pages_for_tier(tier)
+
+                # Only enforce gating when we can attribute the job to a user
+                # (jobs without a `user_id` should not be blocked here).
+                if user_id and page_count > max_pages:
+                    # Increment metric and return a standardized error result
+                    try:
+                        feature_gating_block_total.labels(
+                            tier=tier, reason="page_count_exceeds_tier_limit").inc()
+                    except Exception:
+                        logger.debug(
+                            "Failed to increment feature gating metric", exc_info=True)
+
+                    logger.info(
+                        f"Feature gating (central): blocking job {job_context.get('job_id')} for user {user_id} - pages={page_count}, max={max_pages}")
+
+                    return {
+                        'status': 'error',
+                        'error': f"Document has {page_count} pages; {tier} tier allows max {max_pages} pages."
+                    }
+        except Exception:
+            # If gating check fails for any reason, do not block processing (fail-open)
+            logger.debug(
+                "Centralized feature gating check failed; continuing processing", exc_info=True)
+
         # Convert zone_results format if needed
         zone_dataframes = []
         for zone_result in zone_results:
@@ -102,7 +176,8 @@ class UKInvoiceProcessingService:
                         df = pd.DataFrame(zone_result['zone_data'])
                         zone_dataframes.append(df)
                     except Exception as e:
-                        logger.warning(f"Failed to convert zone_data to DataFrame: {e}")
+                        logger.warning(
+                            f"Failed to convert zone_data to DataFrame: {e}")
             elif isinstance(zone_result, pd.DataFrame):
                 zone_dataframes.append(zone_result)
 
@@ -115,7 +190,8 @@ class UKInvoiceProcessingService:
                         df = pd.DataFrame(bio_result['bio_tagged_data'])
                         bio_dataframes.append(df)
                     except Exception as e:
-                        logger.warning(f"Failed to convert bio_tagged_data to DataFrame: {e}")
+                        logger.warning(
+                            f"Failed to convert bio_tagged_data to DataFrame: {e}")
             elif isinstance(bio_result, pd.DataFrame):
                 bio_dataframes.append(bio_result)
 
@@ -173,6 +249,68 @@ class UKInvoiceProcessingService:
         combined_zone_data = self._combine_zone_data(zone_results)
         combined_bio_data = self._combine_bio_data(bio_results)
 
+        # Centralized defensive feature gating: enforce page-count limits here so callers
+        # that bypass the HTTP API still respect subscription limits.
+        try:
+            page_count = len(ocr_dataframes) if ocr_dataframes else 1
+        except Exception:
+            page_count = 1
+
+        try:
+            # Only enforce if the feature is enabled in config
+            if get_config().enable_page_count_gating:
+                user_id = job_context.get('user_id') if job_context else None
+                tier = "free"
+                meta_max = None
+                if user_id:
+                    try:
+                        sub_svc = SubscriptionService()
+                        sub = await sub_svc.get_subscription(str(user_id))
+                        if sub is not None:
+                            tier = getattr(sub, 'tier', tier) or tier
+                            meta = getattr(sub, 'metadata', {}) or {}
+                            meta_max = meta.get('max_pages_per_document')
+                    except Exception:
+                        # Fail-open on subscription lookup errors (keep behavior consistent with other components)
+                        pass
+
+                if meta_max:
+                    try:
+                        max_pages = int(meta_max)
+                    except Exception:
+                        max_pages = max_pages_for_tier(tier)
+                else:
+                    max_pages = max_pages_for_tier(tier)
+
+                # Only enforce gating when a user_id is present; anonymous
+                # or system-initiated jobs should not be blocked here.
+                if user_id and page_count > max_pages:
+                    # Increment metric and raise to abort processing
+                    try:
+                        feature_gating_block_total.labels(
+                            tier=tier, reason="page_count_exceeds_tier_limit").inc()
+                    except Exception:
+                        logger.debug(
+                            "Failed to increment feature gating metric", exc_info=True)
+
+                    logger.info(
+                        f"Feature gating (UK service): blocking job {job_id} user {user_id} - pages {page_count} > {max_pages}",
+                        extra={
+                            "action": "feature_block",
+                            "reason": "page_count_exceeds_tier_limit",
+                            "user_id": user_id,
+                            "tier": tier,
+                            "page_count": page_count,
+                            "max_pages_allowed": max_pages,
+                        },
+                    )
+                    raise ValueError(
+                        f"Document has {page_count} pages; {tier} tier allows max {max_pages} pages")
+        except Exception:
+            # If gating check raises unexpected errors, continue processing (defensive)
+            logger.debug(
+                "Page-count gating check failed unexpectedly; continuing processing", exc_info=True)
+
         # Extract raw text for reference
         raw_text = self._extract_raw_text(combined_ocr_df)
 
@@ -184,7 +322,8 @@ class UKInvoiceProcessingService:
 
         # Check if we have minimal data
         if not self._has_minimal_data(basic_data):
-            logger.warning(f"Insufficient data in fast extraction for job {job_id}")
+            logger.warning(
+                f"Insufficient data in fast extraction for job {job_id}")
             return self._create_minimal_result(basic_data, raw_text, job_context)
 
         # Phase 2: Enhanced extraction (zone-aware)
@@ -238,9 +377,12 @@ class UKInvoiceProcessingService:
 
         # Extract amounts
         if 'amounts' in fast_fields:
-            invoice_data.net_amount = Decimal(str(fast_fields['amounts'].get('net', 0)))
-            invoice_data.vat_amount = Decimal(str(fast_fields['amounts'].get('vat', 0)))
-            invoice_data.total_amount = Decimal(str(fast_fields['amounts'].get('total', 0)))
+            invoice_data.net_amount = Decimal(
+                str(fast_fields['amounts'].get('net', 0)))
+            invoice_data.vat_amount = Decimal(
+                str(fast_fields['amounts'].get('vat', 0)))
+            invoice_data.total_amount = Decimal(
+                str(fast_fields['amounts'].get('total', 0)))
 
         return invoice_data
 
@@ -259,7 +401,8 @@ class UKInvoiceProcessingService:
         entity_fields = self.extractor.extract_via_entities(ocr_df, bio_data)
 
         # Merge extractions
-        merged_data = self._merge_extractions(basic_data, zone_fields, entity_fields)
+        merged_data = self._merge_extractions(
+            basic_data, zone_fields, entity_fields)
 
         # Extract line items
         merged_data.line_items = await self._extract_line_items(ocr_df, zone_data)
@@ -433,7 +576,8 @@ class UKInvoiceProcessingService:
                 zone_fields.get('confidence', 0),
                 entity_fields.get('confidence', 0)
             ]
-            merged_data.extraction_confidence = sum(confidences) / len(confidences)
+            merged_data.extraction_confidence = sum(
+                confidences) / len(confidences)
 
         return merged_data
 
@@ -462,7 +606,8 @@ class UKInvoiceProcessingService:
                             if line_item:
                                 line_items.append(line_item)
                         except Exception as e:
-                            logger.warning(f"Failed to parse line item {i}: {e}")
+                            logger.warning(
+                                f"Failed to parse line item {i}: {e}")
 
         return line_items
 
@@ -507,17 +652,57 @@ class UKInvoiceProcessingService:
             job_context: Dict[str, Any]
     ) -> Dict[str, Any]:
         """Create minimal result when data extraction fails."""
-        return {
-            'status': 'minimal',
-            'data': invoice_data.to_dict(),
-            'raw_text': raw_text[:1000],  # First 1000 chars
-            'processing_metrics': {
-                'minimal_data_only': True,
-                'extraction_confidence': invoice_data.extraction_confidence,
-                'data_completeness': invoice_data.data_completeness_score
-            },
-            'warnings': ['Only minimal data could be extracted']
+        # Create a lightweight consolidated response so callers/tests receive
+        # a stable response shape (including `metadata`) even when only
+        # minimal data is available.
+        job_id = job_context.get(
+            'job_id', 'unknown') if job_context else 'unknown'
+        metadata = InvoiceProcessingMetadata(
+            job_id=job_id,
+            user_id=job_context.get(
+                'user_id', 'unknown') if job_context else 'unknown',
+            status='minimal',
+            source_filename=invoice_data.source_filename,
+            page_count=getattr(invoice_data, 'page_count', 1),
+            processing_time_ms=job_context.get(
+                'processing_time_ms') if job_context else None
+        )
+
+        enhanced_invoice = UKInvoiceDataEnhanced.from_uk_invoice_data(
+            invoice_data)
+
+        validation = ValidationResults.from_hmrc_compliance_and_invoice(
+            invoice_data.hmrc_compliance, invoice_data
+        )
+
+        business_intelligence = BusinessIntelligence.from_invoice_data(
+            invoice_data)
+
+        processing_insights = ProcessingInsights.from_invoice_data_and_context(
+            invoice_data, raw_text, job_context
+        )
+
+        consolidated_response = UKInvoiceResponse(
+            metadata=metadata,
+            invoice=enhanced_invoice,
+            validation=validation,
+            business_intelligence=business_intelligence,
+            processing_insights=processing_insights,
+            transformed={'mtd_compatible': {}}
+        )
+
+        result = consolidated_response.to_dict()
+
+        # Preserve the minimal-specific fields for compatibility
+        result['raw_text'] = raw_text[:1000]
+        result['processing_metrics'] = {
+            'minimal_data_only': True,
+            'extraction_confidence': invoice_data.extraction_confidence,
+            'data_completeness': invoice_data.data_completeness_score
         }
+        result['warnings'] = ['Only minimal data could be extracted']
+
+        return result
 
     def _prepare_final_result(
             self,
@@ -542,7 +727,8 @@ class UKInvoiceProcessingService:
         )
 
         # Build enhanced invoice data
-        enhanced_invoice = UKInvoiceDataEnhanced.from_uk_invoice_data(invoice_data)
+        enhanced_invoice = UKInvoiceDataEnhanced.from_uk_invoice_data(
+            invoice_data)
 
         # Build validation results
         validation = ValidationResults.from_hmrc_compliance_and_invoice(
@@ -550,7 +736,8 @@ class UKInvoiceProcessingService:
         )
 
         # Build business intelligence
-        business_intelligence = BusinessIntelligence.from_invoice_data(invoice_data)
+        business_intelligence = BusinessIntelligence.from_invoice_data(
+            invoice_data)
 
         # Build processing insights
         processing_insights = ProcessingInsights.from_invoice_data_and_context(
@@ -569,7 +756,8 @@ class UKInvoiceProcessingService:
             if not mtd_data:
                 if self.mtd_transformer:
                     try:
-                        mtd_data = self.mtd_transformer.transform(invoice_data) or {}
+                        mtd_data = self.mtd_transformer.transform(
+                            invoice_data) or {}
                     except Exception:
                         mtd_data = {}
                 # If still empty, create a minimal MTD shell with an id and periodKey
@@ -577,7 +765,8 @@ class UKInvoiceProcessingService:
                     try:
                         period = None
                         try:
-                            inv_date = getattr(invoice_data, 'invoice_date', None)
+                            inv_date = getattr(
+                                invoice_data, 'invoice_date', None)
                             if inv_date:
                                 period = f"{inv_date.year}-{inv_date.month:02d}"
                         except Exception:
@@ -598,14 +787,17 @@ class UKInvoiceProcessingService:
                             'finalised': False,
                             'source': 'ocr_pipeline',
                         }
-                        logger.debug("MTD fallback created for job %s: %s", job_id, mtd_data)
+                        logger.debug(
+                            "MTD fallback created for job %s: %s", job_id, mtd_data)
                     except Exception as _e:
-                        logger.exception("Failed to create MTD fallback: %s", _e)
+                        logger.exception(
+                            "Failed to create MTD fallback: %s", _e)
                         mtd_data = {}
 
             transformed['mtd_compatible'] = mtd_data
         except Exception as _e:
-            logger.exception("Error while preparing mtd_compatible transformed data: %s", _e)
+            logger.exception(
+                "Error while preparing mtd_compatible transformed data: %s", _e)
             transformed['mtd_compatible'] = {}
 
         # Create consolidated response
@@ -638,4 +830,3 @@ class UKInvoiceProcessingService:
             'message': 'Processing timed out',
             'data_available': False
         }
-

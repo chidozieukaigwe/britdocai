@@ -47,6 +47,7 @@ Prometheus metrics were added to measure gating activity:
 - `feature_gating_block_created{reason, tier}` (gauge): used for timestamping/last-created metric in tests.
 
 Labels:
+
 - `reason`: e.g. `page_count_exceeds_tier_limit`
 - `tier`: subscription tier name (free, pro, etc.)
 
