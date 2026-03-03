@@ -109,8 +109,15 @@ class UKInvoiceProcessingService:
         try:
             cfg = get_config()
             if getattr(cfg, 'enable_page_count_gating', False):
-                # Determine page count (fallback to 1)
-                page_count = len(ocr_dataframes) if ocr_dataframes else 1
+                # Determine page count (prefer job_context-provided page_count so API pre-count is authoritative)
+                if job_context and isinstance(job_context, dict) and job_context.get('page_count') is not None:
+                    try:
+                        page_count = int(job_context.get('page_count'))
+                    except Exception:
+                        page_count = len(
+                            ocr_dataframes) if ocr_dataframes else 1
+                else:
+                    page_count = len(ocr_dataframes) if ocr_dataframes else 1
 
                 # Attempt to resolve subscription/tier via SubscriptionService using job_context.user_id
                 user_id = job_context.get('user_id') if isinstance(
@@ -174,9 +181,15 @@ class UKInvoiceProcessingService:
                         logger.debug(
                             "Blocked-audit hook failed", exc_info=True)
 
+                    # Return a standardized error shape that includes `metadata.processing.status`
                     return {
                         'status': 'error',
-                        'error': f"Document has {page_count} pages; {tier} tier allows max {max_pages} pages."
+                        'error': f"Document has {page_count} pages; {tier} tier allows max {max_pages} pages.",
+                        'metadata': {
+                            'processing': {'status': 'error'},
+                            'job_id': job_context.get('job_id', 'unknown') if job_context else 'unknown',
+                            'user_id': user_id
+                        }
                     }
         except Exception:
             # If gating check fails for any reason, do not block processing (fail-open)
@@ -240,9 +253,16 @@ class UKInvoiceProcessingService:
 
         except Exception as e:
             logger.error(f"UK invoice processing failed: {e}", exc_info=True)
+            # Ensure returned error contains `metadata.processing.status` so callers
+            # (e.g. the orchestrator) can safely inspect processing status.
             return {
                 'status': 'error',
                 'error': str(e),
+                'metadata': {
+                    'processing': {'status': 'error'},
+                    'job_id': job_context.get('job_id', 'unknown') if job_context else 'unknown',
+                    'user_id': job_context.get('user_id') if job_context else None
+                },
                 'data_formats': {
                     'ocr_dataframes_count': len(ocr_dataframes),
                     'zone_results_count': len(zone_results),
@@ -271,7 +291,15 @@ class UKInvoiceProcessingService:
         # Centralized defensive feature gating: enforce page-count limits here so callers
         # that bypass the HTTP API still respect subscription limits.
         try:
-            page_count = len(ocr_dataframes) if ocr_dataframes else 1
+            # Prefer page_count provided in job_context (set by API) to avoid mismatch between API pre-count
+            # and OCR-derived frames. Fall back to OCR-derived page count when absent.
+            if job_context and isinstance(job_context, dict) and job_context.get('page_count') is not None:
+                try:
+                    page_count = int(job_context.get('page_count'))
+                except Exception:
+                    page_count = len(ocr_dataframes) if ocr_dataframes else 1
+            else:
+                page_count = len(ocr_dataframes) if ocr_dataframes else 1
         except Exception:
             page_count = 1
 

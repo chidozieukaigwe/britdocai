@@ -33,7 +33,8 @@ class PipelineOrchestrator:
                 - ocr_cleaner: Existing UKVATInvoiceCleaner
                 - uk_invoice_service: Existing UKInvoiceProcessingService
         """
-        pipeline_jobs_collection = get_pipeline_dep_factory().get_pipeline_orchestrator_mongo_collection()
+        pipeline_jobs_collection = get_pipeline_dep_factory(
+        ).get_pipeline_orchestrator_mongo_collection()
 
         # Ensure collection is properly initialized
         if pipeline_jobs_collection is None:
@@ -55,7 +56,8 @@ class PipelineOrchestrator:
         )
 
         # Full UK Invoice Processing System (keep as-is - 100% MVP value)
-        self.uk_invoice_service = get_pipeline_dep_factory().get_uk_invoice_processing_service()
+        self.uk_invoice_service = get_pipeline_dep_factory(
+        ).get_uk_invoice_processing_service()
 
         if self.uk_invoice_service is None:
             logger.warning("UK invoice service not available")
@@ -68,6 +70,7 @@ class PipelineOrchestrator:
         user_id: str,
         original_filename: str = None,
         uk_invoice_service: Optional[object] = None,
+        page_count: Optional[int] = None,
     ) -> str:
         """
         Process invoice - returns job ID immediately.
@@ -81,25 +84,28 @@ class PipelineOrchestrator:
                 if not reserve.get("allowed", False) and reserve.get("tier") == "free":
                     raise RuntimeError("Free-tier quota exceeded")
             except RuntimeError:
-                logger.info(f"User {user_id} blocked due to free-tier quota exceeded")
+                logger.info(
+                    f"User {user_id} blocked due to free-tier quota exceeded")
                 raise
             except Exception:
                 # If subscription service not available or DB not ready, allow processing to proceed (defensive fail-open)
-                logger.debug("SubscriptionService check skipped or failed; proceeding without reservation")
+                logger.debug(
+                    "SubscriptionService check skipped or failed; proceeding without reservation")
 
             # 1. Create job
             job_id = await self.job_manager.create_job(user_id, original_filename)
 
             # 2. Start background processing
             asyncio.create_task(
-                 self._process_background(
-                     job_id=job_id,
-                     pdf_file_path=pdf_file_path,
-                     user_id=user_id,
-                     original_filename=original_filename,
-                     uk_invoice_service=uk_invoice_service,
-                 )
-             )
+                self._process_background(
+                    job_id=job_id,
+                    pdf_file_path=pdf_file_path,
+                    user_id=user_id,
+                    original_filename=original_filename,
+                    uk_invoice_service=uk_invoice_service,
+                    page_count=page_count,
+                )
+            )
 
             logger.info(f"Started processing: {job_id}")
             return job_id
@@ -115,6 +121,7 @@ class PipelineOrchestrator:
         user_id: str,
         original_filename: str,
         uk_invoice_service: Optional[object] = None,
+        page_count: Optional[int] = None,
     ):
         """
         Background processing pipeline.
@@ -146,7 +153,8 @@ class PipelineOrchestrator:
             # Create job-specific directory for images (next to the PDF)
             job_images_dir = pdf_path.parent / f"images_{job_id}"
             job_images_dir.mkdir(exist_ok=True)
-            logger.debug(f"Created images directory for job {job_id}: {job_images_dir}")
+            logger.debug(
+                f"Created images directory for job {job_id}: {job_images_dir}")
 
             # ========== STEP 2: PDF → TEXT ==========
             logger.debug(f"Step 1: PDF extraction for {job_id}")
@@ -177,12 +185,14 @@ class PipelineOrchestrator:
             logger.debug(f"Step 2: UK invoice processing for {job_id}")
             await self.job_manager.update_status(job_id, "processing", current_step="processing_invoice")
 
-            # Create simple job context
+            # Create simple job context (include page_count if provided by caller)
             job_context = {
                 "job_id": job_id,
                 "user_id": user_id,
                 "filename": original_filename
             }
+            if page_count is not None:
+                job_context['page_count'] = int(page_count)
 
             # Call UK Invoice Processing Service with minimal data
             try:
@@ -213,7 +223,8 @@ class PipelineOrchestrator:
                 }
 
                 # ========== STEP 4: STORE RESULT ==========
-                logger.info(f"Storing result for job {job_id}: {json.dumps(final_result)[:200]}...")
+                logger.info(
+                    f"Storing result for job {job_id}: {json.dumps(final_result)[:200]}...")
 
                 await self.job_manager.update_status(job_id, "processing", current_step="storing_results")
 
@@ -229,9 +240,11 @@ class PipelineOrchestrator:
                 try:
                     usage_svc = UsageTrackingService()
                     await usage_svc.track_usage(user_id, UsageType.DOCUMENT_PROCESSING, 1, resource_id=job_id, metadata={"filename": original_filename})
-                    logger.info(f"Recorded usage for job {job_id} (user {user_id})")
+                    logger.info(
+                        f"Recorded usage for job {job_id} (user {user_id})")
                 except Exception as e:
-                    logger.warning(f"Failed to record usage for job {job_id}: {e}")
+                    logger.warning(
+                        f"Failed to record usage for job {job_id}: {e}")
 
             except Exception as e:
                 error_msg = f"UK invoice processing failed: {str(e)}"
@@ -254,9 +267,11 @@ class PipelineOrchestrator:
             if job_images_dir and job_images_dir.exists():
                 try:
                     shutil.rmtree(job_images_dir, ignore_errors=True)
-                    logger.debug(f"Cleaned up images directory for job {job_id}: {job_images_dir}")
+                    logger.debug(
+                        f"Cleaned up images directory for job {job_id}: {job_images_dir}")
                 except Exception as e:
-                    logger.warning(f"Failed to cleanup images directory {job_images_dir} for job {job_id}: {e}")
+                    logger.warning(
+                        f"Failed to cleanup images directory {job_images_dir} for job {job_id}: {e}")
 
     async def get_job_status(self, job_id: str) -> Optional[dict[str, Any]]:
         """Get job status."""
@@ -280,7 +295,8 @@ class PipelineOrchestrator:
             logger.warning(f"Job {job_id} not found")
             return None
 
-        logger.info(f"Job {job_id} status: {job.get('status')}, has_result: {'result' in job}")
+        logger.info(
+            f"Job {job_id} status: {job.get('status')}, has_result: {'result' in job}")
 
         if job.get("status") != "complete":
             status_msg = job.get("status")
@@ -292,7 +308,8 @@ class PipelineOrchestrator:
             }
 
         result = job.get("result", {})
-        logger.info(f"Job {job_id} result type: {type(result)}, empty: {not result}")
+        logger.info(
+            f"Job {job_id} result type: {type(result)}, empty: {not result}")
 
         return result
 
@@ -308,13 +325,16 @@ class PipelineOrchestrator:
                 for attempt in range(5):
                     try:
                         file_path.unlink(missing_ok=True)
-                        logger.info(f"Job file cleaned up: {file_path} for job {job_id}")
+                        logger.info(
+                            f"Job file cleaned up: {file_path} for job {job_id}")
                         break
                     except Exception as e:
                         if attempt < 4:
-                            logger.warning(f"Retrying file cleanup for {job_id} (attempt {attempt + 1}): {e}")
+                            logger.warning(
+                                f"Retrying file cleanup for {job_id} (attempt {attempt + 1}): {e}")
                             await asyncio.sleep(1)
                         else:
-                            logger.error(f"Failed to cleanup job file {file_path} for job {job_id}: {e}")
+                            logger.error(
+                                f"Failed to cleanup job file {file_path} for job {job_id}: {e}")
         except Exception as e:
             logger.error(f"Error in job file cleanup for {job_id}: {e}")

@@ -395,6 +395,7 @@ async def process_invoice(
                 user_id=str(current_user.id),
                 original_filename=sanitized_filename,
                 uk_invoice_service=uk_service_for_job,
+                page_count=page_count,
             )
         except Exception as e:
             # Log full exception with stack trace for debugging failing E2E tests
