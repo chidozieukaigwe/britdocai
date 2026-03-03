@@ -12,7 +12,6 @@ Created: 2026-03-03
 
 ## High-priority tasks
 
-- Refine GitHub Actions workflow to set secrets (e.g., `INTERNAL_API_TOKEN`) — not-started
 - CI: run E2E gating metrics — not-started
 - Admin API RBAC tests — not-started
 - Audit/logging verification tests — not-started
