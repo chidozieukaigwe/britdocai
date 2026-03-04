@@ -40,20 +40,24 @@ class BillingService:
 
             # Get usage records for the billing cycle
             usage_query = {"user_id": user_id, "billing_cycle": billing_cycle}
-            logger.debug("Querying usage_records", extra={"query": usage_query})
+            logger.debug("Querying usage_records",
+                         extra={"query": usage_query})
             usage_records = await db.usage_records.find(usage_query).to_list(length=1000)
 
             # If no usage records exist, check subscription for pending overage and create invoice from that
             if not usage_records:
-                logger.info(f"No usage records found for user {user_id} in cycle {billing_cycle}, checking subscription pending overage")
+                logger.info(
+                    f"No usage records found for user {user_id} in cycle {billing_cycle}, checking subscription pending overage")
                 sub = await db.subscriptions.find_one({"user_id": user_id})
-                logger.debug("Queried subscription for pending overage", extra={"user_id": user_id, "subscription_found": bool(sub)})
+                logger.debug("Queried subscription for pending overage", extra={
+                             "user_id": user_id, "subscription_found": bool(sub)})
                 pending_amount = 0
                 if sub is not None:
                     pending_amount = sub.get("pending_overage_amount", 0) or 0
 
                 if pending_amount <= 0:
-                    logger.info(f"No chargeable usage or pending overage for user {user_id} in cycle {billing_cycle}")
+                    logger.info(
+                        f"No chargeable usage or pending overage for user {user_id} in cycle {billing_cycle}")
                     return None
 
                 # Build a synthetic usage record list from pending overage
@@ -61,11 +65,14 @@ class BillingService:
                 usage_record_ids = []
             else:
                 # Calculate total amount from usage records
-                total_amount = sum(record["total_cost"] for record in usage_records)
-                usage_record_ids = [str(record["_id"]) for record in usage_records]
+                total_amount = sum(record["total_cost"]
+                                   for record in usage_records)
+                usage_record_ids = [str(record["_id"])
+                                    for record in usage_records]
 
             if total_amount <= 0:
-                logger.info(f"No chargeable usage for user {user_id} in cycle {billing_cycle}")
+                logger.info(
+                    f"No chargeable usage for user {user_id} in cycle {billing_cycle}")
                 return None
 
             # Get user to determine client context
@@ -75,9 +82,11 @@ class BillingService:
             # Calculate period dates
             period_start = datetime.strptime(billing_cycle + "-01", "%Y-%m-%d")
             if period_start.month == 12:
-                period_end = datetime(period_start.year + 1, 1, 1) - timedelta(days=1)
+                period_end = datetime(
+                    period_start.year + 1, 1, 1) - timedelta(days=1)
             else:
-                period_end = datetime(period_start.year, period_start.month + 1, 1) - timedelta(days=1)
+                period_end = datetime(
+                    period_start.year, period_start.month + 1, 1) - timedelta(days=1)
 
             # Create invoice
             invoice = BillingInvoice(
@@ -131,17 +140,21 @@ class BillingService:
                             _e,
                         )
                         if attempt == max_attempts:
-                            logger.exception("Failed to insert invoice for %s after retries", user_id)
+                            logger.exception(
+                                "Failed to insert invoice for %s after retries", user_id)
                             raise
                         await asyncio.sleep(0.05 * (2 ** attempt))
             except DuplicateKeyError:
                 # Another process created the invoice with same invoice_key; load it
                 existing = await db.billing_invoices.find_one({"invoice_key": invoice_doc.get('invoice_key')})
                 if existing is None:
-                    logger.error("DuplicateKeyError on insert but unable to find existing invoice")
+                    logger.error(
+                        "DuplicateKeyError on insert but unable to find existing invoice")
                     return None
                 # Emulate an insert result for downstream logic
-                class _R: pass
+
+                class _R:
+                    pass
                 result = _R()
                 result.inserted_id = existing.get('_id')
                 # Update invoice model to reflect existing doc
@@ -157,12 +170,14 @@ class BillingService:
             # If this invoice was created from pending overage, clear pending fields
             try:
                 if usage_record_ids == []:
-                   await db.subscriptions.update_one({"user_id": user_id}, {"$set": {"pending_overage_amount": 0, "pending_overage_units": 0}})
+                    await db.subscriptions.update_one({"user_id": user_id}, {"$set": {"pending_overage_amount": 0, "pending_overage_units": 0}})
             except Exception:
-                logger.warning(f"Failed to reset pending overage for user {user_id}")
+                logger.warning(
+                    f"Failed to reset pending overage for user {user_id}")
 
             # Payment attempt flow (rudimentary)
-            billing_enabled = os.getenv('BILLING_ENABLED', 'false').lower() == 'true'
+            billing_enabled = os.getenv(
+                'BILLING_ENABLED', 'false').lower() == 'true'
             if billing_enabled:
                 try:
                     # Instantiate PaymentGateway dynamically so tests can monkeypatch the module
@@ -173,18 +188,40 @@ class BillingService:
                     except Exception:
                         gateway = PaymentGateway()
 
-                    charge_result = gateway.charge(
-                        user_id,
-                        float(total_amount),
-                        invoice_doc.get('currency', 'GBP'),
-                        metadata={
-                            'invoice_number': invoice.invoice_number,
-                            'billing_cycle': billing_cycle,
-                            'user_id': user_id,
-                            'client_id': client_id,
-                        },
-                        idempotency_key=invoice.invoice_number,
-                    )
+                    # Prefer charging the configured payment/customer on the subscription
+                    try:
+                        sub = None
+                        try:
+                            sub = await db.subscriptions.find_one({"user_id": user_id}) if db is not None else None
+                        except Exception:
+                            sub = None
+
+                        customer_id = None
+                        payment_method = None
+                        if sub is not None:
+                            customer_id = sub.get('stripe_customer_id')
+                            # Allow payment method override stored in subscription metadata
+                            meta = sub.get('metadata', {}) or {}
+                            payment_method = meta.get('default_payment_method')
+
+                        charge_result = gateway.charge(
+                            user_id,
+                            float(total_amount),
+                            invoice_doc.get('currency', 'GBP'),
+                            metadata={
+                                'invoice_number': invoice.invoice_number,
+                                'billing_cycle': billing_cycle,
+                                'user_id': user_id,
+                                'client_id': client_id,
+                            },
+                            idempotency_key=invoice.invoice_number,
+                            customer_id=customer_id,
+                            payment_method=payment_method,
+                        )
+                    except Exception as e:
+                        logger.exception(f"Payment gateway charge failed: {e}")
+                        charge_result = {"success": False,
+                                         "transaction_id": None, "error": str(e)}
                     # Record attempt
                     attempt = {
                         'timestamp': datetime.now(),
@@ -194,7 +231,8 @@ class BillingService:
                     }
                     doc_id = result.inserted_id if 'result' in locals() else None
                     if doc_id is None:
-                        logger.warning(f"No invoice _id available to record payment attempt for user {user_id}")
+                        logger.warning(
+                            f"No invoice _id available to record payment attempt for user {user_id}")
                     else:
                         await db.billing_invoices.update_one({'_id': doc_id}, {'$push': {'payment_attempts': attempt}})
 
@@ -206,7 +244,8 @@ class BillingService:
                             await db.billing_invoices.update_one({'_id': doc_id}, {'$set': {'status': 'due'}})
                             invoice.status = 'due'
                 except Exception as e:
-                    logger.exception(f"Payment attempt failed for invoice {invoice.invoice_number}: {e}")
+                    logger.exception(
+                        f"Payment attempt failed for invoice {invoice.invoice_number}: {e}")
 
             return invoice
 
@@ -258,7 +297,8 @@ class BillingService:
             from datetime import datetime
             billing_cycle = datetime.now().strftime("%Y-%m")
 
-        logger.info("Starting generate_invoices_for_billing_cycle", extra={"billing_cycle": billing_cycle})
+        logger.info("Starting generate_invoices_for_billing_cycle",
+                    extra={"billing_cycle": billing_cycle})
 
         # Allow caller to inject db by setting svc.db or passing a param in future; try self.db then dependency
         db = getattr(self, 'db', None)
@@ -270,24 +310,30 @@ class BillingService:
                 raise
 
         # Find subscriptions with pending overage or paid tiers
-        cursor = db.subscriptions.find({"$or": [{"pending_overage_amount": {"$gt": 0}}, {"tier": {"$ne": "free"}}]})
+        cursor = db.subscriptions.find(
+            {"$or": [{"pending_overage_amount": {"$gt": 0}}, {"tier": {"$ne": "free"}}]})
         subs = await cursor.to_list(length=1000)
-        logger.info("Found subscriptions for invoicing", extra={"billing_cycle": billing_cycle, "subscriptions": len(subs)})
+        logger.info("Found subscriptions for invoicing", extra={
+                    "billing_cycle": billing_cycle, "subscriptions": len(subs)})
 
         created = 0
         errors: List[Dict[str, Any]] = []
 
         for s in subs:
             try:
-                logger.info("Processing subscription for invoicing", extra={"user_id": s.get('user_id'), "tier": s.get('tier'), "pending_overage_amount": s.get('pending_overage_amount')})
+                logger.info("Processing subscription for invoicing", extra={"user_id": s.get(
+                    'user_id'), "tier": s.get('tier'), "pending_overage_amount": s.get('pending_overage_amount')})
                 uid = s.get("user_id")
 
                 # Avoid duplicate invoices
-                existing_query = {"user_id": uid, "billing_cycle": billing_cycle}
-                logger.debug("Checking for existing invoice", extra={"query": existing_query})
+                existing_query = {"user_id": uid,
+                                  "billing_cycle": billing_cycle}
+                logger.debug("Checking for existing invoice",
+                             extra={"query": existing_query})
                 existing = await db.billing_invoices.find_one(existing_query)
                 if existing:
-                    logger.info(f"Skipping invoice for {uid} cycle {billing_cycle} - already exists")
+                    logger.info(
+                        f"Skipping invoice for {uid} cycle {billing_cycle} - already exists")
                     continue
 
                 # Build items from usage_records or pending_overage_amount
@@ -297,7 +343,8 @@ class BillingService:
                 if invoice:
                     created += 1
             except Exception as e:
-                logger.exception(f"Failed to generate invoice for {s.get('user_id')}: {e}")
+                logger.exception(
+                    f"Failed to generate invoice for {s.get('user_id')}: {e}")
                 errors.append({"user_id": s.get('user_id'), "error": str(e)})
 
         return {"created": created, "errors": errors}
@@ -318,6 +365,23 @@ class BillingService:
             attempts = invoice_doc.get('payment_attempts', []) or []
             attempt_number = len(attempts) + 1
 
+            # Attempt to use subscription's configured Stripe customer/payment method when retrying
+            customer_id = None
+            payment_method = None
+            try:
+                try:
+                    sub = await db.subscriptions.find_one({"user_id": invoice_doc.get('user_id')}) if db is not None else None
+                except Exception:
+                    sub = None
+                if sub is not None:
+                    customer_id = sub.get('stripe_customer_id')
+                    meta = sub.get('metadata', {}) or {}
+                    payment_method = meta.get('default_payment_method')
+            except Exception:
+                # Best-effort only; continue without customer/payment info
+                customer_id = None
+                payment_method = None
+
             charge_result = gateway.charge(
                 invoice_doc.get('user_id'),
                 float(invoice_doc.get('total_amount', 0)),
@@ -329,6 +393,8 @@ class BillingService:
                     'attempt_number': attempt_number,
                 },
                 idempotency_key=f"retry-{invoice_doc.get('invoice_number')}-{attempt_number}",
+                customer_id=customer_id,
+                payment_method=payment_method,
             )
 
             attempt = {
@@ -353,11 +419,13 @@ class BillingService:
                     # schedule notification asynchronously if running inside event loop; here we'll await
                     await notif.notify_payment_failed(invoice_doc.get('user_id'), invoice_doc.get('invoice_number'), attempt_number, float(invoice_doc.get('total_amount', 0)), attempt.get('error'))
                 except Exception:
-                    logger.warning("Failed to send payment failure notification")
+                    logger.warning(
+                        "Failed to send payment failure notification")
                 return {'success': False, 'transaction_id': attempt['transaction_id'], 'error': attempt['error']}
 
         except Exception as e:
-            logger.exception(f"Payment attempt exception for invoice {invoice_doc.get('invoice_number')}: {e}")
+            logger.exception(
+                f"Payment attempt exception for invoice {invoice_doc.get('invoice_number')}: {e}")
             return {'success': False, 'transaction_id': None, 'error': str(e)}
 
     async def retry_due_invoices(self, max_retries: int = None) -> Dict[str, Any]:
@@ -374,7 +442,8 @@ class BillingService:
         except Exception:
             cfg_max_retries = 3
         try:
-            cfg_backoff = int(env_backoff) if env_backoff is not None else 3600  # default 1 hour
+            # default 1 hour
+            cfg_backoff = int(env_backoff) if env_backoff is not None else 3600
         except Exception:
             cfg_backoff = 3600
 
@@ -404,7 +473,8 @@ class BillingService:
             num_attempts = len(attempts)
             # Skip if exceeded max retries
             if num_attempts >= max_retries:
-                logger.debug(f"Skipping invoice {inv.get('invoice_number')} - reached max retries ({num_attempts})")
+                logger.debug(
+                    f"Skipping invoice {inv.get('invoice_number')} - reached max retries ({num_attempts})")
                 continue
 
             # Determine exponential backoff delay (seconds) based on attempts so far
@@ -423,10 +493,12 @@ class BillingService:
                         last_attempt = None
                 if last_attempt:
                     delay_seconds = base * (2 ** (num_attempts - 1))
-                    next_allowed_time = last_attempt + timedelta(seconds=delay_seconds)
+                    next_allowed_time = last_attempt + \
+                        timedelta(seconds=delay_seconds)
                     if now < next_allowed_time:
                         allowed = False
-                        logger.debug(f"Invoice {inv.get('invoice_number')} next attempt at {next_allowed_time}")
+                        logger.debug(
+                            f"Invoice {inv.get('invoice_number')} next attempt at {next_allowed_time}")
 
             if not allowed:
                 continue
