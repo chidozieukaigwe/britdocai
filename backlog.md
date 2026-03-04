@@ -25,6 +25,36 @@ Created: 2026-03-03
 - Concurrency/atomicity tests
 - Idempotency & dedupe protection
 
+## Production Readiness — TODOs (prioritized)
+
+These items were identified during a deep-dive review and should be completed before a live production rollout.
+
+P0 (must-do before go-live):
+
+- Move secrets to a managed secret store and ensure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SECRET_KEY`, `MONGODB_URI`, `REDIS_URL`, and credentials are not stored in plaintext or env files.
+- Deploy MongoDB as a replica set or use a managed MongoDB (Atlas) with backups; ensure indexes created at bootstrap succeed and transactions are supported where required.
+- Restrict CORS origins in production (`app/main.py` currently allows `*`).
+- Confirm TLS termination and that proxies preserve raw request body and `Stripe-Signature` header.
+
+P1 (high priority):
+
+- Support webhook secret rotation (accept multiple/sequential secrets or provide a short maintenance window pattern); implement multi-secret verification or dual-secret acceptance for a rotation window.
+- Replace dev-only `--reload` usage in production Docker image; ensure `Dockerfile.prod` exists and `docker-compose.prod.yml` references production image/command.
+- Configure Redis with authentication and ensure rate-limiter and quota middleware operate securely; decide fail-open vs fail-closed policy and document it.
+- Configure Celery workers and beat schedule securely; ensure broker/backends are production-grade (persistent Redis or other broker) and Celery tasks are idempotent where required.
+- Enable Sentry/monitoring and add alerts for: webhook signature failures, repeated `invoice.payment_failed`, DB connectivity, Celery task failures, and quota subsystem errors.
+
+P2 (medium priority / iterative):
+
+- Add DB-level safeguards or a processed-events collection with unique indexes for webhook idempotency (optional enhancement beyond code-level checks).
+- Implement dunning and richer billing/retry/dunning policies; provide manual reconcile admin endpoints and audit flows.
+- Add automated backups and a documented restore procedure for MongoDB, Redis snapshots, and object storage.
+
+Notes:
+
+- Many of the mitigations above are documented in `docs/PRODUCTION_STRIPE_WEBHOOKS_AND_ROLLOUT.md` and `docs/DEVELOPER_BILLING_GUIDE.md` — review those when planning rollouts.
+- I can split these into individual issues/PRs and open them if you want.
+
 ---
 
 If you'd like, I can open PR(s) for items in this backlog and assign reviewers.
