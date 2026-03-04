@@ -1,4 +1,26 @@
 # main.py
+from services.storage import StorageService
+from services.cache import CacheService
+from services.database import DatabaseService
+from ocr_engine.config.dependencies import get_database_service, get_cache_service, get_storage_service
+from ocr_engine.config.infrastructure.registry import infrastructure_registry
+from ocr_engine.config.app_bootstrap import ApplicationBootstrap
+from ocr_engine.config.factory import get_config, AppConfig, Environment
+import time
+from contextlib import asynccontextmanager
+import logging
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, Depends, HTTPException, Response, Request
+from business_operations.api.v1.admin_billing import router as admin_billing_router
+from business_operations.api.v1 import business_operations as business_operations_api
+from orchestrator.api.v1 import features_api
+from orchestrator.api.v1 import pipeline_orchestrator_api
+from user_management.api.v1 import auth
+from app.middleware.auth_middleware import auth_middleware
+from app.middleware.api_quota_middleware import api_quota_middleware
+from app.middleware.security_headers import security_headers_middleware
+from app.middleware.rate_limiting import rate_limit_middleware
+from app.middleware.audit_middleware import audit_middleware
 import os
 import sys
 from datetime import datetime
@@ -9,36 +31,14 @@ from datetime import datetime
 src_path = os.path.join(os.path.dirname(__file__), '..', 'src')
 sys.path.insert(0, os.path.abspath(src_path))
 
-from app.middleware.audit_middleware import audit_middleware
-from app.middleware.rate_limiting import rate_limit_middleware
-from app.middleware.security_headers import security_headers_middleware
-from app.middleware.api_quota_middleware import api_quota_middleware
-from app.middleware.auth_middleware import auth_middleware
 
 # routes
-from user_management.api.v1 import auth
-from orchestrator.api.v1 import pipeline_orchestrator_api
-from orchestrator.api.v1 import features_api
-from business_operations.api.v1 import business_operations as business_operations_api
-from business_operations.api.v1.admin_billing import router as admin_billing_router
 
-from fastapi import FastAPI, Depends, HTTPException, Response, Request
-from fastapi.middleware.cors import CORSMiddleware
-import logging
-from contextlib import asynccontextmanager
-import time
 
 # Import infrastructure bootstrap
-from ocr_engine.config.factory import get_config, AppConfig, Environment
-from ocr_engine.config.app_bootstrap import ApplicationBootstrap
-from ocr_engine.config.infrastructure.registry import infrastructure_registry
-from ocr_engine.config.dependencies import get_database_service, get_cache_service, get_storage_service
 
 
 # Import business services
-from services.database import DatabaseService
-from services.cache import CacheService
-from services.storage import StorageService
 
 # Import API routers
 # from api.routes import documents, ocr, health, admin
@@ -62,7 +62,8 @@ async def lifespan(app: FastAPI):
         bootstrap_result = await bootstrap.initialize()
 
         if not bootstrap_result["success"]:
-            logger.error(f"Infrastructure bootstrap failed: {bootstrap_result['errors']}")
+            logger.error(
+                f"Infrastructure bootstrap failed: {bootstrap_result['errors']}")
             if config.environment == Environment.PRODUCTION:
                 raise RuntimeError("Infrastructure bootstrap failed")
 
@@ -72,7 +73,8 @@ async def lifespan(app: FastAPI):
         app.state.config = config
         app.state.startup_time = time.time()
 
-        logger.info("Infrastructure ready. Application can now use business services.")
+        logger.info(
+            "Infrastructure ready. Application can now use business services.")
         yield
 
     except Exception as e:
@@ -97,21 +99,40 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+
 def get_app_config() -> AppConfig:
     """Get app config"""
     return app.state.config
 
+
 # Add middleware
 config = get_config()
 
-app.add_middleware(
-    CORSMiddleware,
-    # allow_origins=config.api.cors_origins,
-    allow_origins=["*"],  # Temporary for testing
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Configure CORS from AppConfig. In production we require explicit origins (no '*').
+try:
+    cors_origins = config.api.cors_origins or []
+    # Normalize values and strip whitespace
+    cors_origins = [o.strip()
+                    for o in cors_origins if isinstance(o, str) and o.strip()]
+    if config.is_production():
+        if not cors_origins or cors_origins == ["*"]:
+            logger.error(
+                "Production requires explicit CORS_ORIGINS. Set CORS_ORIGINS env var to your frontend origin(s).")
+            raise RuntimeError(
+                "CORS_ORIGINS must be set to specific origins in production")
+    # In non-production default to allow all when not configured
+    allow_origins = cors_origins if cors_origins else ["*"]
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=allow_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+except Exception as e:
+    logger.critical(f"Failed to configure CORS middleware: {e}")
+    raise
 
 try:
     app.middleware("http")(security_headers_middleware)
@@ -121,9 +142,11 @@ try:
     # config.is_production() at import time because tests set APP_ENV later which causes
     # a race condition where middleware may be registered unintentionally.
     try:
-        register_global_auth = os.getenv('AUTH_MIDDLEWARE_GLOBAL', 'false').lower() == 'true'
+        register_global_auth = os.getenv(
+            'AUTH_MIDDLEWARE_GLOBAL', 'false').lower() == 'true'
         # Log the decision for easier debugging in CI/tests
-        logger.debug(f"Register global auth middleware: {register_global_auth} (AUTH_MIDDLEWARE_GLOBAL={os.getenv('AUTH_MIDDLEWARE_GLOBAL')})")
+        logger.debug(
+            f"Register global auth middleware: {register_global_auth} (AUTH_MIDDLEWARE_GLOBAL={os.getenv('AUTH_MIDDLEWARE_GLOBAL')})")
     except Exception:
         register_global_auth = False
 
@@ -188,6 +211,8 @@ async def root(config: AppConfig = Depends(get_app_config)):
     }
 
 # In your main.py or wherever you define routes
+
+
 @app.get("/health")
 async def health_check():
     """Health check endpoint for load balancers and monitoring"""
@@ -204,6 +229,8 @@ async def health_check():
         raise HTTPException(status_code=503, detail="Service unhealthy")
 
 # Infrastructure health endpoint
+
+
 @app.get("/infrastructure/health")
 async def infrastructure_health():
     """Check infrastructure health"""
@@ -250,7 +277,8 @@ async def config_info(
 ):
     """Get configuration info (development only)"""
     if config.environment == Environment.PRODUCTION:
-        raise HTTPException(status_code=403, detail="Configuration info not available in production")
+        raise HTTPException(
+            status_code=403, detail="Configuration info not available in production")
 
     # Safe configuration info (without secrets)
     return {
