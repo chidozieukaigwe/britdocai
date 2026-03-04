@@ -1,40 +1,45 @@
-# main.py
-from datetime import datetime
-from app.middleware.audit_middleware import audit_middleware
-from app.middleware.rate_limiting import rate_limit_middleware
-from app.middleware.security_headers import security_headers_middleware
-from app.middleware.api_quota_middleware import api_quota_middleware
-from app.middleware.auth_middleware import auth_middleware
-from user_management.api.v1 import auth
-from orchestrator.api.v1 import pipeline_orchestrator_api
-from orchestrator.api.v1 import features_api
-from business_operations.api.v1 import business_operations as business_operations_api
-from business_operations.api.v1.admin_billing import router as admin_billing_router
-from fastapi import FastAPI, Depends, HTTPException, Response, Request
-from fastapi.middleware.cors import CORSMiddleware
-import logging
-from contextlib import asynccontextmanager
-import time
-from ocr_engine.config.factory import get_config, AppConfig, Environment
-from ocr_engine.config.app_bootstrap import ApplicationBootstrap
-from ocr_engine.config.infrastructure.registry import infrastructure_registry
-from ocr_engine.config.dependencies import get_database_service, get_cache_service, get_storage_service
-from services.database import DatabaseService
-from services.cache import CacheService
+#!/usr/bin/env python3
+"""Application entrypoint.
+
+Ensure the project `src/` and project root are on `sys.path` before importing
+application packages. Some test and container setups run the app module with
+different CWDs which can cause imports like `audit_compliance` (located under
+`src/`) to fail. Inserting these paths early makes imports deterministic.
+"""
 from services.storage import StorageService
+from services.cache import CacheService
+from services.database import DatabaseService
+from ocr_engine.config.dependencies import get_database_service, get_cache_service, get_storage_service
+from ocr_engine.config.infrastructure.registry import infrastructure_registry
+from ocr_engine.config.app_bootstrap import ApplicationBootstrap
+from ocr_engine.config.factory import get_config, AppConfig, Environment
+import time
+from contextlib import asynccontextmanager
+import logging
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, Depends, HTTPException, Response, Request
+from business_operations.api.v1.admin_billing import router as admin_billing_router
+from business_operations.api.v1 import business_operations as business_operations_api
+from orchestrator.api.v1 import features_api
+from orchestrator.api.v1 import pipeline_orchestrator_api
+from user_management.api.v1 import auth
+from app.middleware.auth_middleware import auth_middleware
+from app.middleware.api_quota_middleware import api_quota_middleware
+from app.middleware.security_headers import security_headers_middleware
+from app.middleware.rate_limiting import rate_limit_middleware
+from app.middleware.audit_middleware import audit_middleware
+from datetime import datetime
 import os
 import sys
 
-# Add src directory to Python path BEFORE any imports that rely on it
-src_path = os.path.join(os.path.dirname(__file__), '..', 'src')
-sys.path.insert(0, os.path.abspath(src_path))
+# Compute project root and src directory relative to this file.
+_CURRENT_DIR = os.path.dirname(__file__)  # e.g. /app/app
+_PROJECT_ROOT = os.path.abspath(os.path.join(_CURRENT_DIR, '..'))  # e.g. /app
+_SRC_DIR = os.path.join(_PROJECT_ROOT, 'src')
 
-
-# @todo Add Tests
-
-# Add src directory to Python path BEFORE any imports
-src_path = os.path.join(os.path.dirname(__file__), '..', 'src')
-sys.path.insert(0, os.path.abspath(src_path))
+for _p in (_SRC_DIR, _PROJECT_ROOT):
+    if _p and _p not in sys.path:
+        sys.path.insert(0, _p)
 
 
 # routes
