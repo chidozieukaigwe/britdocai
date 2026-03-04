@@ -76,21 +76,8 @@ class PipelineOrchestrator:
         Process invoice - returns job ID immediately.
         """
         try:
-            # Defensive quota reservation: ensure user has available quota before creating job
-            try:
-                from business_operations.services.subscription_service import SubscriptionService
-                sub_svc = SubscriptionService()
-                reserve = await sub_svc.check_and_reserve(user_id, documents=1)
-                if not reserve.get("allowed", False) and reserve.get("tier") == "free":
-                    raise RuntimeError("Free-tier quota exceeded")
-            except RuntimeError:
-                logger.info(
-                    f"User {user_id} blocked due to free-tier quota exceeded")
-                raise
-            except Exception:
-                # If subscription service not available or DB not ready, allow processing to proceed (defensive fail-open)
-                logger.debug(
-                    "SubscriptionService check skipped or failed; proceeding without reservation")
+            # NOTE: quota reservation is the responsibility of the API layer.
+            # The orchestrator no longer performs an early defensive reservation.
 
             # 1. Create job
             job_id = await self.job_manager.create_job(user_id, original_filename)
@@ -236,7 +223,8 @@ class PipelineOrchestrator:
 
                 logger.info(f"Job {job_id} completed successfully")
 
-                # Record usage for billing: one document processed
+                # Record usage. Reservation must have been performed by the API
+                # (or other upstream caller). If usage tracking fails, log and continue.
                 try:
                     usage_svc = UsageTrackingService()
                     await usage_svc.track_usage(user_id, UsageType.DOCUMENT_PROCESSING, 1, resource_id=job_id, metadata={"filename": original_filename})
@@ -247,14 +235,11 @@ class PipelineOrchestrator:
                         f"Failed to record usage for job {job_id}: {e}")
 
             except Exception as e:
-                error_msg = f"UK invoice processing failed: {str(e)}"
+                # Catch any errors from UK invoice processing and mark the job as failed
+                error_msg = f"UK invoice processing failed: {e}"
                 logger.error(error_msg, exc_info=True)
                 await self.job_manager.update_status(job_id, "failed", error=error_msg)
-
-        except asyncio.TimeoutError as e:
-            error_msg = f"Processing timeout for job {job_id}"
-            logger.error(error_msg)
-            await self.job_manager.update_status(job_id, "failed", error=error_msg)
+                return
 
         except Exception as e:
             error_msg = f"Processing failed for job {job_id}: {str(e)}"

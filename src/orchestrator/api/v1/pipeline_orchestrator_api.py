@@ -27,6 +27,8 @@ from business_operations.services.feature_policy import flags_for_tier, max_page
 from ocr_engine.config.factory import get_config
 from uk_invoice_processing.services.uk_invoice_processing_service import UKInvoiceProcessingService
 from ocr_engine.metrics.feature_gating import feature_gating_block_total
+from audit_compliance.services.audit_service import AuditService
+from audit_compliance.models.audit_models import AuditAction
 
 # User management imports
 from user_management.auth.auth import get_current_user, get_current_active_user
@@ -243,6 +245,27 @@ async def process_invoice(
             enable_mtd_transformation=flags["enable_mtd_transformation"],
             enable_address_parsing=flags["enable_address_parsing"],
         )
+
+        # Wire an audit hook to record blocked upload attempts (non-blocking)
+        async def _blocked_audit_hook(event: dict):
+            try:
+                await AuditService.log_action(
+                    AuditAction.DOCUMENT_PROCESS,
+                    user_id=str(current_user.id),
+                    user_email=getattr(current_user, "email", None),
+                    user_role=getattr(current_user, "role", None),
+                    resource_id=None,
+                    resource_type="document",
+                    details=event,
+                    status="failed",
+                    error_message=event.get("reason") or event.get("error")
+                )
+            except Exception:
+                # Audit failures must not block the main flow
+                logger.debug(
+                    "Failed to write blocked audit event", exc_info=True)
+
+        uk_service_for_job.blocked_audit_hook = _blocked_audit_hook
 
         temp_path.write_bytes(content)
 
