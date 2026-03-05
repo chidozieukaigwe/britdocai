@@ -48,6 +48,33 @@ Add any other environment variables that function as secrets (API tokens, third-
 - Rotate the `DEPLOY_SSH_KEY` periodically and remove older keys from droplet authorized_keys.
 - Use multi-secret acceptance in your app for webhook secret rotation.
 
+## How it works (beginner-friendly)
+
+This section explains, in simple terms, how the secrets flow works end-to-end.
+
+- Where secrets live: secret values (Stripe keys, DB passwords, etc.) are stored in a secure place on the Docker host called Docker secrets. At runtime Docker mounts each secret into the container as a small file under `/run/secrets/<name>`.
+
+- How the app reads them: the app uses a small helper `read_secret(name)` (see `src/ocr_engine/utils/secrets.py`) which tries to read `/run/secrets/<name>` first and, if not present (for local development), falls back to the environment variable `NAME`.
+
+- How secrets get to the host: the CI/CD pipeline (GitHub Actions) contains a deploy job that uses the `scripts/deploy_secrets.sh` helper. That script SSHs to the droplet and runs `docker secret create` to create named secrets on the Docker host before the stack is deployed.
+
+- How the service gets secrets: `docker stack deploy` (or `docker compose` in swarm) references secret names (declared `external: true`) so Docker mounts the secret files into the container at `/run/secrets` when the service starts.
+
+- Local dev & tests: when running locally (without Docker secrets) `read_secret()` returns the corresponding environment variable, so developers can use `.env` files or regular env vars for convenience.
+
+- Rotation & safety: to rotate a secret safely (example: webhook secret), add the new secret to CI/GH Secrets, deploy it as a new Docker secret, and update the app to accept both old and new secrets (the webhook handler supports a JSON array of secrets). After verification you can remove the old secret.
+
+Why this is safer than env files
+
+- Secrets are not baked into images or stored in container environment variables that survive image builds or can be leaked in snapshot layers.
+- Docker mounts secrets read-only into running containers and the host-level secret store reduces accidental exposure.
+
+Quick troubleshooting pointers
+
+- On the droplet run `docker secret ls` to see created secrets.
+- Check a secret value by running a temporary container that mounts it: `docker run --rm --secret stripe_secret alpine cat /run/secrets/stripe_secret`.
+- Inside a running container, list `/run/secrets` and cat the file to confirm the secret is present.
+
 ## GitHub Actions integration (example)
 
 Add a workflow `.github/workflows/deploy.yml` (example provided in repo). Key steps:
