@@ -1,5 +1,6 @@
 import os
 import logging
+from ocr_engine.utils.secrets import read_secret
 import uuid
 from typing import Optional, Dict, Any, Tuple
 from business_operations.services.payment_gateway import PaymentResult
@@ -18,7 +19,8 @@ class StripeGateway:
     """
 
     def __init__(self, api_key: Optional[str] = None) -> None:
-        self.api_key = api_key or os.getenv('STRIPE_SECRET_KEY')
+        # Prefer Docker secret `stripe_secret` then env `STRIPE_SECRET_KEY`
+        self.api_key = api_key or read_secret('stripe_secret') or os.getenv('STRIPE_SECRET_KEY')
         # Lazy import to make tests easier to monkeypatch
         self._stripe: Optional[Any] = None
 

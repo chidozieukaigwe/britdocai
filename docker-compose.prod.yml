@@ -13,18 +13,8 @@ services:
     environment:
       - APP_ENV=production
       - DEBUG=false
-      - SECRET_KEY=${SECRET_KEY}
-      - MONGODB_URI=${MONGODB_URI}
-      - REDIS_URL=${REDIS_URL}
-      - STORAGE_BUCKET=${STORAGE_BUCKET}
-      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
-      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
-      - AWS_REGION=${AWS_REGION}
-      - SENTRY_DSN=${SENTRY_DSN}
-      - CORS_ORIGINS=${CORS_ORIGINS}
       - PAYMENT_GATEWAY=${PAYMENT_GATEWAY:-stripe}
-      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY}
-      - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET}
+      - CORS_ORIGINS=${CORS_ORIGINS}
     secrets:
       - secret_key
       - stripe_secret

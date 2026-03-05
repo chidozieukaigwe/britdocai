@@ -54,7 +54,8 @@ async def generate_invoices(
 ):
     # Internal token check (hardening step). If a valid INTERNAL_API_TOKEN header is present,
     # treat the request as an authorized internal call and bypass role checks. Otherwise enforce role.
-    expected = os.getenv("INTERNAL_API_TOKEN")
+    from ocr_engine.utils.secrets import read_secret
+    expected = read_secret('internal_api_token') or os.getenv("INTERNAL_API_TOKEN")
     token_ok = False
     if expected:
         if internal_token and internal_token == expected:
@@ -90,7 +91,7 @@ async def topup_credits(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
 
-    expected = os.getenv("INTERNAL_API_TOKEN")
+    expected = read_secret('internal_api_token') or os.getenv("INTERNAL_API_TOKEN")
     if expected:
         if not internal_token or internal_token != expected:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,

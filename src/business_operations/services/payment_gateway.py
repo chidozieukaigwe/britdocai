@@ -1,6 +1,7 @@
 from typing import Dict, Any, TypedDict, Optional, Protocol, runtime_checkable
 import logging
 import os
+from ocr_engine.utils.secrets import read_secret
 
 logger = logging.getLogger("business.operations.payment")
 
@@ -90,7 +91,8 @@ def get_default_gateway() -> "PaymentGateway":
     avoid import failures during local dev/test.
     """
     gateway_env = os.getenv('PAYMENT_GATEWAY', 'placeholder').lower()
-    stripe_key = os.getenv('STRIPE_SECRET_KEY')
+    # Prefer docker secret `stripe_secret` then env `STRIPE_SECRET_KEY`
+    stripe_key = read_secret('stripe_secret') or os.getenv('STRIPE_SECRET_KEY')
 
     if gateway_env == 'stripe':
         if not stripe_key:
