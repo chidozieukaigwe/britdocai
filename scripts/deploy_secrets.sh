@@ -14,11 +14,28 @@ SSH_OPTS="-o StrictHostKeyChecking=no"
 
 # List of known secret env var names and the target docker secret names
 declare -A SECRETS_MAP=(
+  [SECRET_KEY]=secret_key
   [STRIPE_SECRET]=stripe_secret
   [STRIPE_WEBHOOK_SECRET]=stripe_webhook_secrets
+  [STRIPE_WEBHOOK_SECRETS]=stripe_webhook_secrets
+  [STRIPE_SECRET_KEY]=stripe_secret
   [DB_PASSWORD]=db_password
+  [MONGODB_URI]=mongodb_uri
+  [MONGO_ROOT_PASSWORD]=mongo_root_password
+  [MONGO_ROOT_USER]=mongo_root_user
+  [REDIS_PASSWORD]=redis_password
+  [REDIS_URL]=redis_url
+  [AWS_ACCESS_KEY_ID]=aws_access_key_id
+  [AWS_SECRET_ACCESS_KEY]=aws_secret_access_key
   [MINIO_ACCESS_KEY]=minio_access_key
   [MINIO_SECRET_KEY]=minio_secret_key
+  [SENTRY_DSN]=sentry_dsn
+  [SMTP_USERNAME]=smtp_username
+  [SMTP_PASSWORD]=smtp_password
+  [INTERNAL_API_TOKEN]=internal_api_token
+  [DEPLOY_SSH_KEY]=deploy_ssh_key
+  [CELERY_BROKER_URL]=celery_broker_url
+  [CELERY_BACKEND_URL]=celery_backend_url
 )
 
 echo "Creating/updating docker secrets on ${DEPLOY_SSH_TARGET}"

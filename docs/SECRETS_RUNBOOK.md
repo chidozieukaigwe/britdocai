@@ -23,6 +23,24 @@ This runbook documents a minimal, low‑ops secrets management approach for runn
 - A `deploy` user on the droplet with SSH key-based login (CI will use private key stored in `DEPLOY_SSH_KEY`).
 - GitHub repository with `Environment` configured and secrets added (e.g., `DEPLOY_SSH_KEY`, `DROPLET_HOST`, `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET`, `DB_PASSWORD`).
 
+## Secrets inventory (sensitive values you should store in the secret store)
+
+- `SECRET_KEY` (app symmetric secret)
+- `STRIPE_SECRET`, `STRIPE_SECRET_KEY` (Stripe API key)
+- `STRIPE_WEBHOOK_SECRET` or `STRIPE_WEBHOOK_SECRETS` (webhook signing secret(s))
+- `DB_PASSWORD` (application DB user password if used separately)
+- `MONGODB_URI` or `MONGO_ROOT_PASSWORD` / `MONGO_ROOT_USER` (Mongo connection)
+- `REDIS_PASSWORD` / `REDIS_URL` (Redis password/URL)
+- `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (S3/MinIO credentials)
+- `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` (MinIO credentials)
+- `SENTRY_DSN` (Sentry DSN)
+- `SMTP_USERNAME`, `SMTP_PASSWORD` (email delivery)
+- `INTERNAL_API_TOKEN` (internal admin API token)
+- `CELERY_BROKER_URL`, `CELERY_BACKEND_URL` (Celery broker/backend connection strings)
+- `DEPLOY_SSH_KEY` (private key for CI to SSH into droplet — keep rotated)
+
+Add any other environment variables that function as secrets (API tokens, third-party keys) to this inventory and to your GitHub Environment Secrets.
+
 ## Security notes
 
 - Limit access to GitHub Environment to only deploy actors and protected branches.
