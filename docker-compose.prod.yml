@@ -42,7 +42,7 @@ services:
     image: redis:7-alpine
     container_name: ocr-redis-prod
     restart: unless-stopped
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    command: redis-server --appendonly yes
     volumes:
       - redis_data_prod:/data
     networks:
@@ -57,9 +57,9 @@ services:
     image: mongo:6.0
     container_name: ocr-mongodb-prod
     restart: unless-stopped
-    environment:
-      - MONGO_INITDB_ROOT_USERNAME=${MONGO_ROOT_USER}
-      - MONGO_INITDB_ROOT_PASSWORD=${MONGO_ROOT_PASSWORD}
+    # Root user/password should be provided via Docker secrets and handled by
+    # an init script that reads from /run/secrets or by manual setup on the
+    # manager. See docs/SECRETS_RUNBOOK.md for details.
     volumes:
       - mongodb_data_prod:/data/db
       - ./mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro

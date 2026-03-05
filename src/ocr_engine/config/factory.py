@@ -4,6 +4,7 @@ from enum import Enum
 import os
 from pathlib import Path
 from dotenv import load_dotenv
+from ocr_engine.utils.secrets import read_secret
 from pydantic import BaseModel, Field, validator, ConfigDict, field_validator
 import boto3
 from botocore.client import Config as AWSConfig
@@ -55,16 +56,16 @@ class StorageConfig(BaseModel):
     )
 
     region: Optional[str] = Field(
-        default_factory=lambda: os.getenv("AWS_REGION")
+        default_factory=lambda: read_secret('AWS_REGION')
     )
     access_key_id: Optional[str] = Field(
-        default_factory=lambda: os.getenv("AWS_ACCESS_KEY_ID")
+        default_factory=lambda: read_secret('AWS_ACCESS_KEY_ID')
     )
     secret_access_key: Optional[str] = Field(
-        default_factory=lambda: os.getenv("AWS_SECRET_ACCESS_KEY")
+        default_factory=lambda: read_secret('AWS_SECRET_ACCESS_KEY')
     )
     endpoint_url: Optional[str] = Field(
-        default_factory=lambda: os.getenv("STORAGE_ENDPOINT_URL")
+        default_factory=lambda: read_secret('STORAGE_ENDPOINT_URL')
     )
 
     # Application organization
@@ -141,7 +142,7 @@ class StorageConfig(BaseModel):
 class DatabaseConfig(BaseModel):
     """MongoDB configuration"""
 
-    uri: str = Field(default_factory=lambda: os.getenv("MONGODB_URI", ""))
+    uri: str = Field(default_factory=lambda: read_secret('MONGODB_URI') or "")
     database_name: str = Field(
         default_factory=lambda: os.getenv("MONGODB_DB", "ocr_mvp"))
     max_pool_size: int = Field(default_factory=lambda: int(
@@ -166,7 +167,7 @@ class DatabaseConfig(BaseModel):
 class CacheConfig(BaseModel):
     """Redis cache configuration"""
 
-    url: str = Field(default_factory=lambda: os.getenv("REDIS_URL", ""))
+    url: str = Field(default_factory=lambda: read_secret('REDIS_URL') or "")
     default_ttl: int = Field(default_factory=lambda: int(
         os.getenv("REDIS_TTL", "3600")))
     key_prefix: str = Field(default_factory=lambda: os.getenv(
@@ -174,7 +175,7 @@ class CacheConfig(BaseModel):
     max_connections: int = Field(default_factory=lambda: int(
         os.getenv("REDIS_MAX_CONNECTIONS", "50")))
     redis_password: str = Field(
-        default_factory=lambda: os.getenv("REDIS_PASSWORD", ""))
+        default_factory=lambda: read_secret('REDIS_PASSWORD') or "")
     redis_username: str = Field(
         default_factory=lambda: os.getenv("REDIS_USERNAME", ""))
 
@@ -591,13 +592,13 @@ class BillingConfig(BaseModel):
 
     # Stripe specific configuration
     stripe_secret_key: Optional[str] = Field(
-        default_factory=lambda: os.getenv('STRIPE_SECRET_KEY', '')
+        default_factory=lambda: read_secret('STRIPE_SECRET_KEY') or ''
     )
     stripe_publishable_key: Optional[str] = Field(
-        default_factory=lambda: os.getenv('STRIPE_PUBLISHABLE_KEY', '')
+        default_factory=lambda: read_secret('STRIPE_PUBLISHABLE_KEY') or ''
     )
     stripe_webhook_secret: Optional[str] = Field(
-        default_factory=lambda: os.getenv('STRIPE_WEBHOOK_SECRET', '')
+        default_factory=lambda: read_secret('STRIPE_WEBHOOK_SECRET') or ''
     )
     stripe_api_version: Optional[str] = Field(
         default_factory=lambda: os.getenv('STRIPE_API_VERSION', '')
@@ -605,7 +606,7 @@ class BillingConfig(BaseModel):
 
     # Internal admin token protecting billing admin endpoints (X-INTERNAL-TOKEN)
     internal_api_token: Optional[str] = Field(
-        default_factory=lambda: os.getenv('INTERNAL_API_TOKEN', '')
+        default_factory=lambda: read_secret('INTERNAL_API_TOKEN') or ''
     )
 
     model_config = ConfigDict(extra="ignore")
@@ -625,7 +626,7 @@ class AppConfig(BaseModel):
             "DEBUG", "false").lower() in ("true", "1", "yes", "on")
     )
     secret_key: str = Field(
-        default_factory=lambda: os.getenv("SECRET_KEY", ""))
+        default_factory=lambda: read_secret('SECRET_KEY') or "")
 
     # Service URLs
     api_url: str = Field(default_factory=lambda: os.getenv(

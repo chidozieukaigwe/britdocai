@@ -9,12 +9,20 @@ def read_secret(name: str, as_json: bool = False):
     file is not present. If `as_json` is True, attempt to parse the secret as
     JSON and return the parsed value.
     """
-    path = f"/run/secrets/{name}"
+    # Try multiple common filename variants to accommodate different deploy naming
+    candidates = [name, name.lower(), name.upper()]
     raw = None
-    try:
-        with open(path, "r") as f:
-            raw = f.read().strip()
-    except FileNotFoundError:
+    for cand in candidates:
+        path = f"/run/secrets/{cand}"
+        try:
+            with open(path, "r") as f:
+                raw = f.read().strip()
+                break
+        except FileNotFoundError:
+            continue
+
+    # Fallback to environment variable using uppercased name
+    if raw is None:
         raw = os.getenv(name.upper())
 
     if raw is None or raw == "":
