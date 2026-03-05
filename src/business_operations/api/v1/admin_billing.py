@@ -4,6 +4,7 @@ from typing import Optional
 from datetime import datetime, timezone
 import os
 import logging
+from ocr_engine.utils.secrets import read_secret
 
 from business_operations.services.billing_service import BillingService
 from user_management.auth.auth import get_current_active_user
