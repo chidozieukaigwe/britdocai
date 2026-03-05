@@ -43,6 +43,7 @@ P1 (high priority):
 - Configure Redis with authentication and ensure rate-limiter and quota middleware operate securely; decide fail-open vs fail-closed policy and document it.
 - Configure Celery workers and beat schedule securely; ensure broker/backends are production-grade (persistent Redis or other broker) and Celery tasks are idempotent where required.
 - Enable Sentry/monitoring and add alerts for: webhook signature failures, repeated `invoice.payment_failed`, DB connectivity, Celery task failures, and quota subsystem errors.
+- Triage integration warnings (e.g. "Infrastructure not initialized") observed in test runs and prepare a deploy plan including secret creation steps and verification — not-started
 
 P2 (medium priority / iterative):
 
@@ -108,7 +109,7 @@ Run dependency vulnerability scan, and Snyk/bandit static checks if required.
 /////////////
 
 Secrets: Provision a secrets manager (Vault/Secrets Manager) and move all runtime keys (DB, Stripe, webhook secrets) into it with CI/infra integration and automated rotation.
-Payments: Configure Stripe production keys, verify webhook endpoint in Dashboard, test signed events, and enable idempotent customer/payment flows.
+Payments: Configure Stripe production keys, verify webhook endpoint in Dashboard, test signed events, and enable idempotent customer/payment flows. — done
 Database: Run Mongo as a replica set (managed or self-hosted), enable automated backups, and test restores and failover.
 CI/CD: Add pipeline steps to build Dockerfile.prod, run tests, inject secrets from the secrets manager, and deploy to prod with safe rollbacks.
 Observability: Enable metrics (Prometheus), structured logs, distributed tracing, and Sentry; add alerts for errors, webhook verification failures, and billing failures.
