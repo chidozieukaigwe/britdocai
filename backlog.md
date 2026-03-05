@@ -58,3 +58,49 @@ Notes:
 ---
 
 If you'd like, I can open PR(s) for items in this backlog and assign reviewers.
+
+Production readiness checklist (actionable)
+
+Secrets & env:
+
+Put SECRET*KEY, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, MONGODB_URI, REDIS_URL, REDIS_PASSWORD, AWS*\* into your secret manager and inject into runtime (k8s secrets, Docker Swarm secrets, or environment from CI).
+Confirm get_config() reads secrets properly and SECRET_KEY passes validation.
+
+Database:
+
+Deploy MongoDB as replica set (or use managed MongoDB Atlas) with TLS, users, and backups.
+Ensure mongo-init scripts set user and enable replication if running self-hosted; validate startup index creation runs successfully.
+Add backup schedule and test restore.
+
+App server / image:
+
+Use production-ready Dockerfile.prod without --reload; use Gunicorn with Uvicorn workers or uvicorn with multiple workers behind proxy.
+Ensure docker-compose.prod.yml references correct Dockerfile and secrets.
+
+Network & TLS:
+
+Terminate TLS at load balancer/proxy; ensure Stripe-Signature header and raw body are preserved to application.
+Restrict CORS_ORIGINS to known frontends.
+
+Observability & SLO:
+
+Enable Sentry DSN, configure sampling & error alerts.
+Expose Prometheus metrics and create dashboards: webhook rate, payment success rate, invoice failures, quota denials, Celery task failures.
+Create PagerDuty/SMS alerting for critical failures.
+
+Billing & Stripe:
+
+Add a small migration to support rotating webhook secrets or accept multiple secrets.
+Verify webhook endpoint in Stripe dashboard and test signed events.
+Add manual reconcile admin endpoints for invoice retry and forced mark-paid (already partly available).
+Document and test secret rotation runbook (docs added).
+
+Workers:
+
+Configure Celery workers, beat schedule, and ensure persistent result backend if needed.
+Ensure Celery tasks have proper concurrency limits and connection pooling for Motor.
+
+Security:
+
+Enable and test auth middleware or ensure route-level dependencies cover all admin endpoints.
+Run dependency vulnerability scan, and Snyk/bandit static checks if required.
