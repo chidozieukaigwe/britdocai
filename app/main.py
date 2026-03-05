@@ -1,9 +1,16 @@
-# main.py
-src_path = os.path.join(os.path.dirname(__file__), '..', 'src')
-sys.path.insert(0, os.path.abspath(src_path))
-from datetime import datetime
-import sys
+#!/usr/bin/env python3
+"""Application entrypoint for FastAPI app."""
 import os
+import sys
+from datetime import datetime
+
+# Ensure `src/` and project root are on `sys.path` so imports work in containers/tests
+_CURRENT_DIR = os.path.dirname(__file__)
+_PROJECT_ROOT = os.path.abspath(os.path.join(_CURRENT_DIR, '..'))
+_SRC_DIR = os.path.join(_PROJECT_ROOT, 'src')
+for _p in (_SRC_DIR, _PROJECT_ROOT):
+    if _p and _p not in sys.path:
+        sys.path.insert(0, _p)
 from app.middleware.audit_middleware import audit_middleware
 from app.middleware.rate_limiting import rate_limit_middleware
 from app.middleware.security_headers import security_headers_middleware
