@@ -1,0 +1,38 @@
+name: Deploy to DigitalOcean
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup ssh-agent
+        uses: webfactory/ssh-agent@v0.8.1
+        with:
+          ssh-private-key: ${{ secrets.DEPLOY_SSH_KEY }}
+
+      - name: Ensure remote reachable
+        run: ssh -o StrictHostKeyChecking=no ${{ secrets.DEPLOY_SSH_TARGET }} 'echo connected'
+
+      - name: Push Docker secrets to droplet
+        env:
+          DEPLOY_SSH_TARGET: ${{ secrets.DEPLOY_SSH_TARGET }}
+          STRIPE_SECRET: ${{ secrets.STRIPE_SECRET }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          MINIO_ACCESS_KEY: ${{ secrets.MINIO_ACCESS_KEY }}
+          MINIO_SECRET_KEY: ${{ secrets.MINIO_SECRET_KEY }}
+        run: |
+          chmod +x scripts/deploy_secrets.sh
+          ./scripts/deploy_secrets.sh
+
+      - name: Deploy stack
+        run: |
+          scp docker-compose.prod.yml ${{ secrets.DEPLOY_SSH_TARGET }}:/srv/app/docker-compose.prod.yml
+          ssh ${{ secrets.DEPLOY_SSH_TARGET }} 'docker stack deploy -c /srv/app/docker-compose.prod.yml ocr_stack'
