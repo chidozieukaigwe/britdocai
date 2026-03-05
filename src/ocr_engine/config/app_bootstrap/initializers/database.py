@@ -114,27 +114,57 @@ class DatabaseInitializer(ComponentInitializer):
             documents = database.documents
 
             # Create indexes using async methods
-            await documents.create_index("document_id", unique=True)
-            await documents.create_index("status")
-            await documents.create_index("created_at")
-            await documents.create_index("user_id")
+            async def _create_with_retry(coro_func, *cargs, max_attempts: int = 10, **ckw):
+                """Attempt an index creation with retries for transient DB drop state."""
+                attempt = 0
+                last_exc = None
+                while attempt < max_attempts:
+                    try:
+                        await coro_func(*cargs, **ckw)
+                        return True
+                    except Exception as ie:
+                        last_exc = ie
+                        # Detect MongoDB drop-in-progress transient error by code or name
+                        code = getattr(ie, 'code', None)
+                        name = getattr(ie, 'name', None)
+                        msg = str(ie)
+                        if code == 215 or 'DatabaseDropPending' in msg or 'database is in the process of being dropped' in msg:
+                            attempt += 1
+                            wait = min(0.2 * attempt, 2.0)
+                            logger.debug(f"Index creation transient error (attempt {attempt}/{max_attempts}): {ie}; retrying in {wait}s")
+                            try:
+                                await asyncio.sleep(wait)
+                            except Exception:
+                                pass
+                            continue
+                        # Non-transient error - re-raise
+                        raise
+                # If we exited loop without success, raise last exception
+                if last_exc:
+                    raise last_exc
+                return False
+
+            await _create_with_retry(documents.create_index, "document_id", unique=True)
+            await _create_with_retry(documents.create_index, "status")
+            await _create_with_retry(documents.create_index, "created_at")
+            await _create_with_retry(documents.create_index, "user_id")
 
             # quota_limits: ensure a unique compound index to prevent duplicate entries per billing cycle
             try:
                 quota_limits = database.quota_limits
-                await quota_limits.create_index([('user_id', 1), ('usage_type', 1), ('billing_cycle', 1)], unique=True, name='uq_quota_user_usage_cycle')
+                await _create_with_retry(quota_limits.create_index, [('user_id', 1), ('usage_type', 1), ('billing_cycle', 1)], unique=True, name='uq_quota_user_usage_cycle')
             except Exception as qi_err:
                 logger.warning(f"Failed to create quota_limits index: {qi_err}")
 
             # billing_invoices: useful indexes for webhook lookups and reporting
             try:
                 billing_invoices = database.billing_invoices
-                await billing_invoices.create_index('invoice_number', unique=True)
+                await _create_with_retry(billing_invoices.create_index, 'invoice_number', unique=True)
                 # Prevent duplicate invoices for the same user and billing cycle
-                await billing_invoices.create_index([('user_id', 1), ('billing_cycle', 1)], unique=True, name='uq_invoice_user_cycle')
-                await billing_invoices.create_index('user_id')
-                await billing_invoices.create_index('status')
-                await billing_invoices.create_index('created_at')
+                await _create_with_retry(billing_invoices.create_index, [('user_id', 1), ('billing_cycle', 1)], unique=True, name='uq_invoice_user_cycle')
+                await _create_with_retry(billing_invoices.create_index, 'user_id')
+                await _create_with_retry(billing_invoices.create_index, 'status')
+                await _create_with_retry(billing_invoices.create_index, 'created_at')
             except Exception as bi_err:
                 logger.warning(f"Failed to create billing_invoices indexes: {bi_err}")
 
