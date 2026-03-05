@@ -20,7 +20,7 @@ class StripeGateway:
 
     def __init__(self, api_key: Optional[str] = None) -> None:
         # Prefer Docker secret `stripe_secret` then env `STRIPE_SECRET_KEY`
-        self.api_key = api_key or read_secret('stripe_secret') or os.getenv('STRIPE_SECRET_KEY')
+        self.api_key = api_key or read_secret('stripe_secret') or read_secret('STRIPE_SECRET_KEY') or os.getenv('STRIPE_SECRET_KEY')
         # Lazy import to make tests easier to monkeypatch
         self._stripe: Optional[Any] = None
 

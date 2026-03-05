@@ -283,7 +283,7 @@ async def stripe_webhook(request: Request, processor: Callable[[Any, dict], Awai
                 break
     # Prefer Docker secret `stripe_webhook_secrets` (JSON array) or env `STRIPE_WEBHOOK_SECRET`
     from ocr_engine.utils.secrets import read_secret
-    webhook_secret = read_secret('stripe_webhook_secrets', as_json=True) or os.getenv("STRIPE_WEBHOOK_SECRET")
+    webhook_secret = read_secret('stripe_webhook_secrets', as_json=True) or read_secret('STRIPE_WEBHOOK_SECRET') or os.getenv("STRIPE_WEBHOOK_SECRET")
 
     # If multiple secrets provided, ensure we have a canonical single value for verification.
     if isinstance(webhook_secret, list) and webhook_secret:

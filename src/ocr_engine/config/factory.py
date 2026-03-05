@@ -241,7 +241,7 @@ class APIConfig(BaseModel):
 class MonitoringConfig(BaseModel):
     """Monitoring and logging configuration"""
     sentry_dsn: Optional[str] = Field(
-        default_factory=lambda: os.getenv("SENTRY_DSN"))
+        default_factory=lambda: read_secret('SENTRY_DSN') or os.getenv("SENTRY_DSN"))
     log_level: str = Field(
         default_factory=lambda: os.getenv("LOG_LEVEL", "INFO").upper())
     enable_metrics: bool = Field(default_factory=lambda: os.getenv(
@@ -296,7 +296,7 @@ class EmailConfig(BaseModel):
     smtp_username: str = Field(
         default_factory=lambda: os.getenv("SMTP_USERNAME", ""))
     smtp_password: str = Field(
-        default_factory=lambda: os.getenv("SMTP_PASSWORD", ""))
+        default_factory=lambda: read_secret('SMTP_PASSWORD') or os.getenv("SMTP_PASSWORD", ""))
     use_tls: bool = Field(default_factory=lambda: os.getenv(
         "SMTP_USE_TLS", "true").lower() == "true")
     use_ssl: bool = Field(default_factory=lambda: os.getenv(
@@ -562,10 +562,10 @@ class BillingConfig(BaseModel):
 
     # Celery / worker configuration used by billing tasks (optional)
     celery_broker_url: Optional[str] = Field(
-        default_factory=lambda: os.getenv('CELERY_BROKER_URL', '')
+        default_factory=lambda: read_secret('CELERY_BROKER_URL') or os.getenv('CELERY_BROKER_URL', '')
     )
     celery_backend_url: Optional[str] = Field(
-        default_factory=lambda: os.getenv('CELERY_BACKEND_URL', '')
+        default_factory=lambda: read_secret('CELERY_BACKEND_URL') or os.getenv('CELERY_BACKEND_URL', '')
     )
     celery_beat_schedule_json: Optional[str] = Field(
         default_factory=lambda: os.getenv('CELERY_BEAT_SCHEDULE_JSON', '')

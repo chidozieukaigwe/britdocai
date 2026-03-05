@@ -104,3 +104,18 @@ Security:
 
 Enable and test auth middleware or ensure route-level dependencies cover all admin endpoints.
 Run dependency vulnerability scan, and Snyk/bandit static checks if required.
+
+/////////////
+
+Secrets: Provision a secrets manager (Vault/Secrets Manager) and move all runtime keys (DB, Stripe, webhook secrets) into it with CI/infra integration and automated rotation.
+Payments: Configure Stripe production keys, verify webhook endpoint in Dashboard, test signed events, and enable idempotent customer/payment flows.
+Database: Run Mongo as a replica set (managed or self-hosted), enable automated backups, and test restores and failover.
+CI/CD: Add pipeline steps to build Dockerfile.prod, run tests, inject secrets from the secrets manager, and deploy to prod with safe rollbacks.
+Observability: Enable metrics (Prometheus), structured logs, distributed tracing, and Sentry; add alerts for errors, webhook verification failures, and billing failures.
+Security: Enforce TLS, HSTS, strict CORS, rate limits, vulnerability scans, dependency checks, and secret scanning in CI.
+Billing ops: Expose admin reconcile endpoints (retry, mark-paid), audit logs, and test manual reconciliation workflows.
+Webhook rotation: Add DB migration and handler support for multiple webhook secrets; document and test rotation runbook.
+Testing: Run unit/integration/true-e2e suites and smoke tests; add Stripe-signed webhook tests (CLI or fixtures) in CI.
+Capacity: Perform load and spike tests, size workers/DB, and configure autoscaling / resource limits.
+Runbooks: Write playbooks for incidents (payment failures, webhook issues, DB failover, secret compromise) and test rehearsals.
+Migrations: Add and test data migrations (webhook secret migration, invoice state changes) and verify rollback procedures.

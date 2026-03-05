@@ -31,7 +31,7 @@ import uuid
 import hmac
 import hashlib
 from typing import Optional
-
+from ocr_engine.utils.secrets import read_secret
 import requests
 
 API_BASE = os.getenv('API_BASE', 'http://localhost:8000').rstrip('/')
@@ -42,7 +42,12 @@ TIMEOUT = int(os.getenv('TIMEOUT', '30'))
 POLL_INTERVAL = float(os.getenv('POLL_INTERVAL', '2'))
 EXPECTED_STATUS = os.getenv('EXPECTED_STATUS', 'paid')
 API_TOKEN = os.getenv('API_TOKEN')
-STRIPE_WEBHOOK_SECRET = os.getenv('STRIPE_WEBHOOK_SECRET')
+# Prefer Docker secret (JSON array or single) then env var for webhook secret
+_wh = read_secret('stripe_webhook_secrets', as_json=True) or read_secret('STRIPE_WEBHOOK_SECRET') or os.getenv('STRIPE_WEBHOOK_SECRET')
+if isinstance(_wh, list) and _wh:
+    STRIPE_WEBHOOK_SECRET = _wh[0]
+else:
+    STRIPE_WEBHOOK_SECRET = _wh
 
 WEBHOOK_URL = f"{API_BASE}{WEBHOOK_PATH}"
 INVOICES_URL = f"{API_BASE}{INVOICES_PATH}"

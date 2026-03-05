@@ -4,6 +4,8 @@ import os
 import json
 import logging
 
+from ocr_engine.utils.secrets import read_secret
+
 logger = logging.getLogger(__name__)
 
 from business_operations.services.billing_service import BillingService
@@ -11,12 +13,14 @@ from business_operations.services.billing_service import BillingService
 # Celery app config - minimal. In production, configure broker and backend via env vars
 # Support multiple env var names commonly used in docker-compose and deployment.
 # Priority: explicit CELERY_BROKER_URL > REDIS_URL (broker DB 0) > default test redis
-CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL') or (
-    (os.getenv('REDIS_URL') + '/0') if os.getenv('REDIS_URL') else 'redis://test-redis:6379/0'
+_redis_url = read_secret('REDIS_URL') or os.getenv('REDIS_URL')
+CELERY_BROKER_URL = read_secret('CELERY_BROKER_URL') or os.getenv('CELERY_BROKER_URL') or (
+    (_redis_url + '/0') if _redis_url else 'redis://test-redis:6379/0'
 )
 # For result backend, accept CELERY_BACKEND_URL or CELERY_RESULT_BACKEND, then REDIS_URL (db 1) fallback
-CELERY_BACKEND_URL = os.getenv('CELERY_BACKEND_URL') or os.getenv('CELERY_RESULT_BACKEND') or (
-    (os.getenv('REDIS_URL') + '/1') if os.getenv('REDIS_URL') else 'redis://test-redis:6379/1'
+_redis_url_for_backend = _redis_url
+CELERY_BACKEND_URL = read_secret('CELERY_BACKEND_URL') or read_secret('CELERY_RESULT_BACKEND') or os.getenv('CELERY_BACKEND_URL') or os.getenv('CELERY_RESULT_BACKEND') or (
+    (_redis_url_for_backend + '/1') if _redis_url_for_backend else 'redis://test-redis:6379/1'
 )
 
 celery_app = Celery('business_operations_tasks', broker=CELERY_BROKER_URL, backend=CELERY_BACKEND_URL)
@@ -30,7 +34,7 @@ celery_app = Celery('business_operations_tasks', broker=CELERY_BROKER_URL, backe
 #   }
 # }
 # The schedule entries are converted to celery beat schedule format; support only crontab for now.
-celery_beat_schedule_json = os.getenv('CELERY_BEAT_SCHEDULE_JSON')
+celery_beat_schedule_json = read_secret('CELERY_BEAT_SCHEDULE_JSON') or os.getenv('CELERY_BEAT_SCHEDULE_JSON')
 if celery_beat_schedule_json:
     try:
         schedule_cfg = json.loads(celery_beat_schedule_json)
@@ -79,8 +83,8 @@ def generate_monthly_invoices(cycle: str = None, mongodb_uri: str = None, mongod
     async def _run():
         svc = BillingService()
         # If test provided DB details, create a Motor client inside this loop and attach to service
-        uri = mongodb_uri or os.getenv('MONGODB_URI')
-        dbname = mongodb_db or os.getenv('MONGODB_DB')
+        uri = mongodb_uri or (read_secret('MONGODB_URI') or os.getenv('MONGODB_URI'))
+        dbname = mongodb_db or (read_secret('MONGODB_DB') or os.getenv('MONGODB_DB'))
         if uri and dbname:
             try:
                 logger.info("Task creating Motor client inside worker: uri=%s dbname=%s", uri, dbname)
@@ -115,8 +119,8 @@ def retry_due_invoices_task(max_retries: int = None, mongodb_uri: str = None, mo
     async def _run():
         svc = BillingService()
         # If test provided DB details, create a Motor client inside this loop and attach to service
-        uri = mongodb_uri or os.getenv('MONGODB_URI')
-        dbname = mongodb_db or os.getenv('MONGODB_DB')
+        uri = mongodb_uri or (read_secret('MONGODB_URI') or os.getenv('MONGODB_URI'))
+        dbname = mongodb_db or (read_secret('MONGODB_DB') or os.getenv('MONGODB_DB'))
         if uri and dbname:
             try:
                 logger.info("retry_due_invoices: creating Motor client inside worker: uri=%s dbname=%s", uri, dbname)

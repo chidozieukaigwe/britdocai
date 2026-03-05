@@ -25,7 +25,8 @@ async def test_admin_audit_recorded_on_success(initialize_infrastructure, authen
     client = authenticated_async_client
     db = test_mongodb_client
 
-    token = os.getenv("INTERNAL_API_TOKEN", "test_internal_api_token")
+    from ocr_engine.utils.secrets import read_secret
+    token = read_secret('internal_api_token') or __import__('os').getenv("INTERNAL_API_TOKEN", "test_internal_api_token")
 
     # clean possible prior audit docs
     await db.billing_audit.delete_many({})

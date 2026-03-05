@@ -1,5 +1,6 @@
 import os
 import logging
+from ocr_engine.utils.secrets import read_secret
 from typing import Optional
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes
@@ -20,7 +21,7 @@ class DocumentEncryptionService:
         Args:
             encryption_key Base64-encoded encryption key from environment. If None, will attempt to load from ENCRYPTION_KEY env var.
         """
-        self.encryption_key = encryption_key or os.getenv('APP_DOCUMENT_ENCRYPTION_KEY')
+        self.encryption_key = encryption_key or (read_secret('APP_DOCUMENT_ENCRYPTION_KEY') or os.getenv('APP_DOCUMENT_ENCRYPTION_KEY'))
         if not self.encryption_key:
             raise ValueError("Encryption key not provided and APP_DOCUMENT_ENCRYPTION_KEY environment variable not set")
 

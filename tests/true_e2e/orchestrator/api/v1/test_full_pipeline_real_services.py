@@ -341,7 +341,7 @@ async def test_full_pipeline_real_services(
         endpoint_path = "/api/v1/business/internal/billing/generate"
         headers = {}
         # Ensure INTERNAL_API_TOKEN is present in the test process so admin endpoint validation succeeds.
-        test_internal_token = os.getenv("INTERNAL_API_TOKEN")
+        test_internal_token = __import__('ocr_engine.utils.secrets', fromlist=['read_secret']).read_secret('internal_api_token') or __import__('os').getenv("INTERNAL_API_TOKEN")
         if TRUE_E2E and not test_internal_token:
             raise AssertionError("TRUE_E2E requires INTERNAL_API_TOKEN to be set in the test environment")
         # Set env for the app process only if the token exists
@@ -437,7 +437,11 @@ async def test_full_pipeline_real_services(
     # ===== 5. If invoice not paid, POST a signed Stripe webhook and verify payment is processed =====
     if invoice.get("status") != "paid":
         # Require webhook secret to be configured for true end-to-end verification
-        secret = os.getenv("STRIPE_WEBHOOK_SECRET")
+        _wh = __import__('ocr_engine.utils.secrets', fromlist=['read_secret']).read_secret('stripe_webhook_secrets', as_json=True) or __import__('ocr_engine.utils.secrets', fromlist=['read_secret']).read_secret('STRIPE_WEBHOOK_SECRET') or __import__('os').getenv("STRIPE_WEBHOOK_SECRET")
+        if isinstance(_wh, list) and _wh:
+            secret = _wh[0]
+        else:
+            secret = _wh
         assert secret, "STRIPE_WEBHOOK_SECRET must be set in the test environment to exercise Stripe webhook verification"
 
         payload = {

@@ -211,7 +211,7 @@ def _validate_internal_token(request: Request):
             else:
                 token = auth_hdr
 
-    expected = os.getenv("INTERNAL_API_TOKEN")
+    expected = read_secret('internal_api_token') or os.getenv("INTERNAL_API_TOKEN")
     # If an INTERNAL_API_TOKEN is configured, require a matching header.
     if expected:
         if not token or token != expected:

@@ -91,8 +91,8 @@ def get_default_gateway() -> "PaymentGateway":
     avoid import failures during local dev/test.
     """
     gateway_env = os.getenv('PAYMENT_GATEWAY', 'placeholder').lower()
-    # Prefer docker secret `stripe_secret` then env `STRIPE_SECRET_KEY`
-    stripe_key = read_secret('stripe_secret') or os.getenv('STRIPE_SECRET_KEY')
+    # Prefer docker secret `stripe_secret` then secret `STRIPE_SECRET_KEY` then env fallback
+    stripe_key = read_secret('stripe_secret') or read_secret('STRIPE_SECRET_KEY') or os.getenv('STRIPE_SECRET_KEY')
 
     if gateway_env == 'stripe':
         if not stripe_key:

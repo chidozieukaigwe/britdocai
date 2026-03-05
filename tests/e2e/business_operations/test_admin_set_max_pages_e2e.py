@@ -15,7 +15,8 @@ async def test_admin_set_max_pages_e2e(initialize_infrastructure, authenticated_
     db = test_mongodb_client
 
     # Use the internal test token configured in docker compose
-    token = os.getenv("INTERNAL_API_TOKEN", "test_internal_api_token")
+    from ocr_engine.utils.secrets import read_secret
+    token = read_secret('internal_api_token') or __import__('os').getenv("INTERNAL_API_TOKEN", "test_internal_api_token")
 
     # Ensure no subscription exists first
     await db.subscriptions.delete_many({})

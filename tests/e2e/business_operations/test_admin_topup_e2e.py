@@ -3,6 +3,7 @@ import asyncio
 from datetime import datetime, timedelta
 from jose import jwt
 from types import SimpleNamespace
+from ocr_engine.utils.secrets import read_secret
 
 import pytest_asyncio
 
@@ -66,8 +67,7 @@ async def test_admin_topup_credits(test_mongodb_client, initialize_infrastructur
 
     # Call directly (bypass routing and headers). Pass the internal token from
     # the docker-compose test environment so the authorization check succeeds.
-    import os
-    token = os.getenv('INTERNAL_API_TOKEN')
+    token = read_secret('internal_api_token') or __import__('os').getenv('INTERNAL_API_TOKEN')
     res = await topup_credits(request=req, current_user=fake_current_user, internal_token=token)
     assert res.get('status') == 'ok'
 
