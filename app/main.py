@@ -89,6 +89,36 @@ def get_app_config() -> AppConfig:
     return app.state.config
 
 
+def read_secret(name: str, as_json: bool = False):
+    """Read a secret from Docker secrets path `/run/secrets/<name>`.
+
+    Falls back to environment variable `NAME` (uppercased) if the secret
+    file is not present. If `as_json` is True, attempt to parse the secret as
+    JSON and return the parsed value.
+    """
+    path = f"/run/secrets/{name}"
+    raw = None
+    try:
+        with open(path, "r") as f:
+            raw = f.read().strip()
+    except FileNotFoundError:
+        raw = os.getenv(name.upper())
+
+    if raw is None or raw == "":
+        return None
+
+    if as_json:
+        try:
+            import json
+
+            return json.loads(raw)
+        except Exception:
+            # If parsing fails, return raw value — caller should handle type
+            return raw
+
+    return raw
+
+
 # Add middleware
 config = get_config()
 
