@@ -1,0 +1,28 @@
+name: MongoDB Backup
+
+on:
+  schedule:
+    - cron: "0 2 * * *" # daily at 02:00 UTC
+  workflow_dispatch: # manual trigger
+
+jobs:
+  backup:
+    # Use 'self-hosted' if your DB is on a private network or dumps are large.
+    # You can change to 'ubuntu-latest' if the runner has network access to DB and storage.
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run mongo backup
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          BACKUP_BUCKET: ${{ secrets.BACKUP_BUCKET }}
+          RETENTION_KEEP: ${{ secrets.RETENTION_KEEP }}
+          MC_ALIAS: ${{ secrets.MC_ALIAS }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          bash scripts/mongo_backup.sh
