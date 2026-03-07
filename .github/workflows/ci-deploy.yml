@@ -1,0 +1,106 @@
+name: CI/CD Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build_and_test:
+    name: Build, Test and Publish Image
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.11"
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements-test.txt ]; then pip install -r requirements-test.txt; fi
+
+      - name: Run tests
+        run: |
+          pytest -q
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v2
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v2
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        id: build
+        uses: docker/build-push-action@v4
+        with:
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/britdocai:${{ github.sha }}
+
+      - name: Set output image
+        run: echo "image=ghcr.io/${{ github.repository_owner }}/britdocai:${{ github.sha }}" >> $GITHUB_OUTPUT
+        id: image
+
+  deploy:
+    name: Deploy to Kubernetes (canary/health-check + rollback)
+    needs: build_and_test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare kubeconfig
+        env:
+          KUBE_CONFIG_DATA: ${{ secrets.KUBE_CONFIG_DATA }}
+        run: |
+          if [ -z "${KUBE_CONFIG_DATA:-}" ]; then echo "KUBE_CONFIG_DATA secret is not set" && exit 2; fi
+          echo "$KUBE_CONFIG_DATA" | base64 --decode > kubeconfig
+          export KUBECONFIG=$PWD/kubeconfig
+          kubectl version --client
+
+      - name: Deploy image and wait for rollout
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/britdocai:${{ github.sha }}
+          KUBECONFIG: ${{ github.workspace }}/kubeconfig
+        run: |
+          # Update the deployment image (replace deployment/name and container name as needed)
+          kubectl set image deployment/britdocai britdocai=$IMAGE --record
+
+          # Wait for rollout to complete; if it fails, undo the rollout
+          if ! kubectl rollout status deployment/britdocai --timeout=120s; then
+            echo "Rollout failed — rolling back"
+            kubectl rollout undo deployment/britdocai
+            exit 1
+          fi
+
+          # Basic HTTP health check (adjust URL to your service)
+          echo "Waiting for app to become healthy..."
+          sleep 5
+          if ! curl -fsS --max-time 10 https://YOUR_PROD_HOST/health; then
+            echo "Health check failed — rolling back"
+            kubectl rollout undo deployment/britdocai
+            exit 1
+          fi
+
+          echo "Deployment successful"
+
+      - name: Cleanup
+        run: rm -f kubeconfig || true
+
+# Notes:
+# - Set required repository secrets: KUBE_CONFIG_DATA (base64-encoded kubeconfig), and ensure GITHUB_TOKEN can push to ghcr.io (default GITHUB_TOKEN works for GHCR in the same org/account).
+# - Replace deployment and container names with your cluster's resources.
+# - For private clusters, run the deploy job on a self-hosted runner inside the same network and set `runs-on: self-hosted`.
+# - Consider using a more sophisticated canary or blue/green strategy for lower-risk rollouts.
