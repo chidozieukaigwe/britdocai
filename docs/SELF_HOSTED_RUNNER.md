@@ -95,3 +95,63 @@ jobs:
 Further reading
 
 - GitHub docs: Self-hosted runners (https://docs.github.com/en/actions/hosting-your-own-runners)
+
+---
+
+gh CLI auth & required permissions
+
+- To run `scripts/migrate_secrets_to_env.sh` and to manage runners via the API, the `gh` CLI must be authenticated as a user with sufficient repository permissions.
+- Required permissions:
+  - Repository admin (or a role that can `write` Actions secrets and manage self-hosted runners). Practically this means a user with Admin access to the repository (or organization-level runner management permissions).
+  - If using a Personal Access Token (PAT) instead of the interactive `gh auth login`, the PAT should include the `repo` scope and `workflow` or Actions related scopes as needed.
+
+- Minimal `gh` login (interactive web flow):
+
+```bash
+gh auth login --hostname github.com --web
+```
+
+- Minimal `gh` login using a token (non-interactive):
+
+```bash
+# export GITHUB_TOKEN or create a PAT with appropriate scopes
+echo "$GITHUB_TOKEN" | gh auth login --with-token
+```
+
+Short provisioning playbook (commands)
+
+1. Provision a VM in your cloud account inside the same VPC/network as the services under test.
+
+2. SSH into the VM and install prerequisites:
+
+```bash
+sudo apt update
+sudo apt install -y curl jq git docker.io docker-compose
+sudo usermod -aG docker $USER
+```
+
+3. On your local machine (or automation runner) request a registration token and run the installer on the VM. Example using `gh` to generate the token and SSH to run the bundled installer:
+
+```bash
+OWNER=my-org
+REPO=britdocai
+# request a registration token (requires repo admin)
+TOKEN=$(gh api repos/${OWNER}/${REPO}/actions/runners/registration-token -X POST -q .token)
+
+# copy and run installer on the VM (example: pass token as arg)
+ssh ubuntu@runner-host "sudo bash -s" < scripts/install-runner.sh ${TOKEN} ${OWNER} ${REPO}
+```
+
+Alternative: run the installer interactively on the VM using the UI-provided token:
+
+```bash
+# on the VM after you fetch the registration token via the GitHub UI
+sudo ./scripts/install-runner.sh <REG_TOKEN> my-org britdocai
+```
+
+4. Verify runner is online in GitHub → Settings → Actions → Runners (it should show the labels and status).
+
+Notes
+
+- The registration token is short-lived; request it immediately before registering the runner.
+- The `install-runner.sh` script in this repo automates registration and installs the runner as a system service under `/home/actions/actions-runner`.
