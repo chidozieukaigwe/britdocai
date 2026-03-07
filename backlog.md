@@ -110,7 +110,7 @@ Run dependency vulnerability scan, and Snyk/bandit static checks if required.
 
 Secrets: Provision a secrets manager (Vault/Secrets Manager) and move all runtime keys (DB, Stripe, webhook secrets) into it with CI/infra integration and automated rotation.
 Payments: Configure Stripe production keys, verify webhook endpoint in Dashboard, test signed events, and enable idempotent customer/payment flows. — done
-Database: Run Mongo as a replica set (managed or self-hosted), enable automated backups, and test restores and failover.
+Database: Run Mongo as a replica set (managed or self-hosted), enable automated backups, and test restores and failover. — done
 CI/CD: Add pipeline steps to build Dockerfile.prod, run tests, inject secrets from the secrets manager, and deploy to prod with safe rollbacks.
 Observability: Enable metrics (Prometheus), structured logs, distributed tracing, and Sentry; add alerts for errors, webhook verification failures, and billing failures.
 Security: Enforce TLS, HSTS, strict CORS, rate limits, vulnerability scans, dependency checks, and secret scanning in CI.
