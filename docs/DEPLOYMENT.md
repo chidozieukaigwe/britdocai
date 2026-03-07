@@ -47,7 +47,7 @@ STRIPE_SECRET_KEY=sk_live_xxx
 
 Example remote deploy script (what CI runs over SSH)
 
-```bash
+````bash
 # run on the remote VM (example commands executed by CI via SSH)
 set -euo pipefail
 
@@ -124,14 +124,14 @@ jobs:
 				with:
 					name: true-e2e-results
 					path: tests/results/*.xml
-```
+````
 
 Summary
 
 - Keep `true_e2e` off the default CI path to preserve fast feedback for developers.
 - Run the small `true_e2e` suite on a protected, network-capable runner on-demand and on a schedule to ensure release confidence.
 
-```
+````
 
 How CI injects `IMAGE` during SSH deploy
 
@@ -173,7 +173,7 @@ curl -fsS --max-time 10 http://localhost/health || {
 }
 
 echo "Rolled back to ${PREV}"
-```
+````
 
 If you prefer to run the previous image directly without using the compose file:
 
