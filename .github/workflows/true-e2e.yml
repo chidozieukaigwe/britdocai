@@ -1,0 +1,41 @@
+name: True E2E (scheduled/manual)
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 2 * * *" # nightly UTC 02:00
+
+jobs:
+  true-e2e:
+    name: Run TRUE_E2E tests
+    runs-on: self-hosted
+    environment: true-e2e
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install docker-compose (if needed)
+        run: |
+          set -euo pipefail
+          if ! command -v docker-compose >/dev/null 2>&1; then
+            DC_VER="v2.20.2"
+            sudo curl -sSL -o /usr/local/bin/docker-compose "https://github.com/docker/compose/releases/download/${DC_VER}/docker-compose-$(uname -s)-$(uname -m)"
+            sudo chmod +x /usr/local/bin/docker-compose
+          fi
+
+      - name: Run true_e2e suite
+        run: |
+          set -euo pipefail
+          echo "Running true_e2e (make test-true-e2e)"
+          make test-true-e2e
+
+      - name: Collect artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: true-e2e-results
+          path: |
+            tests/results/*.xml
+            tests/results/*.log
