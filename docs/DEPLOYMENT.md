@@ -69,6 +69,68 @@ curl -fsS --max-time 10 http://localhost/health || {
 }
 
 echo "Deploy finished: ${IMAGE}"
+
+**True end-to-end tests (true_e2e)**
+
+- Purpose: `true_e2e` is a small, strict end-to-end test suite that exercises the application against real services (not mocks). It is intended as a release-quality smoke check rather than a fast PR gate.
+- Why it is kept out of the default CI: these tests require external services, longer run time, and network access that can be flaky or slow. Running them on every push would block fast developer feedback and consume CI minutes.
+- Scope in this repo: currently the `true_e2e` suite contains only 3 tests — small enough to act as a high-value smoke check that verifies the critical production paths.
+
+Recommendations for running `true_e2e`
+
+- Keep `true_e2e` out of the default `build_and_test` job. Run unit/integration/e2e in CI as fast gates; run `true_e2e` separately as described below.
+- Run `true_e2e` on-demand (manual `workflow_dispatch`) and on a schedule (nightly or every 6–12 hours). Also run it manually as part of your release checklist before promoting an image to production.
+
+Runner and networking guidance (why a self-hosted runner is recommended)
+
+- Network access: `true_e2e` tests run against real services that may be inside your VPC, behind IP whitelists, or require private network routes. A GitHub-hosted runner runs in GitHub's cloud and will not, by default, have direct access to your private VPC or whitelisted services.
+- Self-hosted runner benefit: a self-hosted runner (a VM you control inside the same cloud project or VPC) can reach internal services directly, obey your network policies, and run the tests against the exact topology used in production or staging.
+- Alternative: if you cannot provide a self-hosted runner, you can run `true_e2e` on a cloud VM launched temporarily (via the workflow), or expose a test environment to the public internet behind temporary credentials — both approaches increase complexity and risk. A permanently provisioned self-hosted runner inside your secure network is simplest and most reliable.
+- Secrets & safety: attach the `true_e2e` workflow to a protected GitHub `environment` and scope secrets there. Only the protected environment's approvals/roles should allow the runner to receive production-like credentials.
+
+How the `true_e2e` workflow would be triggered
+
+- `workflow_dispatch`: manual trigger from the GitHub Actions UI for on-demand runs (pre-release, after infra changes).
+- `schedule`: run nightly or at a chosen cadence to catch regressions early (e.g., `cron: '0 2 * * *'` UTC).
+- `repository_dispatch` or an explicit release script: allow an automated release process to request a `true_e2e` run as part of promotion.
+
+Artifacts & reporting
+
+- Upload junit XML, logs, and any failing traces as workflow artifacts so failures are easy to diagnose.
+- Post summaries to Slack or open issues for failing runs to ensure visibility.
+
+Example workflow (skeleton)
+
+```yaml
+name: True E2E (scheduled/manual)
+
+on:
+	workflow_dispatch:
+	schedule:
+		- cron: '0 2 * * *' # nightly UTC 02:00
+
+jobs:
+	true-e2e:
+		runs-on: self-hosted  # runner inside your network/VPC
+		environment: true-e2e  # protect secrets and require approval if desired
+		timeout-minutes: 180
+		steps:
+			- uses: actions/checkout@v4
+			- name: Run true_e2e suite
+				run: |
+					make test-true-e2e
+			- name: Upload artifacts
+				uses: actions/upload-artifact@v4
+				with:
+					name: true-e2e-results
+					path: tests/results/*.xml
+```
+
+Summary
+
+- Keep `true_e2e` off the default CI path to preserve fast feedback for developers.
+- Run the small `true_e2e` suite on a protected, network-capable runner on-demand and on a schedule to ensure release confidence.
+
 ```
 
 How CI injects `IMAGE` during SSH deploy
