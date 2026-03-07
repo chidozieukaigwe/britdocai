@@ -78,11 +78,25 @@ jobs:
           script: |
             set -euo pipefail
             IMAGE=ghcr.io/${{ github.repository_owner }}/britdocai:${{ github.sha }}
+            DEPLOY_DIR=${{ secrets.DEPLOY_DIR || '/srv/britdocai' }}
+            echo "Deploying ${IMAGE} to ${DEPLOY_DIR} on remote host"
+
+            # Ensure deploy directory exists
+            mkdir -p ${DEPLOY_DIR}
+            cd ${DEPLOY_DIR}
+
+            # Write IMAGE into .env (create or replace the IMAGE= line)
+            touch .env
+            if grep -q '^IMAGE=' .env 2>/dev/null; then
+              sed -i"" -e "s|^IMAGE=.*|IMAGE=${IMAGE}|" .env || sed -i -e "s|^IMAGE=.*|IMAGE=${IMAGE}|" .env
+            else
+              echo "IMAGE=${IMAGE}" >> .env
+            fi
+
             echo "Pulling image ${IMAGE} on remote host"
-            docker pull ${IMAGE}
-            # If you use docker-compose, update your compose file to reference the image tag or use env substitution
-            # Example: export IMAGE and run docker-compose up -d
-            export IMAGE=${IMAGE}
+            docker pull ${IMAGE} || true
+
+            # If docker-compose is available, use it (it will pick up IMAGE from .env)
             if command -v docker-compose >/dev/null 2>&1; then
               docker-compose pull || true
               docker-compose up -d
@@ -92,6 +106,7 @@ jobs:
               docker rm -f britdocai || true
               docker run -d --name britdocai --restart=unless-stopped -e ENV=production -p 80:80 ${IMAGE}
             fi
+
             # Optional simple health check (adjust URL as appropriate)
             sleep 5
             if ! curl -fsS --max-time 10 http://localhost/health; then
