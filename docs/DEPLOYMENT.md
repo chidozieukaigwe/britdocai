@@ -88,6 +88,37 @@ Rollback strategy
 - Manual rollback: set `IMAGE` to a previous image tag and run the same `docker-compose pull && docker-compose up -d` steps.
 - Automated rollback: in CI, run a post-deploy health check and, on failure, SSH to the host and reset `IMAGE` to the previous tag or run `docker-compose rollback` if you use an orchestrator that supports it.
 
+Manual rollback using `.env.prev`
+
+If the CI deploy recorded the previous image in `.env.prev` (see the deploy workflow), you can restore it quickly with these commands on the VM:
+
+```bash
+cd /srv/britdocai
+# read the PREV_IMAGE value recorded by CI
+PREV=$(grep '^PREV_IMAGE=' .env.prev | cut -d'=' -f2-)
+if [ -z "${PREV:-}" ]; then echo "No previous image recorded" && exit 1; fi
+# update .env to point at the previous image
+sed -i -e "s|^IMAGE=.*|IMAGE=${PREV}|" .env || echo "IMAGE=${PREV}" >> .env
+# pull and restart
+docker-compose pull || true
+docker-compose up -d
+
+# quick health check
+sleep 5
+curl -fsS --max-time 10 http://localhost/health || {
+	echo "Rollback health check failed" 1>&2
+	exit 1
+}
+
+echo "Rolled back to ${PREV}"
+```
+
+If you prefer to run the previous image directly without using the compose file:
+
+```bash
+docker run -d --name britdocai --restart=unless-stopped -p 80:80 ghcr.io/your-org/britdocai:<previous-tag>
+```
+
 Advanced notes
 
 - For graceful zero-downtime deploys consider using a reverse proxy on the VM (nginx) and a short connection draining window during `docker-compose` restarts.
