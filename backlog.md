@@ -24,8 +24,8 @@ Created: 2026-03-03
 - Docs/OpenAPI + README update
 - Concurrency/atomicity tests
 - Idempotency & dedupe protection
-
 - Add a more specific POST/critical-path check to `scripts/canary_smoke_test.sh` tailored to app endpoints. — not-started
+- Expand the lint workflow to run on all YAML files in the repo (not just workflows) and/or add additional linters (YAML syntax, super-linter). — not-started
 
 ## Production Readiness — TODOs (prioritized)
 
