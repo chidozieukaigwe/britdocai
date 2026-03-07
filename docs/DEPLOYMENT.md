@@ -124,6 +124,11 @@ Advanced notes
 - For graceful zero-downtime deploys consider using a reverse proxy on the VM (nginx) and a short connection draining window during `docker-compose` restarts.
 - For multiple VMs behind a load balancer, perform rolling deploys one host at a time.
 
+**Canary (single VM) note:**
+
+- The CI `deploy-canary` job in this repo runs the canary image side-by-side on the same VM using port 8081 (temporary). Ensure your VM firewall and any reverse proxy allow requests to that port or run synthetic smoke tests that target the canary port locally on the host. The canary container is ephemeral — CI removes it after checks pass or fails and uses the existing `.env.prev` rollback flow if problems are detected.
+  See the smoke-test implementation in `scripts/canary_smoke_test.sh` for the concrete checks the CI job runs against the canary.
+
 Automatic rollback: triggers & thresholds
 
 Below are concrete triggers and conservative threshold examples you can use to decide when to perform an automatic rollback. These are suggestions — tune them for your traffic and SLAs.

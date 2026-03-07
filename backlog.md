@@ -25,6 +25,8 @@ Created: 2026-03-03
 - Concurrency/atomicity tests
 - Idempotency & dedupe protection
 
+- Add a more specific POST/critical-path check to `scripts/canary_smoke_test.sh` tailored to app endpoints. — not-started
+
 ## Production Readiness — TODOs (prioritized)
 
 These items were identified during a deep-dive review and should be completed before a live production rollout.
