@@ -123,3 +123,49 @@ Advanced notes
 
 - For graceful zero-downtime deploys consider using a reverse proxy on the VM (nginx) and a short connection draining window during `docker-compose` restarts.
 - For multiple VMs behind a load balancer, perform rolling deploys one host at a time.
+
+Automatic rollback: triggers & thresholds
+
+Below are concrete triggers and conservative threshold examples you can use to decide when to perform an automatic rollback. These are suggestions — tune them for your traffic and SLAs.
+
+- Immediate health-check failure
+  - Trigger: post-deploy `/health` probe returns non-200 responses.
+  - Threshold: 3 consecutive failures within 30 seconds.
+  - Action: automatic rollback to previous image.
+
+- Smoke tests fail
+  - Trigger: scripted smoke tests (basic end-to-end flows) run by CI after deploy fail.
+  - Threshold: any deterministic smoke test failure.
+  - Action: automatic rollback.
+
+- Canary error-rate spike
+  - Trigger: canary instance shows 5xx error rate > 200% of baseline for 5 minutes.
+  - Threshold: 200% of baseline and absolute 5xx rate > X/min (define X per traffic).
+  - Action: rollback the canary; do not automatically rollback full fleet until canary confirms problem.
+
+- Latency SLO breach (canary)
+  - Trigger: P95 or P99 latency > 2x baseline for 5 minutes on canary.
+  - Action: rollback canary automatically.
+
+- Queue/backlog growth correlated to deploy
+  - Trigger: consumer queue length grows > 5x normal in 10 minutes and error rates increase.
+  - Action: consider rollback if correlation to deploy is strong; otherwise scale consumers first.
+
+- DB migration failure
+  - Trigger: migration script exits non-zero or app throws schema errors immediately after deploy.
+  - Action: block automatic rollback if migration made irreversible changes — instead alert and run recovery playbook (restore from backup or apply reverse migration if available). For migrations that are reversible, rollback app and reverse migration if automated.
+
+- Resource exhaustion on canary
+  - Trigger: OOM, CPU > 90%, or disk usage spike within 5 minutes of canary deploy.
+  - Action: rollback canary automatically.
+
+Guidelines for safe automation
+
+- Start with a narrow automatic rollback policy: health-check failures and smoke-test failures only. These are low-risk, easy to detect, and reversible.
+- Use canaries: deploy to a single host or a small percentage of traffic first. Only automatic-rollback on canary failures; require human approval for full-fleet rollbacks unless failure is obvious.
+- Alert loudly: always send an alert (Slack/PagerDuty/email) when an automatic rollback occurs with the reason and the commit SHA.
+- Record deploy metadata: keep commit SHA, image tag, and timestamps in your deployment logs to aid debugging and post-mortem.
+
+How this repository handles rollback
+
+- The CI deploy step writes the current `IMAGE` to `/srv/britdocai/.env` and records the previous image in `/srv/britdocai/.env.prev` before updating. If the health check fails, the deploy script attempts to read `.env.prev` and automatically restore the previous image (see workflow). The manual rollback commands in this document let operators restore `.env.prev` themselves if needed.

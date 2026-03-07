@@ -119,11 +119,42 @@ jobs:
               docker run -d --name britdocai --restart=unless-stopped -e ENV=production -p 80:80 ${IMAGE}
             fi
 
-            # Optional simple health check (adjust URL as appropriate)
+            # Health check and automatic rollback attempt using .env.prev if present
             sleep 5
             if ! curl -fsS --max-time 10 http://localhost/health; then
-              echo "Remote health check failed" 1>&2
-              exit 1
+              echo "Remote health check failed, attempting rollback to previous image" 1>&2
+              PREV=$(grep '^PREV_IMAGE=' .env.prev 2>/dev/null | cut -d'=' -f2- || true)
+              if [ -n "${PREV:-}" ]; then
+                echo "Found previous image: ${PREV}, rolling back..."
+                # update .env to previous image
+                if grep -q '^IMAGE=' .env 2>/dev/null; then
+                  sed -i"" -e "s|^IMAGE=.*|IMAGE=${PREV}|" .env || sed -i -e "s|^IMAGE=.*|IMAGE=${PREV}|" .env
+                else
+                  echo "IMAGE=${PREV}" >> .env
+                fi
+
+                docker pull ${PREV} || true
+                if command -v docker-compose >/dev/null 2>&1; then
+                  docker-compose pull || true
+                  docker-compose up -d
+                else
+                  docker ps -q --filter "name=britdocai" | xargs -r docker stop || true
+                  docker rm -f britdocai || true
+                  docker run -d --name britdocai --restart=unless-stopped -e ENV=production -p 80:80 ${PREV}
+                fi
+
+                # re-check health after rollback
+                sleep 5
+                if curl -fsS --max-time 10 http://localhost/health; then
+                  echo "Rollback successful, service healthy again."
+                else
+                  echo "Rollback attempted but service still unhealthy." 1>&2
+                  exit 1
+                fi
+              else
+                echo "No previous image recorded; cannot rollback automatically." 1>&2
+                exit 1
+              fi
             fi
 
 # Notes:
