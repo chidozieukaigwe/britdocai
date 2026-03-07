@@ -39,9 +39,24 @@ mkdir -p "${LOCAL_DIR}"
 mongodump --uri="${MONGODB_URI}" --archive="${LOCAL_PATH}" --gzip
 
 echo "[backup] Uploading ${LOCAL_PATH} -> ${BACKUP_BUCKET}/${BACKUP_PREFIX}${FILE}"
-aws s3 cp "${LOCAL_PATH}" "${BACKUP_BUCKET}/${BACKUP_PREFIX}${FILE}"
 
-if [ $? -ne 0 ]; then
+# Primary: try AWS S3. If that fails and MC_ALIAS is set, fall back to MinIO (mc).
+UP_STAT=1
+aws s3 cp "${LOCAL_PATH}" "${BACKUP_BUCKET}/${BACKUP_PREFIX}${FILE}" || UP_STAT=$?
+
+if [ ${UP_STAT:-1} -ne 0 ]; then
+  if [ -n "${MC_ALIAS:-}" ]; then
+    echo "[backup] AWS upload failed (status=${UP_STAT}), attempting MinIO via mc"
+    # Normalize bucket name if s3:// prefix provided
+    BUCKET_NAME="${BACKUP_BUCKET#s3://}"
+    mc cp "${LOCAL_PATH}" "${MC_ALIAS}/${BUCKET_NAME}/${BACKUP_PREFIX}${FILE}"
+    UP_STAT=$?
+  else
+    echo "[backup] AWS upload failed and no MinIO alias configured" 1>&2
+  fi
+fi
+
+if [ ${UP_STAT:-1} -ne 0 ]; then
   echo "[backup] Upload failed" 1>&2
   rm -f "${LOCAL_PATH}"
   exit 3
