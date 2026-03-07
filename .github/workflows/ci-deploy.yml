@@ -131,6 +131,7 @@ jobs:
     needs: [build_and_test, deploy_canary]
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    environment: production
 
     steps:
       - name: Checkout
@@ -176,6 +177,7 @@ jobs:
     name: Deploy to VM via SSH (docker-compose)
     needs: [build_and_test, deploy_canary, deploy_secrets]
     runs-on: ubuntu-latest
+    environment: production
 
     steps:
       - name: Checkout

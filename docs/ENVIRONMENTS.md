@@ -72,6 +72,27 @@ Rollout checklist for moving secrets
 4. Trigger a manual `workflow_dispatch` run; ensure approvals are completed and the job runs and receives secrets.
 5. Once verified, remove or rotate the repo-scoped secrets if you no longer want them available to all workflows.
 
+Automating secret migration with `gh` CLI
+
+You can use the `gh` CLI to programmatically add secrets to an Environment. This repo includes `scripts/migrate_secrets_to_env.sh` which:
+
+- Reads secret values from environment variables (preferred) or interactively prompts for values.
+- Uses `gh secret set <NAME> --env <environment> --repo <owner>/<repo>` to store each secret in the environment.
+
+Example usage (local machine with `gh` authenticated):
+
+```bash
+export GH_OWNER=my-org
+export GH_REPO=britdocai
+export ENV=production
+# set values in env, or you will be prompted
+export MONGODB_URI='mongodb+srv://user:pass@...'
+export DEPLOY_SSH_KEY="$(cat ~/.ssh/id_rsa)"
+./scripts/migrate_secrets_to_env.sh
+```
+
+After running, verify secrets in the repo Settings → Environments → <environment> → Secrets.
+
 References
 
 - GitHub Docs — Environments: https://docs.github.com/en/actions/deployment/targeting-different-environments/using-environments-for-deployment
