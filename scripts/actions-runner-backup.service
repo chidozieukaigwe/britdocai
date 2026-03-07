@@ -1,0 +1,14 @@
+[Unit]
+Description=GitHub Actions Runner (backup)
+After=network.target
+
+[Service]
+User=actions
+WorkingDirectory=/home/actions/actions-runner
+Environment=RUNNER_TOOL_CACHE=/home/actions/.cache
+ExecStart=/home/actions/actions-runner/run.sh
+Restart=always
+StartLimitIntervalSec=0
+
+[Install]
+WantedBy=multi-user.target
