@@ -85,8 +85,20 @@ jobs:
             mkdir -p ${DEPLOY_DIR}
             cd ${DEPLOY_DIR}
 
+            # Backup existing .env and save previous IMAGE if present
+            if [ -f .env ]; then
+              TS=$(date -u +%Y%m%dT%H%M%SZ)
+              cp .env ".env.bak.${TS}"
+              echo "Saved existing .env to .env.bak.${TS}"
+              PREV_IMAGE=$(grep '^IMAGE=' .env 2>/dev/null | cut -d'=' -f2- || true)
+              if [ -n "${PREV_IMAGE:-}" ]; then
+                echo "PREV_IMAGE=${PREV_IMAGE}" > .env.prev || true
+              fi
+            else
+              touch .env
+            fi
+
             # Write IMAGE into .env (create or replace the IMAGE= line)
-            touch .env
             if grep -q '^IMAGE=' .env 2>/dev/null; then
               sed -i"" -e "s|^IMAGE=.*|IMAGE=${IMAGE}|" .env || sed -i -e "s|^IMAGE=.*|IMAGE=${IMAGE}|" .env
             else
