@@ -148,9 +148,11 @@ class MonitoringInitializer(ComponentInitializer):
                 dsn=self.config.sentry_dsn,
                 traces_sample_rate=1.0 if self.config.debug else 0.1,
                 profiles_sample_rate=1.0 if self.config.debug else 0.1,
+                profile_lifecycle="trace",
                 environment=self.config.environment,
                 debug=self.config.debug,
-                send_default_pii=False
+                send_default_pii=False,
+                enable_logs=True,
             )
 
             logger.info(f"Sentry initialized for {self.config.environment} environment")

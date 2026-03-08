@@ -9,13 +9,23 @@ set -euo pipefail
 
 
 DRY_RUN=0
+ONLY_LIST=""
 
-# Parse arguments and flags without arrays for POSIX safety. Accept optional --dry-run flag.
+# Parse arguments and flags without arrays for POSIX safety.
 POS1=""; POS2=""; POS3=""; ARG_N=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --dry-run)
       DRY_RUN=1
+      shift
+      ;;
+    --only=*)
+      ONLY_LIST="${1#--only=}"
+      shift
+      ;;
+    --only)
+      shift
+      ONLY_LIST="$1"
       shift
       ;;
     --)
@@ -122,6 +132,23 @@ if [ "${ENV_NAME:-}" = "true-e2e" ]; then
 
   SECRETS=("${NEW_SECRETS[@]}")
   echo "Secrets to be migrated to true-e2e: ${SECRETS[*]}"
+fi
+
+# If ONLY_LIST is provided, restrict to that explicit subset (comma-separated)
+if [ -n "${ONLY_LIST:-}" ]; then
+  IFS=',' read -r -a ONLY_ARR <<< "$ONLY_LIST"
+  FILTERED=()
+  for want in "${ONLY_ARR[@]}"; do
+    want_trimmed=$(echo "$want" | xargs)
+    for s in "${SECRETS[@]}"; do
+      if [ "$s" = "$want_trimmed" ]; then
+        FILTERED+=("$s")
+        break
+      fi
+    done
+  done
+  SECRETS=("${FILTERED[@]}")
+  echo "Applying --only filter; secrets to migrate: ${SECRETS[*]}"
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
