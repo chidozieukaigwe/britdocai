@@ -53,6 +53,7 @@ services:
       - SMTP_HOST=maildev
       - MAILDEV_API_URL=http://maildev:1080
       - MAILDEV_ENABLED=true
+      - CLEAN_TEST_DB=true
 
     ports:
       - "8001:8000" # Different port from dev
@@ -125,7 +126,7 @@ services:
       - WAIT_INTERVAL=5
       - CHECK_MONGODB=true
       - CHECK_REDIS=true
-      - CLEAN_TEST_DB=false
+      - CLEAN_TEST_DB=true
       # Coverage reporting
       - COVERAGE_FILE=/app/.coverage
       - COVERAGE_HTML_DIR=/app/htmlcov

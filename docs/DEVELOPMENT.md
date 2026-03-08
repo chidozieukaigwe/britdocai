@@ -1,0 +1,1 @@
+(Note) To run TRUE_E2E reliably: ensure the test DB is cleaned before running tests. You can either run `make clean` which prunes test volumes, or set `CLEAN_TEST_DB=true` in your test environment (docker-compose.test.yml) so the bootstrap will drop and re-create the test database automatically.
