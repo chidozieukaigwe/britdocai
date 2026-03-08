@@ -78,6 +78,52 @@ SECRETS=(
   CELERY_BACKEND_URL
 )
 
+# If migrating into the `true-e2e` environment, restrict to a safe allowed list
+if [ "${ENV_NAME:-}" = "true-e2e" ]; then
+  echo "Environment is 'true-e2e' — restricting migrated secrets to a safe subset"
+  ALLOWED=(
+    SECRET_KEY
+    STRIPE_SECRET_KEY
+    STRIPE_PUBLISHABLE_KEY
+    STRIPE_WEBHOOK_SECRET
+    STRIPE_WEBHOOK_SECRETS
+    MONGODB_URI
+    MONGODB_DB
+    MONGODB_USERNAME
+    MONGODB_PASSWORD
+    MONGO_INITDB_ROOT_USERNAME
+    MONGO_INITDB_ROOT_PASSWORD
+    REDIS_URL
+    REDIS_PASSWORD
+    AWS_ACCESS_KEY_ID
+    AWS_SECRET_ACCESS_KEY
+    MINIO_ROOT_USER
+    MINIO_ROOT_PASSWORD
+    STORAGE_ENDPOINT_URL
+    SENTRY_DSN
+    SMTP_USERNAME
+    SMTP_PASSWORD
+    INTERNAL_API_TOKEN
+    CELERY_BROKER_URL
+    CELERY_BACKEND_URL
+    APP_DOCUMENT_ENCRYPTION_KEY
+  )
+
+  # Intersect SECRETS with ALLOWED
+  NEW_SECRETS=()
+  for s in "${SECRETS[@]}"; do
+    for a in "${ALLOWED[@]}"; do
+      if [ "$s" = "$a" ]; then
+        NEW_SECRETS+=("$s")
+        break
+      fi
+    done
+  done
+
+  SECRETS=("${NEW_SECRETS[@]}")
+  echo "Secrets to be migrated to true-e2e: ${SECRETS[*]}"
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 ENV_FILE="${ENV_FILE:-${REPO_ROOT}/.env}"
