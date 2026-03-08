@@ -16,6 +16,7 @@ from app.middleware.rate_limiting import rate_limit_middleware
 from app.middleware.security_headers import security_headers_middleware
 from app.middleware.api_quota_middleware import api_quota_middleware
 from app.middleware.auth_middleware import auth_middleware
+from app.middleware.sentry_middleware import sentry_middleware
 from user_management.api.v1 import auth
 from orchestrator.api.v1 import pipeline_orchestrator_api
 from orchestrator.api.v1 import features_api
@@ -130,6 +131,8 @@ except Exception as e:
 
 try:
     app.middleware("http")(security_headers_middleware)
+        # Enrich Sentry scope per-request (if configured)
+        app.middleware("http")(sentry_middleware)
     # Optionally register global auth middleware in production or when explicitly requested via env
     # Controlled global registration: enable global auth middleware only when
     # AUTH_MIDDLEWARE_GLOBAL environment variable is set to 'true'. Avoid relying on

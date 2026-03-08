@@ -89,4 +89,4 @@ Deliverables (short-term, 2-week roll):
 Notes & Next actions
 
 - Next I will commit current files (backlog/doc changes) and create a small PR task list branch if you want. Then I can implement the first PR: (a) add Sentry middleware scope enrichment and (b) add local Prometheus + Grafana compose services.
-- Confirm: do you want me to open branches and draft PRs, or implement one of the PRs directly now? 
+- Confirm: do you want me to open branches and draft PRs, or implement one of the PRs directly now?
