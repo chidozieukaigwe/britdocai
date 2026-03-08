@@ -84,3 +84,12 @@ jobs:
             echo "No staging deploy scripts found (scripts/deploy_to_staging.sh). Create one or disable the deploy input."
             exit 1
           fi
+
+      - name: Setup SSH agent
+        uses: webfactory/ssh-agent@v0.8.1
+        with:
+          ssh-private-key: ${{ secrets.DEPLOY_SSH_KEY }}
+
+    env:
+      DEPLOY_SSH_TARGET: ${{ secrets.DEPLOY_SSH_TARGET }}
+      DEPLOY_DIR: ${{ secrets.DEPLOY_DIR }}
