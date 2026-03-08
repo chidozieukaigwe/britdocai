@@ -172,12 +172,13 @@ class AuthService:
             # Get user directly from database
             user_doc = await db.users.find_one({"_id": ObjectId(user_id)})
             if not user_doc:
-                logger.error(f"User not found for token creation: {user_id}")
+                logger.error(f"User not found for token creation: {user_id}", extra={"user_id": user_id})
                 return None
 
             # Convert to UserDB to get permissions
             user_db = UserService._convert_mongo_doc_to_userdb(user_doc)
             if not user_db:
+                logger.error("Failed to convert user document to UserDB during token creation", extra={"user_id": user_id, "user_doc_preview": str(dict(list(user_doc.items())[:5]))})
                 return None
 
             # Get permissions
@@ -187,7 +188,6 @@ class AuthService:
                 minutes=config_app_settings.api.token_expire_minutes
             )
 
-            # Log token creation context (avoid printing secret)
             alg = getattr(config_app_settings.api, 'algorithm', None)
             secret_present = bool(getattr(config_app_settings, 'secret_key', None))
             secret_len = len(config_app_settings.secret_key) if secret_present else 0
@@ -209,7 +209,7 @@ class AuthService:
                 token_type="access"
             )
 
-            logger.debug("Access token created", extra={"user_id": user_id})
+            logger.info("Access token created", extra={"user_id": user_id, "token_preview": token[:32] if token else None})
             return token
 
         except Exception as e:

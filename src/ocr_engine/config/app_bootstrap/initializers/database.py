@@ -83,6 +83,38 @@ class DatabaseInitializer(ComponentInitializer):
             # Get database reference
             self._database = self._client[self.config.database_name]
 
+            # TEST-SAFE: Optionally clean the test database on startup to ensure
+            # deterministic test runs. This only runs when the environment
+            # appears to be a testing environment and the database name looks
+            # test-like. We guard heavily to avoid accidental production data
+            # loss.
+            try:
+                import os
+
+                env_app = os.getenv('APP_ENV', os.getenv('ENVIRONMENT', '')).lower()
+                clean_flag = os.getenv('CLEAN_TEST_DB', 'false').lower() == 'true'
+                db_name_lower = (self.config.database_name or '').lower()
+
+                should_clean = False
+                # Only clean when explicitly requested or when running in a 'testing'
+                # environment with a database name that contains 'test' or endswith '_test'.
+                if env_app == 'testing' and (clean_flag or db_name_lower.endswith('_test') or 'test' in db_name_lower):
+                    should_clean = True
+
+                if should_clean:
+                    logger.info(f"TEST-SAFE: cleaning test database '{self.config.database_name}' as part of bootstrap")
+                    try:
+                        # Motor's drop_database is awaitable
+                        await self._client.drop_database(self.config.database_name)
+                        # Re-acquire new database reference after drop
+                        self._database = self._client[self.config.database_name]
+                        logger.info(f"Test database '{self.config.database_name}' dropped and re-created (empty)")
+                    except Exception as drop_err:
+                        logger.warning(f"Failed to drop test database '{self.config.database_name}': {drop_err}")
+            except Exception:
+                # Defensive: don't let cleanup failures block startup; log and continue
+                logger.debug("Test-database cleanup step skipped or failed", exc_info=True)
+
             # Create indexes
             await self._create_indexes(self._database)
 
