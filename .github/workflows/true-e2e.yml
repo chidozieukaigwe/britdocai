@@ -2,6 +2,15 @@ name: True E2E (scheduled/manual)
 
 on:
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: "If true, attempt a guarded deploy to the staging environment (requires manual approval)."
+        required: false
+        default: "false"
+      image:
+        description: "Optional image tag to deploy (ghcr.io/<org>/britdocai:<sha>). If empty, deploy script must determine image."
+        required: false
+        default: ""
   schedule:
     - cron: "0 2 * * *" # nightly UTC 02:00
 
@@ -39,3 +48,39 @@ jobs:
           path: |
             tests/results/*.xml
             tests/results/*.log
+
+  staging-deploy:
+    name: Guarded staging deploy (optional)
+    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.deploy == 'true' }}
+    runs-on: ubuntu-latest
+    # Use the protected `true-e2e` environment so secrets are gated and approvals are required.
+    environment: true-e2e
+    needs: true-e2e
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Guarded deploy note
+        run: |
+          echo "Staging deploy requested. This job is intentionally gated by the 'staging' environment."
+          echo "Ensure the 'staging' environment is configured with the required secrets and approvals before continuing."
+
+      - name: Run staging deploy script if present
+        run: |
+          set -euo pipefail
+          if [ -x scripts/deploy_to_staging.sh ]; then
+            echo "Running scripts/deploy_to_staging.sh"
+            ./scripts/deploy_to_staging.sh "${{ github.event.inputs.image }}"
+          elif [ -x scripts/deploy_secrets.sh ]; then
+            echo "Running scripts/deploy_secrets.sh then scripts/deploy_to_staging.sh if available"
+            ./scripts/deploy_secrets.sh || true
+            if [ -x scripts/deploy_to_staging.sh ]; then
+              ./scripts/deploy_to_staging.sh "${{ github.event.inputs.image }}"
+            else
+              echo "No deploy_to_staging.sh present; implement the deploy steps or provide an image input."
+              exit 1
+            fi
+          else
+            echo "No staging deploy scripts found (scripts/deploy_to_staging.sh). Create one or disable the deploy input."
+            exit 1
+          fi
