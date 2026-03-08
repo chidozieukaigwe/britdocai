@@ -122,3 +122,12 @@ Testing: Run unit/integration/true-e2e suites and smoke tests; add Stripe-signed
 Capacity: Perform load and spike tests, size workers/DB, and configure autoscaling / resource limits.
 Runbooks: Write playbooks for incidents (payment failures, webhook issues, DB failover, secret compromise) and test rehearsals.
 Migrations: Add and test data migrations (webhook secret migration, invoice state changes) and verify rollback procedures.
+
+## Pending CI / Deploy tasks (from recent iteration)
+
+- Run non-dry secrets migration using `scripts/migrate_secrets_to_env.sh` (confirm and apply values to GitHub `production` environment). — not-started
+- Verify secrets in GitHub UI (Repository → Settings → Environments → production → Secrets) and rotate any long-lived test tokens (including removing `GITHUB_TOKEN` from local `.env` and creating a scoped PAT if needed). — not-started
+- Populate missing production values in repository `.env` (complete the `.env` so migration sets all required secrets). — not-started
+- Provision and register a self-hosted runner (use `scripts/install-runner.sh` and follow `docs/SELF_HOSTED_RUNNER.md`) to run `true_e2e`. — not-started
+- Run `true_e2e` on the self-hosted runner and verify artifacts; iterate until green. — not-started
+- Confirm CI `deploy_secrets` and `deploy` jobs receive environment-scoped secrets and perform a controlled deploy to staging/production. — not-started

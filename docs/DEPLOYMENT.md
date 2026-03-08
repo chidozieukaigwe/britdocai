@@ -236,3 +236,46 @@ Guidelines for safe automation
 How this repository handles rollback
 
 - The CI deploy step writes the current `IMAGE` to `/srv/britdocai/.env` and records the previous image in `/srv/britdocai/.env.prev` before updating. If the health check fails, the deploy script attempts to read `.env.prev` and automatically restore the previous image (see workflow). The manual rollback commands in this document let operators restore `.env.prev` themselves if needed.
+
+## Secrets Migration
+
+- **Purpose:** Move repository-local environment variables into a GitHub `environment` (for example `production`) so CI deploy jobs can consume them securely. The migration copies values from the repository `.env` (or exported env vars) into environment-scoped secrets via the `gh` CLI.
+
+- **Script:** `scripts/migrate_secrets_to_env.sh` — reads `./.env`, uses sensible name fallbacks, supports `--dry-run`, and can authenticate `gh` non-interactively using `GITHUB_TOKEN` from `.env`.
+
+- **Where it fits in the deploy flow:**
+  - Prepare and validate `.env` locally (do not commit this file).
+  - Run the migration to copy values from `.env` into the GitHub `production` environment secrets.
+  - The CI deploy workflow (`.github/workflows/ci-deploy.yml`) then uses those environment-scoped secrets when executing `deploy_secrets` and `deploy` jobs.
+
+- **Prerequisites:**
+  - Install GitHub CLI (`gh`) and have repo admin permissions.
+  - Populate repository root `.env` with the secret values you want migrated (do not commit this file).
+  - Option A: set `GITHUB_TOKEN` in `.env` so the script can authenticate non-interactively. Option B: run `gh auth login` interactively beforehand.
+
+- **Safe workflow (recommended):**
+  1.  Verify your `.env` contains the values you intend to migrate (it's OK if some are missing; the script will skip them).
+  2.  Run a dry-run to confirm what will be created (no changes):
+
+```bash
+GH_OWNER=your-github-owner GH_REPO=britdocai ENV=production ./scripts/migrate_secrets_to_env.sh --dry-run
+```
+
+    - The script will report which secret names it found (masked) and which are missing.
+    3. When satisfied, run the real migration (non-interactive if `GITHUB_TOKEN` is present in `.env`, otherwise ensure `gh auth login` is done first):
+
+```bash
+GH_OWNER=your-github-owner GH_REPO=britdocai ENV=production ./scripts/migrate_secrets_to_env.sh
+```
+
+    - The script will set each found secret into the specified GitHub `environment` for the given repo.
+
+- **Verification & follow-up:**
+  - Verify results at the GitHub UI: Repository → Settings → Environments → `production` → Secrets.
+  - Rotate any long-lived test secrets after migration.
+  - Protect the `production` environment with approvals/reviewers if human gating is required before deploys can receive secrets.
+
+- **Notes & safety:**
+  - The script skips secrets that are not present in `.env`. Populate `.env` and use `--dry-run` until you are satisfied.
+  - Do not commit real secrets into the repo. Keep `.env` local and out of public backups.
+  - The CI workflow (`.github/workflows/ci-deploy.yml`) is the source of truth for secret names the deploy expects; ensure your `.env` maps to those names. The migration script implements sensible fallbacks (for example `MONGODB_PASSWORD` → `DB_PASSWORD`).
