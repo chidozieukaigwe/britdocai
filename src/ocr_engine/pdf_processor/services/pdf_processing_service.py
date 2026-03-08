@@ -15,6 +15,7 @@ import cv2
 from business_operations.models.usage_models import UsageType
 from business_operations.services.usage_tracking_service import UsageTrackingService
 from ocr_engine.pdf_processor.services.pdf_processor import PDFProcessor
+import sentry_sdk
 
 logger = logging.getLogger("ocr_engine.pdf_processor.services.pdf_processing_service")
 
@@ -226,6 +227,13 @@ class PDFProcessingService:
                         "job_id": job_id,
                         "error_type": type(page_error).__name__
                     })
+                    try:
+                        with sentry_sdk.push_scope() as scope:
+                            scope.set_tag('job_id', job_id)
+                            scope.set_tag('page', page_num)
+                            sentry_sdk.capture_exception(page_error)
+                    except Exception:
+                        logger.debug("sentry capture failed for page processing", exc_info=True)
                     processing_stats["failed_pages"] += 1
                     # Continue with next page
 
@@ -235,6 +243,10 @@ class PDFProcessingService:
                 "original_filename": original_filename,
                 "error_type": type(processing_error).__name__
             })
+            try:
+                sentry_sdk.capture_exception(processing_error)
+            except Exception:
+                logger.debug("sentry capture failed for pdf processing", exc_info=True)
             raise ValueError(f"PDF processing failed: {str(processing_error)}") from processing_error
 
         if not self.mvp_mode:
@@ -299,6 +311,10 @@ class PDFProcessingService:
             )
         except Exception as e:
             logger.warning(f"Usage tracking failed for page {page_num}: {e}")
+            try:
+                sentry_sdk.capture_exception(e)
+            except Exception:
+                logger.debug("sentry capture failed for usage tracking", exc_info=True)
 
     async def _track_document_usage(
             self,
@@ -324,6 +340,10 @@ class PDFProcessingService:
             )
         except Exception as e:
             logger.warning(f"Document usage tracking failed: {e}")
+            try:
+                sentry_sdk.capture_exception(e)
+            except Exception:
+                logger.debug("sentry capture failed for document usage tracking", exc_info=True)
 
 
     # ==================== HELPER METHODS (KEPT FROM ORIGINAL) ====================

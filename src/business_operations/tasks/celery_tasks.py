@@ -8,6 +8,30 @@ from ocr_engine.utils.secrets import read_secret
 
 logger = logging.getLogger(__name__)
 
+try:
+    import sentry_sdk
+    try:
+        from sentry_sdk.integrations.celery import CeleryIntegration
+    except Exception:
+        CeleryIntegration = None
+
+    _sentry_dsn = None
+    try:
+        _sentry_dsn = read_secret('SENTRY_DSN') or os.getenv('SENTRY_DSN')
+    except Exception:
+        _sentry_dsn = os.getenv('SENTRY_DSN')
+
+    if _sentry_dsn:
+        try:
+            integrations = [CeleryIntegration()] if CeleryIntegration else []
+            sentry_sdk.init(dsn=_sentry_dsn, integrations=integrations, traces_sample_rate=0.0)
+            logger.info("Sentry initialized for Celery tasks")
+        except Exception:
+            logger.debug("Failed to init Sentry in celery_tasks", exc_info=True)
+except Exception:
+    # Sentry optional; don't fail task module import if it's missing
+    pass
+
 from business_operations.services.billing_service import BillingService
 
 # Celery app config - minimal. In production, configure broker and backend via env vars

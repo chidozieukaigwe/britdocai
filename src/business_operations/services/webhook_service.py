@@ -3,6 +3,7 @@ from typing import Any, Dict
 import logging
 
 from business_operations.services.notification_service import NotificationService
+import sentry_sdk
 
 logger = logging.getLogger("business.operations.webhook")
 
@@ -72,7 +73,8 @@ async def process_stripe_event(db: Any, payload: Dict[str, Any]) -> None:
                 await db.billing_invoices.update_one({'_id': invoice['_id']}, {'$push': {'payment_attempts': attempt}, '$set': {'status': 'paid'}})
                 try:
                     await db.subscriptions.update_one({'user_id': invoice.get('user_id')}, {'$set': {'pending_overage_amount': 0, 'pending_overage_units': 0}})
-                except Exception:
+                except Exception as e:
+                    sentry_sdk.capture_exception(e)
                     logger.debug("No subscription to clear pending overage for")
 
         elif event_type == 'invoice.payment_failed':
@@ -103,7 +105,8 @@ async def process_stripe_event(db: Any, payload: Dict[str, Any]) -> None:
                 try:
                     notif = NotificationService()
                     await notif.notify_payment_failed(invoice.get('user_id'), invoice.get('invoice_number'), attempt_number, float(invoice.get('total_amount', 0)), attempt.get('error'))
-                except Exception:
+                except Exception as e:
+                    sentry_sdk.capture_exception(e)
                     logger.warning("Failed to send payment failure notification from webhook")
 
         elif event_type in ('customer.subscription.updated', 'subscription.updated'):
@@ -131,6 +134,7 @@ async def process_stripe_event(db: Any, payload: Dict[str, Any]) -> None:
                     await db.subscriptions.update_one({'user_id': user_id}, {'$set': update}, upsert=False)
 
     except Exception as e:
+        sentry_sdk.capture_exception(e)
         logger.exception(f"Failed to process stripe event in service: {e}")
         # Reraise to let callers/tests decide how to handle failures.
         raise

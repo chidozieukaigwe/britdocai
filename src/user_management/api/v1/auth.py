@@ -12,7 +12,7 @@ from user_management.services.email_service import EmailService, get_email_servi
 from user_management.services.token_service import TokenService, get_token_service
 from user_management.services.user_service import UserService, get_user_service
 from user_management.services.auth_service import AuthService, get_auth_service
-from user_management.auth.auth import get_current_user, get_current_active_user
+from user_management.auth.auth import get_current_user, get_current_active_user, decode_jwt_token
 
 logger = logging.getLogger('user_management.api.v1.auth')
 config_app_settings = get_config()
@@ -95,6 +95,42 @@ async def register_user(
         except Exception:
             logger.exception("Failed creating verification token for user %s", getattr(user, 'email', 'unknown'))
             raise
+        # Debug: confirm token persisted in DB (use jti from JWT, do not log token value)
+        try:
+            payload = decode_jwt_token(verification_token)
+            token_jti = payload.get('jti')
+            try:
+                db = await token_service._get_db()
+                token_doc = await db.email_verification_tokens.find_one({"jti": token_jti})
+                if token_doc:
+                    # Log presence and keys only (avoid logging token string)
+                    logger.info("Post-insert token check", extra={
+                        "user_id": getattr(user, 'id', None),
+                        "user_email": getattr(user, 'email', None),
+                        "token_jti": token_jti,
+                        "token_inserted_id": str(token_doc.get('_id')) if token_doc.get('_id') else None,
+                        "token_doc_keys": list(token_doc.keys())
+                    })
+                else:
+                    logger.warning("Post-insert token check: token not found", extra={
+                        "user_id": getattr(user, 'id', None),
+                        "user_email": getattr(user, 'email', None),
+                        "token_jti": token_jti
+                    })
+            except Exception:
+                logger.exception("Failed to perform post-insert token DB check for user %s", getattr(user, 'email', 'unknown'))
+        except Exception:
+            logger.debug("Failed to decode verification token for post-insert debug; skipping token DB check", exc_info=True)
+        # Debug: confirm user persisted in DB after creation
+        try:
+            fetched_after_create = await user_service.get_user_by_id(user.id)
+            logger.info("Post-create user persistence check", extra={
+                "user_id": getattr(user, 'id', None),
+                "user_email": getattr(user, 'email', None),
+                "user_found_in_db": bool(fetched_after_create)
+            })
+        except Exception:
+            logger.exception("Failed to perform post-create user persistence check for %s", getattr(user, 'email', 'unknown'))
 
         # Build verification URL
         verification_url = f"{config_app_settings.frontend_url}/verify-email?token={verification_token}"
@@ -180,6 +216,14 @@ async def verify_email(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid token"
             )
+
+        # Debug logging: record token payload and attempt to fetch user for troubleshooting
+        try:
+            logger.info("Email verification payload", extra={"payload": payload})
+            fetched_user = await user_service.get_user_by_id(user_id)
+            logger.info("Email verification: fetched user", extra={"user_found": bool(fetched_user), "user_id": user_id})
+        except Exception:
+            logger.exception("Error while fetching user during verification debug logging")
 
         # Mark token as used
         await token_service.mark_email_verification_token_used(token)

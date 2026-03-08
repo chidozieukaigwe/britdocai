@@ -90,6 +90,19 @@ class TokenService:
 
             # Store in database (optional - for tracking)
             insert_doc = token_model.model_dump(by_alias=True)
+            # Ensure the JWT ID (jti) claim is persisted to the DB document so
+            # idempotent upserts and lookups using jti work as intended.
+            insert_doc['jti'] = token_id
+            # Debug: log insert keys and jti (do not log token itself)
+            try:
+                logger.info("Preparing to insert email verification token", extra={
+                    "user_id": user.id,
+                    "user_email": user.email,
+                    "jti": token_id,
+                    "insert_doc_keys": list(insert_doc.keys())
+                })
+            except Exception:
+                logger.debug("Failed to log token insert debug info", exc_info=True)
             # Attempt to insert token with a small retry/backoff for transient DB errors
             result = None
             max_attempts = 3

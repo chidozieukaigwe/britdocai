@@ -7,6 +7,7 @@ import os
 
 from business_operations.models.usage_models import UsageRecord, UsageType, QuotaLimit
 from pymongo import ReturnDocument
+import sentry_sdk
 
 logger = logging.getLogger("business.operations.usage")
 
@@ -120,6 +121,7 @@ class UsageTrackingService:
                             break
                 except Exception:
                     # If something goes wrong while retrying, continue with subscription=None
+                    sentry_sdk.capture_exception()
                     subscription = None
 
             # If still no subscription after retries, be conservative and deny the reservation
@@ -172,8 +174,9 @@ class UsageTrackingService:
                 if quota_exists is None:
                     logger.warning(f"Quota limits for user {user_id} not present yet; denying reservation to avoid over-allocation")
                     return {"allowed": False, "limit": limit_value}
-            except Exception:
+            except Exception as e:
                 # If anything goes wrong checking quota existence, conservatively deny
+                sentry_sdk.capture_exception(e)
                 logger.warning(f"Error while checking quota_limits existence for user {user_id}; denying reservation")
                 return {"allowed": False, "limit": limit_value}
 
@@ -336,6 +339,7 @@ class UsageTrackingService:
                             return {"allowed": False, "limit": after.get("limit_value"), "current_usage": after.get("current_usage")}
 
                     except Exception as e:
+                        sentry_sdk.capture_exception(e)
                         logger.warning(f"Transient DB write error on atomic check_and_reserve attempt {attempt + 1}: {e}")
                         # Be conservative on DB errors: deny to avoid over-allocation
                         return {"allowed": False, "error": str(e)}
@@ -351,10 +355,12 @@ class UsageTrackingService:
                 return {"allowed": False, "limit": limit_value}
 
             except Exception as e:
+                sentry_sdk.capture_exception(e)
                 logger.warning(f"Transient DB write error on atomic check_and_reserve: {e}")
                 return {"allowed": False, "error": str(e)}
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Quota check_and_reserve failed: {e}")
             # Fail closed by default to avoid over-allocation
             return {"allowed": False, "error": str(e)}
@@ -426,6 +432,7 @@ class UsageTrackingService:
                 db_name = getattr(getattr(db.usage_records, 'database', None), 'name', None)
                 logger.info(f"usage_records.insert_one -> inserted_id={inserted}, db={db_name}, coll={coll_name}")
             except Exception as e:
+                sentry_sdk.capture_exception(e)
                 logger.error(f"Failed to insert usage_record for user {user_id}: {e}")
                 raise
 
@@ -440,6 +447,7 @@ class UsageTrackingService:
             return usage_record
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Failed to track usage: {e}", extra={
                 "user_id": user_id,
                 "usage_type": getattr(usage_type, "value", usage_type),
@@ -484,6 +492,7 @@ class UsageTrackingService:
             return {"allowed": True, "limit": quota_obj.limit_value}
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Quota check failed: {e}")
             # Fail open - allow usage if quota check fails
             return {"allowed": True, "error": str(e)}
@@ -508,6 +517,7 @@ class UsageTrackingService:
             )
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Failed to update quota usage: {e}")
 
     async def get_user_usage_summary(self, user_id: str, billing_cycle: Optional[str] = None) -> Dict[str, Any]:
@@ -553,6 +563,7 @@ class UsageTrackingService:
             }
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Failed to get user usage summary: {e}")
             return {}
 
@@ -600,6 +611,7 @@ class UsageTrackingService:
                 return None
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.exception(f"Failed to record API call for user {user_id}: {e}")
             return None
 
@@ -636,8 +648,10 @@ class UsageTrackingService:
                 # subscription_service.record_overage signature: (user_id, billing_cycle, units, amount, usage_type, usage_record_id=None)
                 await svc.record_overage(user_id, billing_cycle, units, amount, usage_type)
             except Exception as e:
+                sentry_sdk.capture_exception(e)
                 logger.warning(f"Failed to delegate overage to SubscriptionService for user {user_id}: {e}")
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.warning(f"Failed to record overage in UsageTrackingService for user {user_id}: {e}")
 
     async def record_overage(self, user_id: str, units: float, usage_type) -> None:

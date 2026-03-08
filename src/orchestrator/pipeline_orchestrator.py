@@ -14,6 +14,7 @@ from orchestrator.pdf_extractor import PDFExtractor
 from orchestrator.dependency_factory import get_pipeline_dep_factory
 from business_operations.services.usage_tracking_service import UsageTrackingService
 from business_operations.models.usage_models import UsageType
+import sentry_sdk
 
 logger = logging.getLogger("mvp.pipeline")
 
@@ -99,6 +100,10 @@ class PipelineOrchestrator:
 
         except Exception as e:
             logger.error(f"Failed to start pipeline: {e}")
+            try:
+                sentry_sdk.capture_exception(e)
+            except Exception:
+                logger.debug("sentry capture failed in process_invoice", exc_info=True)
             raise
 
     async def _process_background(
@@ -166,6 +171,12 @@ class PipelineOrchestrator:
                 error_msg = f"PDF extraction failed: {str(e)}"
                 logger.error(f"{error_msg} for job {job_id}", exc_info=True)
                 await self.job_manager.update_status(job_id, "failed", error=error_msg)
+                try:
+                    with sentry_sdk.push_scope() as scope:
+                        scope.set_tag('job_id', job_id)
+                        sentry_sdk.capture_exception(e)
+                except Exception:
+                    logger.debug("sentry capture failed for pdf extraction", exc_info=True)
                 return
 
             # ========== STEP 3: UK INVOICE PROCESSING ==========
@@ -239,11 +250,23 @@ class PipelineOrchestrator:
                 error_msg = f"UK invoice processing failed: {e}"
                 logger.error(error_msg, exc_info=True)
                 await self.job_manager.update_status(job_id, "failed", error=error_msg)
+                try:
+                    with sentry_sdk.push_scope() as scope:
+                        scope.set_tag('job_id', job_id)
+                        sentry_sdk.capture_exception(e)
+                except Exception:
+                    logger.debug("sentry capture failed for uk processing", exc_info=True)
                 return
 
         except Exception as e:
             error_msg = f"Processing failed for job {job_id}: {str(e)}"
             logger.error(error_msg, exc_info=True)
+            try:
+                with sentry_sdk.push_scope() as scope:
+                    scope.set_tag('job_id', job_id if 'job_id' in locals() else None)
+                    sentry_sdk.capture_exception(e)
+            except Exception:
+                logger.debug("sentry capture failed for background processing", exc_info=True)
             await self.job_manager.update_status(job_id, "failed", error=error_msg)
 
         finally:

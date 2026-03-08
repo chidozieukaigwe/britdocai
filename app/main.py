@@ -201,7 +201,7 @@ app.include_router(admin_billing_router, prefix='/api/v1/business/internal')
 async def root(config: AppConfig = Depends(get_app_config)):
     """Root endpoint"""
     return {
-        "message": "OCR SaaS MVP API",
+        "message": "BritDocAi API",
         "version": config.api.version,
         "environment": config.environment.value,
         "infrastructure": "ready" if infrastructure_registry.is_initialized() else "not ready"

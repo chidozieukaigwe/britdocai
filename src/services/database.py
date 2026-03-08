@@ -14,6 +14,7 @@ except ImportError:
 from bson import ObjectId
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
 from ocr_engine.config.infrastructure.cloud_paths import CloudPathService
+import sentry_sdk
 
 logger = logging.getLogger("services.database")
 
@@ -86,6 +87,7 @@ class DatabaseService:
             return document_data['document_id']
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Failed to save document metadata: {str(e)}")
             raise
 
@@ -95,6 +97,7 @@ class DatabaseService:
             document = await self.documents.find_one({"document_id": document_id})
             return self._convert_objectid(document) if document is not None else None
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Failed to get document {document_id}: {str(e)}")
             raise
 
@@ -122,6 +125,7 @@ class DatabaseService:
             return success
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Failed to update document status {document_id}: {str(e)}")
             raise
 
@@ -149,6 +153,7 @@ class DatabaseService:
             return ocr_data['document_id']
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Failed to save OCR result: {str(e)}")
             raise
 
@@ -173,6 +178,7 @@ class DatabaseService:
             return user_data['user_id']
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Failed to create user: {str(e)}")
             raise
 
@@ -184,6 +190,7 @@ class DatabaseService:
             )
             return self._convert_objectid(user) if user is not None else None
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Failed to get user by API key: {str(e)}")
             raise
 
@@ -201,6 +208,7 @@ class DatabaseService:
             logger.debug(f"Audit event logged: {event_data.get('action')}")
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Failed to log audit event: {str(e)}")
             # Don't raise - audit logging failure shouldn't break main flow
 
@@ -247,6 +255,7 @@ class DatabaseService:
             }
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             return {
                 "healthy": False,
                 "message": f"Database business operations failed: {str(e)}",

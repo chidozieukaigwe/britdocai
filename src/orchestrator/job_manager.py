@@ -9,6 +9,7 @@ from typing import Dict, Any, Optional, List
 from enum import Enum
 
 from orchestrator.models.job_models import JobStatus
+import sentry_sdk
 
 logger = logging.getLogger("mvp.job_manager")
 
@@ -60,6 +61,10 @@ class JobManager:
                 logger.info(f"Job inserted into MongoDB: {job_id}, inserted_id={cid}, db={db_name}, coll={coll_name}")
             except Exception as e:
                 logger.error(f"Failed to insert job {job_id} into MongoDB: {str(e)}")
+                try:
+                    sentry_sdk.capture_exception(e)
+                except Exception:
+                    logger.debug("sentry capture failed for job insert", exc_info=True)
                 # Still return job_id even if DB insertion fails
                 # This allows the system to continue processing
         else:
@@ -96,6 +101,10 @@ class JobManager:
                 logger.info(f"Job {job_id} status updated in MongoDB: {status}, step: {current_step}, matched={matched}, modified={modified}, db={db_name}, coll={coll_name}")
             except Exception as e:
                 logger.error(f"Failed to update job {job_id} status in MongoDB: {str(e)}")
+                try:
+                    sentry_sdk.capture_exception(e)
+                except Exception:
+                    logger.debug("sentry capture failed for job update", exc_info=True)
                 # Continue execution even if DB update fails
         else:
             logger.warning(f"No MongoDB collection available, job {job_id} status not updated")
@@ -120,4 +129,8 @@ class JobManager:
             return None
         except Exception as e:
             logger.error(f"Failed to get job {job_id} from MongoDB: {str(e)}")
+            try:
+                sentry_sdk.capture_exception(e)
+            except Exception:
+                logger.debug("sentry capture failed for job get", exc_info=True)
             return None

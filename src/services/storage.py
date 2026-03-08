@@ -10,6 +10,7 @@ import re
 import os
 import cv2
 from botocore.exceptions import ClientError
+import sentry_sdk
 
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
 from ocr_engine.config.infrastructure.cloud_paths import CloudPathService
@@ -102,6 +103,7 @@ class StorageService:
             }
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Failed to upload encrypted document: {str(e)}")
             raise
 
@@ -172,6 +174,7 @@ class StorageService:
             return result["object_key"]
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Failed to upload OpenCV image: {str(e)}")
             raise
 
@@ -231,6 +234,7 @@ class StorageService:
             }
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Failed to upload encrypted image: {str(e)}")
             raise
 
@@ -273,6 +277,7 @@ class StorageService:
             return local_path
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Failed to download and decrypt document: {str(e)}")
             raise
         finally:
@@ -307,6 +312,7 @@ class StorageService:
             return local_path
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Failed to download and decrypt document (sync): {str(e)}")
             raise
         finally:
@@ -444,6 +450,7 @@ class StorageService:
             return result["object_key"]
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Failed to upload file: {str(e)}")
             raise
 
@@ -471,6 +478,7 @@ class StorageService:
                 )
                 is_encrypted = response.get('Metadata', {}).get('encrypted') == 'true'
             except:
+                sentry_sdk.capture_exception()
                 is_encrypted = False
 
             if is_encrypted:
@@ -522,6 +530,7 @@ class StorageService:
                 return url
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             raise Exception(f"Failed to generate presigned URL: {str(e)}")
 
     async def download_to_temp(self, object_key: str) -> Path:
@@ -580,6 +589,7 @@ class StorageService:
             return documents
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Failed to list documents: {str(e)}")
             raise
 
@@ -624,6 +634,7 @@ class StorageService:
             }
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             return {
                 "healthy": False,
                 "message": f"Storage business operations failed: {str(e)}",

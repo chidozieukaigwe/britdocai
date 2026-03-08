@@ -272,6 +272,35 @@ async def get_current_user(request: Request, token: str = Depends(oauth2_scheme)
             raise credentials_exception
 
         payload = decode_jwt_token(token)
+        # Debug: log decoded payload to help diagnose 'user not found' cases
+        try:
+            logger.info("Decoded JWT payload for current user lookup", extra={
+                "sub": payload.get("sub"),
+                "jti": payload.get("jti"),
+                "type": payload.get("type")
+            })
+        except Exception:
+            logger.debug("Failed to log decoded JWT payload", exc_info=True)
+
+        # Safe preview of the Authorization header and client IP to correlate failing requests
+        try:
+            auth_header = None
+            if request is not None:
+                auth_header = request.headers.get("authorization")
+            client_ip = None
+            try:
+                client_ip = request.client.host if getattr(request, 'client', None) else None
+            except Exception:
+                client_ip = None
+
+            if auth_header:
+                # Log only a short, safe prefix of the token to avoid leaking secrets
+                logger.info("Authorization header preview for current user lookup", extra={
+                    "auth_header_preview": auth_header[:20] + "...",
+                    "client_ip": client_ip
+                })
+        except Exception:
+            logger.debug("Failed to log authorization header preview", exc_info=True)
         user_id: str = payload.get("sub")
 
         if user_id is None:

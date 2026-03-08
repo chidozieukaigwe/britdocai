@@ -1,6 +1,6 @@
 import pytest
 from types import SimpleNamespace
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 import sentry_sdk
@@ -25,13 +25,16 @@ def patch_sentry(monkeypatch):
 def app_with_middleware(monkeypatch):
     app = FastAPI()
 
+    # Provide a config with a Sentry DSN so the Sentry middleware activates
+    app.state.config = SimpleNamespace(monitoring=SimpleNamespace(sentry_dsn='http://example'))
+
     # Register middleware in the same order as application
     app.middleware('http')(sentry_middleware)
     app.middleware('http')(auth_middleware)
 
     # simple route to inspect current_user_safe
     @app.get('/whoami')
-    async def whoami(request=None):
+    async def whoami(request: Request):
         cu = getattr(request.state, 'current_user_safe', None)
         return cu or {}
 
@@ -46,14 +49,17 @@ def app_with_middleware(monkeypatch):
     def fake_decode_jwt(token):
         return {'sub': '123'}
 
-    monkeypatch.setattr('user_management.services.user_service.UserService.get_user_by_id', fake_get_user_by_id)
-    monkeypatch.setattr('user_management.auth.auth.decode_jwt_token', fake_decode_jwt)
+    # Patch the symbols as imported into the middleware module so the middleware
+    # uses the fakes (auth_middleware imports these at module import time).
+    monkeypatch.setattr('app.middleware.auth_middleware.UserService.get_user_by_id', fake_get_user_by_id)
+    monkeypatch.setattr('app.middleware.auth_middleware.decode_jwt_token', fake_decode_jwt)
 
     return app
 
 
 def test_sentry_middleware_enriches_scope_and_handles_exception(app_with_middleware, patch_sentry):
-    client = TestClient(app_with_middleware)
+    # Do not re-raise server exceptions so we can assert on the 500 response
+    client = TestClient(app_with_middleware, raise_server_exceptions=False)
 
     # Call whoami with Authorization header to populate request.state.current_user_safe
     headers = {'Authorization': 'Bearer faketoken'}

@@ -9,6 +9,7 @@ from ocr_engine.config.dependencies import get_database_service
 
 from business_operations.models.usage_models import BillingInvoice
 from business_operations.services.payment_gateway import PaymentGateway
+import sentry_sdk
 
 logger = logging.getLogger("business.operations.billing")
 
@@ -164,6 +165,7 @@ class BillingService:
                     # Best-effort: keep original invoice object
                     pass
             except Exception as e:
+                sentry_sdk.capture_exception(e)
                 logger.error(f"Failed to insert invoice document: {e}")
                 return None
 
@@ -171,7 +173,8 @@ class BillingService:
             try:
                 if usage_record_ids == []:
                     await db.subscriptions.update_one({"user_id": user_id}, {"$set": {"pending_overage_amount": 0, "pending_overage_units": 0}})
-            except Exception:
+            except Exception as e:
+                sentry_sdk.capture_exception(e)
                 logger.warning(
                     f"Failed to reset pending overage for user {user_id}")
 
@@ -219,6 +222,7 @@ class BillingService:
                             payment_method=payment_method,
                         )
                     except Exception as e:
+                        sentry_sdk.capture_exception(e)
                         logger.exception(f"Payment gateway charge failed: {e}")
                         charge_result = {"success": False,
                                          "transaction_id": None, "error": str(e)}
@@ -244,12 +248,14 @@ class BillingService:
                             await db.billing_invoices.update_one({'_id': doc_id}, {'$set': {'status': 'due'}})
                             invoice.status = 'due'
                 except Exception as e:
+                    sentry_sdk.capture_exception(e)
                     logger.exception(
                         f"Payment attempt failed for invoice {invoice.invoice_number}: {e}")
 
             return invoice
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Failed to generate invoice: {e}", extra={
                 "user_id": user_id,
                 "billing_cycle": billing_cycle,
@@ -269,6 +275,7 @@ class BillingService:
             return None
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Failed to get invoice: {e}")
             return None
 
@@ -284,6 +291,7 @@ class BillingService:
             return [BillingInvoice(**invoice) for invoice in invoices_data]
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.error(f"Failed to get user invoices: {e}")
             return []
 
@@ -424,6 +432,7 @@ class BillingService:
                 return {'success': False, 'transaction_id': attempt['transaction_id'], 'error': attempt['error']}
 
         except Exception as e:
+            sentry_sdk.capture_exception(e)
             logger.exception(
                 f"Payment attempt exception for invoice {invoice_doc.get('invoice_number')}: {e}")
             return {'success': False, 'transaction_id': None, 'error': str(e)}

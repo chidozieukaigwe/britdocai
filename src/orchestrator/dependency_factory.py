@@ -8,6 +8,7 @@ from typing import Optional, Dict, Any
 from datetime import datetime
 
 from business_operations.services.usage_tracking_service import UsageTrackingService
+import sentry_sdk
 
 logger = logging.getLogger("orchestrator.dependency_factory")
 
@@ -39,6 +40,10 @@ class PipelineDependencyFactory:
                 logger.info("StorageService initialized")
             except ImportError as e:
                 logger.error(f"Failed to import StorageService: {e}")
+                try:
+                    sentry_sdk.capture_exception(e)
+                except Exception:
+                    logger.debug("sentry capture failed in get_storage_service", exc_info=True)
                 self._initialization_errors["storage_service"] = str(e)
                 # For MVP, we can continue without storage service
                 self._initialized_services["storage_service"] = None
@@ -79,6 +84,10 @@ class PipelineDependencyFactory:
                 logger.info("DatabaseService initialized")
             except ImportError as e:
                 logger.error(f"Failed to import DatabaseService: {e}")
+                try:
+                    sentry_sdk.capture_exception(e)
+                except Exception:
+                    logger.debug("sentry capture failed in get_database_service", exc_info=True)
                 self._initialization_errors["database_service"] = str(e)
                 # Create fallback
                 self._initialized_services["database_service"] = None
