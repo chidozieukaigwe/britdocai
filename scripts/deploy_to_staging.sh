@@ -1,16 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Simple guarded staging deploy template.
-# Usage: ./scripts/deploy_to_staging.sh [IMAGE]
+# Guarded staging deploy script using a single SSH invocation with safe env substitution.
+# Usage: DEPLOY_SSH_TARGET=user@host DEPLOY_DIR=/srv/britdocai ./scripts/deploy_to_staging.sh <image>
 #
-# This script is a minimal, idempotent example that updates the remote
-# deploy directory's `.env` `IMAGE=` value and runs `docker-compose up -d`.
-# It expects the CI job to provide SSH access to the target host via
-# `DEPLOY_SSH_TARGET` (user@host) and any necessary SSH key/agent.
-#
-# IMPORTANT: Treat this as a template — adapt paths, healthchecks and
-# runtime flags to match your environment before using in production.
+# The script passes `IMAGE` and `DEPLOY_DIR` into the remote shell via `env` so the
+# remote heredoc receives them as normal shell variables without local expansion.
 
 IMAGE="${1:-${IMAGE:-}}"
 DEPLOY_DIR="${DEPLOY_DIR:-/srv/britdocai}"
@@ -27,50 +22,51 @@ fi
 
 echo "Deploying image ${IMAGE} to ${DEPLOY_SSH_TARGET}:${DEPLOY_DIR}"
 
-# Run deploy commands on the remote host. The IMAGE value is inlined for simplicity.
-ssh -o StrictHostKeyChecking=no "${DEPLOY_SSH_TARGET}" bash -s <<'REMOTE'
+# Single SSH invocation — pass IMAGE and DEPLOY_DIR via env to avoid local expansion.
+ssh -o StrictHostKeyChecking=no "${DEPLOY_SSH_TARGET}" env IMAGE="${IMAGE}" DEPLOY_DIR="${DEPLOY_DIR}" bash -s <<'REMOTE'
 set -euo pipefail
 
-# note: the literal IMAGE value will be substituted by the caller via the ssh command
-IMAGE_PLACEHOLDER="__IMAGE__REPLACED_BY_CLIENT__"
-DEPLOY_DIR_PLACEHOLDER="__DEPLOY_DIR__REPLACED_BY_CLIENT__"
+# Remote context: IMAGE and DEPLOY_DIR are provided via env by the caller.
+echo "Remote: deploying ${IMAGE} to ${DEPLOY_DIR}"
 
-mkdir -p "$DEPLOY_DIR_PLACEHOLDER"
-cd "$DEPLOY_DIR_PLACEHOLDER"
+mkdir -p "$DEPLOY_DIR"
+cd "$DEPLOY_DIR"
 
 # backup existing .env if present
 if [ -f .env ]; then
   TS=$(date -u +%Y%m%dT%H%M%SZ)
   cp .env ".env.bak.${TS}"
+  echo "Backed up .env to .env.bak.${TS}"
 fi
 
-# write or replace IMAGE in .env
+# write or replace IMAGE in .env (portable sed handling)
 if grep -q '^IMAGE=' .env 2>/dev/null; then
-  sed -i"" -e "s|^IMAGE=.*|IMAGE=${IMAGE_PLACEHOLDER}|" .env || sed -i -e "s|^IMAGE=.*|IMAGE=${IMAGE_PLACEHOLDER}|" .env
+  if sed --version >/dev/null 2>&1; then
+    sed -i -e "s|^IMAGE=.*|IMAGE=${IMAGE}|" .env
+  else
+    # BSD sed (macOS) fallback
+    sed -i '' -e "s|^IMAGE=.*|IMAGE=${IMAGE}|" .env
+  fi
 else
-  echo "IMAGE=${IMAGE_PLACEHOLDER}" >> .env
+  echo "IMAGE=${IMAGE}" >> .env
 fi
 
 # pull image and restart via docker-compose if available
-docker pull ${IMAGE_PLACEHOLDER} || true
+docker pull "${IMAGE}" || true
 if command -v docker-compose >/dev/null 2>&1; then
   docker-compose pull || true
   docker-compose up -d
 else
   docker ps -q --filter "name=britdocai" | xargs -r docker stop || true
   docker rm -f britdocai || true
-  docker run -d --name britdocai --restart=unless-stopped -e ENV=production -p 80:80 ${IMAGE_PLACEHOLDER}
+  docker run -d --name britdocai --restart=unless-stopped -e ENV=production -p 80:80 "${IMAGE}"
 fi
 
 # simple health-check
 sleep 5
 curl -fsS --max-time 10 http://localhost/health
+echo "Remote health check passed"
 REMOTE
 
-echo "Remote deploy command completed"
-
-# The SSH call included placeholders; now replace them by invoking ssh with inline replacements.
-# We call ssh again, substituting the placeholders with real values. This two-step keeps the
-# embedded script easy to maintain while allowing safe variable interpolation.
-
+echo "Remote deploy completed"
 exit 0
