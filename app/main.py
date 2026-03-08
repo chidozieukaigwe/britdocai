@@ -132,7 +132,7 @@ except Exception as e:
 try:
     app.middleware("http")(security_headers_middleware)
         # Enrich Sentry scope per-request (if configured)
-        app.middleware("http")(sentry_middleware)
+    app.middleware("http")(sentry_middleware)
     # Optionally register global auth middleware in production or when explicitly requested via env
     # Controlled global registration: enable global auth middleware only when
     # AUTH_MIDDLEWARE_GLOBAL environment variable is set to 'true'. Avoid relying on

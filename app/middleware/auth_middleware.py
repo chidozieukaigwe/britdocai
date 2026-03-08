@@ -100,6 +100,20 @@ class AuthParsingMiddleware(BaseHTTPMiddleware):
                             # Attach user to request state for downstream use
                             request.state.user = user
                             request.state.current_user = user
+                            # Also expose stable convenience fields for middleware/tests
+                            try:
+                                uid = getattr(user, 'user_id', None) or getattr(user, 'id', None)
+                                if uid:
+                                    request.state.current_user_id = str(uid)
+                                    # a lightweight safe dict for 3rd-party tools
+                                    request.state.current_user_safe = {
+                                        'user_id': str(uid),
+                                        'email': getattr(user, 'email', None) or getattr(user, 'username', None)
+                                    }
+                            except Exception:
+                                # be defensive: do not break request flow
+                                request.state.current_user_id = None
+                                request.state.current_user_safe = None
 
                             # Add a lazily-evaluated subscription loader to avoid
                             # forcing an extra DB hit on every request.
@@ -154,6 +168,19 @@ async def auth_middleware(request: Request, call_next):
 
                         request.state.user = user
                         request.state.current_user = user
+
+                        # Also expose stable convenience fields for middleware/tests
+                        try:
+                            uid = getattr(user, 'user_id', None) or getattr(user, 'id', None)
+                            if uid:
+                                request.state.current_user_id = str(uid)
+                                request.state.current_user_safe = {
+                                    'user_id': str(uid),
+                                    'email': getattr(user, 'email', None) or getattr(user, 'username', None)
+                                }
+                        except Exception:
+                            request.state.current_user_id = None
+                            request.state.current_user_safe = None
 
                         try:
                             await _attach_subscription_loaders(user)
