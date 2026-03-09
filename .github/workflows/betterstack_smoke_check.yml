@@ -1,0 +1,36 @@
+name: BetterStack Metrics Smoke Check
+
+on:
+  workflow_dispatch:
+
+jobs:
+  smoke-check:
+    name: Verify BetterStack ingestion
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install jq and curl
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y jq curl
+
+      - name: Query BetterStack Metrics API
+        env:
+          BETTERSTACK_API_KEY: ${{ secrets.BETTERSTACK_API_KEY }}
+          METRIC_NAME: "ocr_pipeline_jobs_completed_total"
+        run: |
+          # Replace the endpoint below with the exact BetterStack Metrics API per their docs.
+          ENDPOINT="https://api.betterstack.com/metrics?name=${METRIC_NAME}&from=now-5m"
+          echo "Querying ${ENDPOINT}"
+          resp=$(curl -s -H "Authorization: Bearer ${BETTERSTACK_API_KEY}" "${ENDPOINT}")
+          echo "Response: $resp" | jq -C '.' || true
+          # Basic existence check — adjust according to BetterStack API shape
+          if echo "$resp" | jq -e '.data | length > 0' >/dev/null 2>&1; then
+            echo "Metric found"
+            exit 0
+          else
+            echo "Metric not found or API response unexpected" >&2
+            exit 1
+          fi
