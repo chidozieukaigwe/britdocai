@@ -11,6 +11,19 @@ from bson import ObjectId
 from fastapi import HTTPException, status, Depends
 
 from ocr_engine.config.factory import get_config
+import time
+
+# Optional metrics import - keep auth service functional if metrics unavailable
+try:
+    from ocr_engine.metrics.auth_metrics import (
+        auth_requests_total,
+        auth_token_creations_total,
+        auth_token_creation_seconds,
+    )
+except Exception:  # pragma: no cover - metrics are optional
+    auth_requests_total = None
+    auth_token_creations_total = None
+    auth_token_creation_seconds = None
 from user_management.auth.auth import verify_password, create_jwt_token, decode_jwt_token
 from user_management.models.tokens import  Token
 from user_management.models.user_models import UserDB, UserStatus
@@ -65,6 +78,11 @@ class AuthService:
             user_doc = await db.users.find_one({"email": email.lower()})
             if not user_doc:
                 logger.warning("Authentication failed - user not found")
+                try:
+                    if auth_requests_total:
+                        auth_requests_total.labels(outcome="failure").inc()
+                except Exception:
+                    logger.debug("Failed to increment auth_requests_total", exc_info=True)
                 return None
 
             # Convert to UserDB
@@ -79,6 +97,11 @@ class AuthService:
                     "status": user.status.value,
                     "security_level": "medium"
                 })
+                try:
+                    if auth_requests_total:
+                        auth_requests_total.labels(outcome="failure").inc()
+                except Exception:
+                    logger.debug("Failed to increment auth_requests_total", exc_info=True)
                 return None
 
             # Check account lock
@@ -93,6 +116,11 @@ class AuthService:
             # Verify password
             if not verify_password(password, user.hashed_password):
                 await self._record_failed_login(user.id, db)
+                try:
+                    if auth_requests_total:
+                        auth_requests_total.labels(outcome="failure").inc()
+                except Exception:
+                    logger.debug("Failed to increment auth_requests_total", exc_info=True)
                 return None
 
             # Successful authentication
@@ -103,6 +131,11 @@ class AuthService:
                 "user_role": user.role.value,
                 "action": "authentication_success"
             })
+            try:
+                if auth_requests_total:
+                    auth_requests_total.labels(outcome="success").inc()
+            except Exception:
+                logger.debug("Failed to increment auth_requests_total", exc_info=True)
 
             return user
 
@@ -165,6 +198,7 @@ class AuthService:
         Returns:
             JWT access token
         """
+        start = time.time()
         try:
             # Get user permissions
             db = await self._get_db()
@@ -210,10 +244,25 @@ class AuthService:
             )
 
             logger.info("Access token created", extra={"user_id": user_id, "token_preview": token[:32] if token else None})
+            # Metrics: record success and latency
+            try:
+                if auth_token_creations_total:
+                    auth_token_creations_total.labels(token_type="access", outcome="success").inc()
+                if auth_token_creation_seconds:
+                    auth_token_creation_seconds.labels("access").observe(time.time() - start)
+            except Exception:
+                logger.debug("Failed to update auth token metrics", exc_info=True)
             return token
 
         except Exception as e:
             logger.exception(f"Failed to create access token for user {user_id}: {e}")
+            try:
+                if auth_token_creations_total:
+                    auth_token_creations_total.labels(token_type="access", outcome="failure").inc()
+                if auth_token_creation_seconds:
+                    auth_token_creation_seconds.labels("access").observe(time.time() - start)
+            except Exception:
+                logger.debug("Failed to update auth token failure metrics", exc_info=True)
             return None
 
     async def create_refresh_token(self, user_id: str) -> Tuple[str, str]:
@@ -228,6 +277,7 @@ class AuthService:
         """
         db = await self._get_db()
 
+        start = time.time()
         try:
             # Generate unique identifier
             jti = str(uuid.uuid4())
@@ -262,6 +312,13 @@ class AuthService:
                         "jti": jti,
                         "inserted_id": inserted_id
                     })
+                    try:
+                        if auth_token_creations_total:
+                            auth_token_creations_total.labels(token_type="refresh", outcome="success").inc()
+                        if auth_token_creation_seconds:
+                            auth_token_creation_seconds.labels("refresh").observe(time.time() - start)
+                    except Exception:
+                        logger.debug("Failed to update refresh token metrics", exc_info=True)
                     # Emit correlation log tying refresh token jti -> DB _id -> token prefix
                     try:
                         logger.info("correlation:refresh_token jti=%s inserted_id=%s jwt_prefix=%s", jti, inserted_id, refresh_token[:40])
@@ -288,6 +345,13 @@ class AuthService:
 
         except Exception as e:
             logger.error(f"Failed to create refresh token: {e}")
+            try:
+                if auth_token_creations_total:
+                    auth_token_creations_total.labels(token_type="refresh", outcome="failure").inc()
+                if auth_token_creation_seconds:
+                    auth_token_creation_seconds.labels("refresh").observe(time.time() - start)
+            except Exception:
+                logger.debug("Failed to update refresh token failure metrics", exc_info=True)
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="Failed to create refresh token"
