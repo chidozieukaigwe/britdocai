@@ -23,6 +23,6 @@ jobs:
       - name: Run CI smoke checks
         env:
           API_URL: ${{ github.event.inputs.api_url }}
-          METRICS_AUTH_TOKEN: ${{ github.event.inputs.metrics_token }}
+          METRICS_AUTH_TOKEN: ${{ github.event.inputs.metrics_token || secrets.METRICS_AUTH_TOKEN }}
         run: |
           ./scripts/ci_smoke_check.sh
