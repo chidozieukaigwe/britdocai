@@ -71,6 +71,15 @@ async def process_stripe_event(db: Any, payload: Dict[str, Any]) -> None:
 
                 attempt = {'timestamp': now, 'success': True, 'transaction_id': tx_id, 'error': None}
                 await db.billing_invoices.update_one({'_id': invoice['_id']}, {'$push': {'payment_attempts': attempt}, '$set': {'status': 'paid'}})
+                # Billing metric: payment success
+                try:
+                    from ocr_engine.metrics.observability_core import payment_attempts_total
+                    try:
+                        payment_attempts_total.labels(outcome="success").inc()
+                    except Exception:
+                        logger.debug("Failed to increment payment_attempts_total", exc_info=True)
+                except Exception:
+                    pass
                 try:
                     await db.subscriptions.update_one({'user_id': invoice.get('user_id')}, {'$set': {'pending_overage_amount': 0, 'pending_overage_units': 0}})
                 except Exception as e:
@@ -102,6 +111,15 @@ async def process_stripe_event(db: Any, payload: Dict[str, Any]) -> None:
                 attempt_number = len(invoice.get('payment_attempts', []) or []) + 1
                 attempt = {'timestamp': now, 'success': False, 'transaction_id': tx_id, 'error': 'payment_failed', 'attempt_number': attempt_number}
                 await db.billing_invoices.update_one({'_id': invoice['_id']}, {'$push': {'payment_attempts': attempt}, '$set': {'status': 'due'}})
+                # Billing metric: payment failure
+                try:
+                    from ocr_engine.metrics.observability_core import payment_attempts_total
+                    try:
+                        payment_attempts_total.labels(outcome="failure").inc()
+                    except Exception:
+                        logger.debug("Failed to increment payment_attempts_total", exc_info=True)
+                except Exception:
+                    pass
                 try:
                     notif = NotificationService()
                     await notif.notify_payment_failed(invoice.get('user_id'), invoice.get('invoice_number'), attempt_number, float(invoice.get('total_amount', 0)), attempt.get('error'))

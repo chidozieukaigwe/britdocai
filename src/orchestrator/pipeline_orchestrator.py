@@ -270,6 +270,21 @@ class PipelineOrchestrator:
             await self.job_manager.update_status(job_id, "failed", error=error_msg)
 
         finally:
+            # Record pipeline total duration metric (best-effort)
+            try:
+                import time as _time
+                duration = _time.time() - start_time
+                try:
+                    from ocr_engine.metrics.observability_core import pipeline_job_duration_seconds
+                    try:
+                        pipeline_job_duration_seconds.labels(stage="total").observe(duration)
+                    except Exception:
+                        logger.debug("Failed to observe pipeline_job_duration_seconds", exc_info=True)
+                except Exception:
+                    pass
+            except Exception:
+                pass
+
             # ========== STEP 5: CLEANUP ==========
             # Always cleanup job images directory
             if job_images_dir and job_images_dir.exists():

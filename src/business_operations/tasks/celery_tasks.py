@@ -127,7 +127,32 @@ def generate_monthly_invoices(cycle: str = None, mongodb_uri: str = None, mongod
 
     loop = asyncio.new_event_loop()
     try:
-        result = loop.run_until_complete(_run())
+        import time as _time
+        start = _time.time()
+        try:
+            result = loop.run_until_complete(_run())
+            # Task success metric
+            try:
+                from ocr_engine.metrics.observability_core import task_success_total, task_duration_seconds
+                try:
+                    task_success_total.labels(task_name="generate_monthly_invoices").inc()
+                    task_duration_seconds.labels(task_name="generate_monthly_invoices").observe(_time.time() - start)
+                except Exception:
+                    logger.debug("Failed to update task metrics for generate_monthly_invoices", exc_info=True)
+            except Exception:
+                pass
+        except Exception:
+            # Task failure metric
+            try:
+                from ocr_engine.metrics.observability_core import task_failure_total, task_duration_seconds
+                try:
+                    task_failure_total.labels(task_name="generate_monthly_invoices").inc()
+                    task_duration_seconds.labels(task_name="generate_monthly_invoices").observe(_time.time() - start)
+                except Exception:
+                    logger.debug("Failed to update task failure metrics for generate_monthly_invoices", exc_info=True)
+            except Exception:
+                pass
+            raise
     finally:
         loop.close()
 
@@ -161,7 +186,30 @@ def retry_due_invoices_task(max_retries: int = None, mongodb_uri: str = None, mo
 
     loop = asyncio.new_event_loop()
     try:
-        result = loop.run_until_complete(_run())
+        import time as _time
+        start = _time.time()
+        try:
+            result = loop.run_until_complete(_run())
+            try:
+                from ocr_engine.metrics.observability_core import task_success_total, task_duration_seconds
+                try:
+                    task_success_total.labels(task_name="retry_due_invoices").inc()
+                    task_duration_seconds.labels(task_name="retry_due_invoices").observe(_time.time() - start)
+                except Exception:
+                    logger.debug("Failed to update task metrics for retry_due_invoices", exc_info=True)
+            except Exception:
+                pass
+        except Exception:
+            try:
+                from ocr_engine.metrics.observability_core import task_failure_total, task_duration_seconds
+                try:
+                    task_failure_total.labels(task_name="retry_due_invoices").inc()
+                    task_duration_seconds.labels(task_name="retry_due_invoices").observe(_time.time() - start)
+                except Exception:
+                    logger.debug("Failed to update task failure metrics for retry_due_invoices", exc_info=True)
+            except Exception:
+                pass
+            raise
     finally:
         loop.close()
 

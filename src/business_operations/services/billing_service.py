@@ -10,6 +10,15 @@ from ocr_engine.config.dependencies import get_database_service
 from business_operations.models.usage_models import BillingInvoice
 from business_operations.services.payment_gateway import PaymentGateway
 import sentry_sdk
+# Optional metrics - best-effort to import so service remains functional if metrics are missing
+try:
+    from ocr_engine.metrics.observability_core import (
+        invoice_created_total,
+        payment_attempts_total,
+    )
+except Exception:  # pragma: no cover - metrics optional
+    invoice_created_total = None
+    payment_attempts_total = None
 
 logger = logging.getLogger("business.operations.billing")
 
@@ -131,6 +140,12 @@ class BillingService:
                             "billing_cycle": billing_cycle,
                             "action": "invoice_generated"
                         })
+                        # Record invoice creation metric
+                        try:
+                            if invoice_created_total:
+                                invoice_created_total.inc()
+                        except Exception:
+                            logger.debug("Failed to increment invoice_created_total", exc_info=True)
                         break
                     except (WriteError, AutoReconnect) as _e:
                         logger.warning(
@@ -239,6 +254,13 @@ class BillingService:
                             f"No invoice _id available to record payment attempt for user {user_id}")
                     else:
                         await db.billing_invoices.update_one({'_id': doc_id}, {'$push': {'payment_attempts': attempt}})
+
+                        # Payment attempt metric
+                        try:
+                            if payment_attempts_total:
+                                payment_attempts_total.labels(outcome=("success" if attempt['success'] else "failure")).inc()
+                        except Exception:
+                            logger.debug("Failed to increment payment_attempts_total", exc_info=True)
 
                         if attempt['success']:
                             await db.billing_invoices.update_one({'_id': doc_id}, {'$set': {'status': 'paid'}})
@@ -413,6 +435,13 @@ class BillingService:
                 'error': charge_result.get('error')
             }
             await db.billing_invoices.update_one({'_id': invoice_doc['_id']}, {'$push': {'payment_attempts': attempt}})
+
+            # Payment attempt metric
+            try:
+                if payment_attempts_total:
+                    payment_attempts_total.labels(outcome=("success" if attempt['success'] else "failure")).inc()
+            except Exception:
+                logger.debug("Failed to increment payment_attempts_total", exc_info=True)
 
             if attempt['success']:
                 await db.billing_invoices.update_one({'_id': invoice_doc['_id']}, {'$set': {'status': 'paid'}})

@@ -214,16 +214,97 @@ async def root(config: AppConfig = Depends(get_app_config)):
 async def health_check():
     """Health check endpoint for load balancers and monitoring"""
     try:
-        # You can add database checks here if needed
+        # Provide top-level health with links to liveness/readiness
         return {
             "status": "healthy",
             "timestamp": datetime.now().isoformat(),
             "service": "ocr-api",
-            "version": "1.0.0"
+            "version": "1.0.0",
+            "links": {
+                "liveness": "/health/live",
+                "readiness": "/health/ready",
+                "infrastructure": "/infrastructure/health",
+                "services": "/services/health"
+            }
         }
     except Exception as e:
         logger.error(f"Health check failed: {e}")
         raise HTTPException(status_code=503, detail="Service unhealthy")
+
+
+@app.get("/health/live")
+async def liveness():
+    """Liveness probe - application process alive.
+
+    This should be a fast check that returns 200 when the process is responsive.
+    """
+    try:
+        uptime = None
+        if hasattr(app.state, 'startup_time'):
+            uptime = time.time() - app.state.startup_time
+
+        return {
+            "status": "alive",
+            "timestamp": datetime.now().isoformat(),
+            "uptime_seconds": uptime
+        }
+    except Exception as e:
+        logger.error(f"Liveness probe failed: {e}")
+        raise HTTPException(status_code=503, detail="Not alive")
+
+
+@app.get("/health/ready")
+async def readiness():
+    """Readiness probe - verifies infrastructure and core services are available.
+
+    Returns 200 when infra (DB, cache, storage) and application bootstrap are ready.
+    Returns 503 when one or more critical dependencies are unhealthy.
+    """
+    # Check bootstrap/infrastructure
+    try:
+        if not hasattr(app.state, 'bootstrap') or not infrastructure_registry.is_initialized():
+            raise HTTPException(status_code=503, detail="Infrastructure not initialized")
+
+        infra_health = await app.state.bootstrap.health_check()
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Readiness infra check failed: {e}")
+        raise HTTPException(status_code=503, detail="Infrastructure health check failed")
+
+    # Check business services
+    try:
+        db = get_database_service()
+        cache = await get_cache_service()
+        storage = get_storage_service()
+
+        services_results = {
+            "database": await db.health_check(),
+            "cache": await cache.health_check(),
+            "storage": await storage.health_check()
+        }
+    except HTTPException as he:
+        logger.error(f"Readiness service dependency unavailable: {he.detail}")
+        raise
+    except Exception as e:
+        logger.error(f"Readiness service check failed: {e}")
+        raise HTTPException(status_code=503, detail="Service dependency health check failed")
+
+    # Aggregate results
+    unhealthy = [name for name, result in services_results.items() if not result.get('healthy', False)]
+
+    overall = {
+        "infrastructure": infra_health,
+        "services": services_results,
+        "overall": "healthy"
+    }
+
+    if unhealthy:
+        overall["overall"] = "unhealthy"
+        overall["unhealthy_services"] = unhealthy
+        raise HTTPException(status_code=503, detail=overall)
+
+    return overall
 
 # Infrastructure health endpoint
 
