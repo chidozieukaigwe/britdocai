@@ -142,20 +142,39 @@ class MonitoringInitializer(ComponentInitializer):
         if not self.config.sentry_dsn:
             logger.info("Sentry DSN not provided, skipping Sentry initialization")
             return False
-
         try:
+            # MonitoringConfig may not include higher-level fields like `debug`
+            # or `environment`. If they're missing, fall back to the global
+            # AppConfig values to avoid attribute errors.
+            try:
+                from ocr_engine.config.factory import get_config
+                app_cfg = get_config()
+            except Exception:
+                app_cfg = None
+
+            debug_mode = getattr(self.config, "debug", None)
+            if debug_mode is None and app_cfg is not None:
+                debug_mode = getattr(app_cfg, "debug", False)
+
+            env = getattr(self.config, "environment", None)
+            if env is None and app_cfg is not None:
+                # app_cfg.environment is an Enum; use its value for Sentry
+                env = getattr(app_cfg, "environment", None)
+                if hasattr(env, "value"):
+                    env = env.value
+
             sentry_sdk.init(
                 dsn=self.config.sentry_dsn,
-                traces_sample_rate=1.0 if self.config.debug else 0.1,
-                profiles_sample_rate=1.0 if self.config.debug else 0.1,
+                traces_sample_rate=1.0 if debug_mode else 0.1,
+                profiles_sample_rate=1.0 if debug_mode else 0.1,
                 profile_lifecycle="trace",
-                environment=self.config.environment,
-                debug=self.config.debug,
+                environment=env,
+                debug=bool(debug_mode),
                 send_default_pii=False,
                 enable_logs=True,
             )
 
-            logger.info(f"Sentry initialized for {self.config.environment} environment")
+            logger.info(f"Sentry initialized for {env} environment")
             return True
 
         except Exception as e:
