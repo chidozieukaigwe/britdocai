@@ -319,8 +319,26 @@ if config.monitoring.enable_metrics:
     from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
     @app.get("/metrics")
-    async def metrics():
-        """Prometheus metrics endpoint"""
+    async def metrics(request: Request):
+        """Prometheus metrics endpoint. Protected by `METRICS_AUTH_TOKEN` when set."""
+        try:
+            cfg = get_config()
+            token_cfg = cfg.monitoring.metrics_auth_token or ""
+        except Exception:
+            token_cfg = ""
+
+        if token_cfg:
+            # Accept Authorization: Bearer <token> or X-METRICS-AUTH: <token>
+            auth_header = request.headers.get("authorization")
+            token = None
+            if auth_header and auth_header.lower().startswith("bearer "):
+                token = auth_header.split(None, 1)[1].strip()
+            else:
+                token = request.headers.get("x-metrics-auth")
+
+            if not token or token != token_cfg:
+                raise HTTPException(status_code=401, detail="Unauthorized")
+
         return Response(
             content=generate_latest(),
             media_type=CONTENT_TYPE_LATEST

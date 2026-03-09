@@ -323,6 +323,19 @@ async def stripe_webhook(request: Request, processor: Callable[[Any, dict], Awai
                 # should defensively handle both object and mapping forms.
                 payload = event
         except Exception:
+            try:
+                from ocr_engine.metrics.observability_core import (
+                    webhook_verification_failures_total,
+                )
+                try:
+                    webhook_verification_failures_total.labels(
+                        provider="stripe", reason="invalid_signature"
+                    ).inc()
+                except Exception:
+                    # best-effort metric increment; don't fail webhook handling
+                    pass
+            except Exception:
+                pass
             raise HTTPException(
                 status_code=400, detail="invalid webhook signature")
 
@@ -330,6 +343,18 @@ async def stripe_webhook(request: Request, processor: Callable[[Any, dict], Awai
         try:
             payload = await request.json()
         except Exception:
+            try:
+                from ocr_engine.metrics.observability_core import (
+                    webhook_verification_failures_total,
+                )
+                try:
+                    webhook_verification_failures_total.labels(
+                        provider="stripe", reason="invalid_json"
+                    ).inc()
+                except Exception:
+                    pass
+            except Exception:
+                pass
             raise HTTPException(status_code=400, detail="Invalid JSON payload")
 
     # Delegate processing to service to keep router thin and make logic testable.
@@ -351,6 +376,18 @@ async def stripe_webhook(request: Request, processor: Callable[[Any, dict], Awai
     except HTTPException:
         raise
     except Exception as e:
+        try:
+            from ocr_engine.metrics.observability_core import (
+                webhook_verification_failures_total,
+            )
+            try:
+                webhook_verification_failures_total.labels(
+                    provider="stripe", reason="processing_error"
+                ).inc()
+            except Exception:
+                pass
+        except Exception:
+            pass
         logger.exception(f"Failed to process Stripe webhook: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 

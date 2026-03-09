@@ -179,3 +179,79 @@ Below are small, reviewable PRs that address the high-priority CI/CD production 
   - Estimate: 1 day
 
 These PRs are intentionally small and focused so they can be reviewed and landed incrementally. After landing the secrets migration and runner provisioning PRs, run a controlled non-dry migration and register the runner to validate `true-e2e` runs end-to-end.
+
+## Observability — Metrics Dashboard (Prometheus + Grafana)
+
+Goal: provide a lightweight, repeatable observability stack and dashboards that surface critical auth, billing, and pipeline health metrics. Prefer declarative dashboards (JSON) stored in the repo so they can be provisioned automatically in CI/CD or via Terraform/Helm.
+
+Core deliverables:
+
+- **Prometheus server**: scrape `/metrics` from the API and any other services (celery exporter, custom exporters). Provide a `prometheus.yml` (scrape_configs) and a small `docker-compose` service for local/staging runs.
+- **Grafana**: provision dashboards and an alerting channel. Store dashboard JSON in `deploy/grafana/dashboards/` and a provisioning file to auto-load dashboards on container start.
+- **Dashboards**: create focused panels and alerts for:
+  - `auth_requests_total{outcome}` (success/failure) and rate heatmap
+  - `auth_token_creation_seconds` histogram (p50/p95/p99) per `token_type`
+  - Webhook delivery/success rate and `stripe_webhook_verification_failures_total`
+  - Celery task failure/success rates and queue latency
+  - Invoice processing pipeline job latency and completion rates
+  - Quota/usage metrics and feature-gating denials
+- **Alerts & recording rules**:
+  - Recording rules for P99/P95 auth/token latencies to speed up queries
+  - Alerts: auth failure spike, token latency > threshold, webhook verification spike, Celery failure rate > threshold, sustained queue backlogs
+  - Configure alert receivers (Slack/PagerDuty/email). Document alert severity and runbook links in alerts.
+- **Dashboards as code**: commit Grafana JSON + provisioning configs and add a CI job to validate/preview dashboards (Grafana API validation or `grafana-toolkit`).
+
+Actionable tasks (backlog items):
+
+- Add `deploy/observability/prometheus.yml` and `deploy/observability/docker-compose.prometheus.yml` (scrape `http://test-api:8000/metrics` for test/dev). — not-started
+- Add `deploy/grafana/provisioning` and example dashboards for auth and pipeline. — not-started
+- Add recording rules for latency buckets and a small `prometheus/rules.yml`. — not-started
+- Add CI job to validate provisioning of dashboards and a smoke check that queries Prometheus for key metrics after deploy. — not-started
+- Add documentation and runbooks for alert triage and SLO definition (p50/p95 target for token creation, auth success rate SLO). — not-started
+
+Finalizing in-app observability (what to complete in app):
+
+- Ensure `auth_requests_total`, `auth_token_creations_total`, and `auth_token_creation_seconds` are registered at bootstrap and exposed on `/metrics` (already added; verify in CI). — in-progress
+- Add labels/tags where needed: `token_type`, `outcome`, `user_tier`, `route` where feasible to allow slicing in dashboards. — in-progress
+- Add histogram buckets tuned to realistic latencies (e.g., [0.005,0.01,0.05,0.1,0.5,1.0,2.5]) for token creation and pipeline stages. — not-started
+- Add unit and e2e tests that assert metric presence and basic increments (done for auth counters/histogram). — done
+- Add a small `/metrics/health` smoke route or health check that validates metrics exposition for monitoring/compose healthchecks. — not-started
+
+Estimate & owners (suggested):
+
+- Prometheus + Grafana docker-compose + dashboards: 2 days — Owner: Observability lead
+- Recording rules and alerting + runbooks: 2 days — Owner: Observability lead + on-call
+- App instrumentation finalization (buckets + labels): 1 day — Owner: Backend engineer
+- CI dashboard validation and provision automation: 1 day — Owner: CI engineer
+
+Why this helps:
+
+- Declarative dashboards let us ship observability with the codebase and review changes in PRs.
+- Recording rules reduce query cost and improve alert reliability.
+- Automated provisioning ensures dev/staging mirrors production visuals and reduces drift.
+
+### Production-critical observability (minimal)
+
+Purpose: ship the absolute minimum required to operate safely in production and to detect high-severity incidents quickly. These P0 items should be implemented in the app before launch; tooling (Grafana/Prometheus deployment) can follow once the app exposes and documents the metrics.
+
+Minimum required items (P0):
+
+- **Expose `/metrics` reliably in production** and ensure it's reachable only on the internal network or behind auth/ACLs. This must include the default Prometheus text format.
+- **Register a small set of critical metrics** in the app at bootstrap:
+  - `auth_requests_total{outcome}` (success|failure)
+  - `auth_token_creation_seconds` histogram (with sensible buckets)
+  - `webhook_verification_failures_total`
+  - `pipeline_job_duration_seconds` histogram (key pipeline stages)
+- **Sentry (errors & traces)**: ensure Sentry DSN is configurable and enabled in production (with appropriate sampling) to capture exceptions and service errors.
+- **Basic alerts / recording rules** (can be staged in Prometheus rules later):
+  - Alert on auth failure rate spike (e.g., > 5% failures sustained 5m)
+  - Alert on token latency P99 above threshold (e.g., > 1s)
+  - Alert on webhook verification failure spike
+  - Alert on Celery task failure rate or queue backlog increase
+- **Structured logs with correlation id**: ensure requests include a trace or request-id header and that the tracer is attached so logs and Sentry errors can be correlated.
+- **Health checks**: include readiness and liveness endpoints that verify connectivity to DB and Redis; ensure these are used by orchestration to avoid routing traffic to degraded instances.
+
+Notes:
+
+- Implement these metrics and Sentry integration in app code first; once stable, scaffold Prometheus scraping and Grafana dashboards (dev/staging) to visualize them.
+- Keep dashboards and alert rules declarative in the repo so they can be reviewed and provisioned by automation.

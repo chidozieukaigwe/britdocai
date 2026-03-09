@@ -248,6 +248,11 @@ class MonitoringConfig(BaseModel):
         "ENABLE_METRICS", "true").lower() == "true")
     metrics_port: int = Field(default_factory=lambda: int(
         os.getenv("METRICS_PORT", "9090")))
+    # Optional token to protect /metrics endpoint. If set, requests must send
+    # Authorization: Bearer <token> or X-METRICS-AUTH: <token>
+    metrics_auth_token: Optional[str] = Field(
+        default_factory=lambda: read_secret('METRICS_AUTH_TOKEN') or os.getenv('METRICS_AUTH_TOKEN') or ''
+    )
     enable_json_logging: bool = Field(
         default_factory=lambda: os.getenv(
             "ENABLE_JSON_LOGGING", "false").lower() == "true"
