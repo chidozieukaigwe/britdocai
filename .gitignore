@@ -234,3 +234,4 @@ test-results/
 test-reports/
 /tmp/test_uploads/
 /tmp/test_output/
+monitoring/prometheus/secrets/metrics_bearer_token

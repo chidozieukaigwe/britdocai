@@ -1,0 +1,40 @@
+name: Provision Prometheus for Deployment
+
+on:
+  workflow_dispatch:
+  deployment:
+    types: [created]
+
+jobs:
+  provision:
+    name: Provision Prometheus (writes token & starts)
+    # NOTE: This job expects a runner that can run Docker (self-hosted or properly configured hosted runner).
+    runs-on: self-hosted
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Write Prometheus metrics bearer token
+        run: |
+          mkdir -p monitoring/prometheus/secrets
+          printf "%s" "${{ secrets.METRICS_AUTH_TOKEN }}" > monitoring/prometheus/secrets/metrics_bearer_token
+          chmod 600 monitoring/prometheus/secrets/metrics_bearer_token
+        env:
+          METRICS_AUTH_TOKEN: ${{ secrets.METRICS_AUTH_TOKEN }}
+
+      - name: Start Prometheus (docker-compose)
+        run: |
+          docker-compose -f docker-compose.monitoring.yml pull || true
+          docker-compose -f docker-compose.monitoring.yml up -d --remove-orphans
+
+      - name: Wait for Prometheus ready
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:9090/-/ready >/dev/null 2>&1; then
+              echo "Prometheus ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Prometheus did not become ready" >&2
+          exit 1
