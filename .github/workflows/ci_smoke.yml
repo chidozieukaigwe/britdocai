@@ -1,0 +1,28 @@
+name: CI Smoke — Health & Metrics
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: 'API base URL (e.g., https://staging.example.com)'
+        required: true
+      metrics_token:
+        description: 'METRICS_AUTH_TOKEN to use for scraping /metrics'
+        required: false
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Make script executable
+        run: chmod +x ./scripts/ci_smoke_check.sh
+
+      - name: Run CI smoke checks
+        env:
+          API_URL: ${{ github.event.inputs.api_url }}
+          METRICS_AUTH_TOKEN: ${{ github.event.inputs.metrics_token }}
+        run: |
+          ./scripts/ci_smoke_check.sh
