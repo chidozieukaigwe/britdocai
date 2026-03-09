@@ -68,7 +68,7 @@ test-e2e: build test-up
 
 # Complete true e2e test workflow (opt-in strict e2e)
 .PHONY: test-true-e2e
-test-true-e2e: build test-up
+test-true-e2e: clean-test build test-up
 	@echo "=== Running TRUE_E2E_ONLY tests with Python 3.11 ==="
 	docker-compose -f docker-compose.test.yml run --rm \
 		-e TRUE_E2E_ONLY=true \
@@ -142,6 +142,10 @@ test-status:
 clean:
 	docker-compose -f docker-compose.test.yml down -v
 	docker system prune -f --volumes
+
+.PHONY: clean-test
+clean-test:
+	docker-compose -f docker-compose.test.yml down -v
 
 # === ALIASES (for backward compatibility) ===
 docker-test-build: build
