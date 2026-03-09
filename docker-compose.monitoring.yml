@@ -16,6 +16,16 @@ services:
       - '--storage.tsdb.path=/prometheus'
     networks:
       - ocr-test-network
+  alertmanager:
+    image: prom/alertmanager:latest
+    container_name: alertmanager
+    restart: unless-stopped
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports:
+      - "9093:9093"
+    networks:
+      - ocr-test-network
 
 networks:
   ocr-test-network:

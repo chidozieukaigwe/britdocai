@@ -5,6 +5,11 @@ global:
 rule_files:
   - 'rules/*.yml'
 
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
 scrape_configs:
   # Scrape the application metrics endpoint. Mount a bearer token file into Prometheus
   # at /etc/prometheus/secrets/metrics_bearer_token containing the value of METRICS_AUTH_TOKEN.
