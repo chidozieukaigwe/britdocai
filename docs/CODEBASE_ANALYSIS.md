@@ -64,7 +64,7 @@
 
 **Monitoring:**
 - Sentry - error tracking
-- Prometheus - metrics collection
+- Metrics collector + BetterStack - metrics collection and alerting
 
 ---
 
@@ -463,7 +463,7 @@ britdocai/
 
 4. **Monitoring**
    - Sentry for error tracking
-   - Prometheus metrics
+   - Metrics (OpenMetrics-compatible)
    - Health check endpoints
    - Structured logging
 

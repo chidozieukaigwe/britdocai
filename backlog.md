@@ -180,13 +180,13 @@ Below are small, reviewable PRs that address the high-priority CI/CD production 
 
 These PRs are intentionally small and focused so they can be reviewed and landed incrementally. After landing the secrets migration and runner provisioning PRs, run a controlled non-dry migration and register the runner to validate `true-e2e` runs end-to-end.
 
-## Observability — Metrics Dashboard (Prometheus + Grafana)
+## Observability — Metrics Dashboard (BetterStack + Grafana)
 
 Goal: provide a lightweight, repeatable observability stack and dashboards that surface critical auth, billing, and pipeline health metrics. Prefer declarative dashboards (JSON) stored in the repo so they can be provisioned automatically in CI/CD or via Terraform/Helm.
 
 Core deliverables:
 
-- **Prometheus server**: scrape `/metrics` from the API and any other services (celery exporter, custom exporters). Provide a `prometheus.yml` (scrape_configs) and a small `docker-compose` service for local/staging runs.
+- **Collector + Metrics Backend**: run a lightweight collector (Vector) to scrape `/metrics` from the API and forward to a managed metrics backend (BetterStack). Provide example collector config and a small `docker-compose` service for local/staging runs.
 - **Grafana**: provision dashboards and an alerting channel. Store dashboard JSON in `deploy/grafana/dashboards/` and a provisioning file to auto-load dashboards on container start.
 - **Dashboards**: create focused panels and alerts for:
   - `auth_requests_total{outcome}` (success/failure) and rate heatmap
@@ -203,10 +203,10 @@ Core deliverables:
 
 Actionable tasks (backlog items):
 
-- Add `deploy/observability/prometheus.yml` and `deploy/observability/docker-compose.prometheus.yml` (scrape `http://test-api:8000/metrics` for test/dev). — not-started
+- Add `deploy/observability/collector.yml` and `deploy/observability/docker-compose.collector.yml` (run Vector or similar to scrape `http://test-api:8000/metrics` for test/dev). — not-started
 - Add `deploy/grafana/provisioning` and example dashboards for auth and pipeline. — not-started
-- Add recording rules for latency buckets and a small `prometheus/rules.yml`. — not-started
-- Add CI job to validate provisioning of dashboards and a smoke check that queries Prometheus for key metrics after deploy. — not-started
+- Add recording rules for latency buckets and a small `recording_rules.yml`. — not-started
+- Add CI job to validate provisioning of dashboards and a smoke check that queries the metrics backend (BetterStack or similar) for key metrics after deploy. — not-started
 - Add documentation and runbooks for alert triage and SLO definition (p50/p95 target for token creation, auth success rate SLO). — not-started
 
 Finalizing in-app observability (what to complete in app):
@@ -236,7 +236,7 @@ Purpose: ship the absolute minimum required to operate safely in production and 
 
 Minimum required items (P0):
 
-- **Expose `/metrics` reliably in production** and ensure it's reachable only on the internal network or behind auth/ACLs. This must include the default Prometheus text format.
+ - **Expose `/metrics` reliably in production** and ensure it's reachable only on the internal network or behind auth/ACLs. Use OpenMetrics/text format so collectors can scrape it.
 - **Register a small set of critical metrics** in the app at bootstrap:
   - `auth_requests_total{outcome}` (success|failure)
   - `auth_token_creation_seconds` histogram (with sensible buckets)
@@ -253,5 +253,5 @@ Minimum required items (P0):
 
 Notes:
 
-- Implement these metrics and Sentry integration in app code first; once stable, scaffold Prometheus scraping and Grafana dashboards (dev/staging) to visualize them.
+- Implement these metrics and Sentry integration in app code first; once stable, scaffold a collector and Grafana dashboards (dev/staging) to visualize them.
 - Keep dashboards and alert rules declarative in the repo so they can be reviewed and provisioned by automation.

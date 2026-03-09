@@ -130,7 +130,7 @@ BritDocAI is a **multi-tenant SaaS platform** with:
 | **Authentication** | JWT (Python-Jose) | Secure API access |
 | **Encryption** | AES-256 (cryptography) | Data encryption |
 | **Virus Scanning** | ClamAV | File security |
-| **Monitoring** | Sentry, Prometheus | Error tracking, metrics |
+| **Monitoring** | Sentry, BetterStack (metrics) | Error tracking, metrics |
 | **Containerization** | Docker, Docker Compose | Deployment |
 
 ### Project Structure

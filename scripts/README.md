@@ -7,31 +7,26 @@ API_BASE=http://localhost:8000 INVOICE_NUMBER=INV-12345 python3 scripts/stripe_w
 
 This posts a permissive invoice.payment_succeeded payload to the webhook endpoint and polls the invoices endpoint until it sees the invoice reach status 'paid' (configurable via EXPECTED_STATUS env var). Intended for local/CI verification when STRIPE_WEBHOOK_SECRET is not set.
 
-Provisioning & metrics token
----------------------------
+Metrics ingestion (BetterStack)
+------------------------------
 
-For information on rotating and provisioning the `METRICS_AUTH_TOKEN` used by Prometheus, see
-`monitoring/prometheus/secrets/PROVISIONING.md`.
+This repository now uses a lightweight local collector (Vector) to scrape the app's
+OpenMetrics/text endpoint and forward metrics to a managed backend (BetterStack).
+For local verification and CI smoke-checks, set `BETTERSTACK_API_KEY` as a GitHub
+Environment secret or in your local `.env`, and follow the instructions in
+`monitoring/betterstack/README.md`.
 
-Quick example: write the `METRICS_AUTH_TOKEN` environment secret into the runner filesystem before
-starting Prometheus. Example GitHub Actions step:
+Example GitHub Actions snippet to expose the API key to a job (use an environment secret):
 
 ```yaml
-- name: Provision Prometheus metrics token
-  run: |
-    mkdir -p monitoring/prometheus/secrets
-    printf "%s" "$METRICS_AUTH_TOKEN" > monitoring/prometheus/secrets/metrics_bearer_token
-    chmod 600 monitoring/prometheus/secrets/metrics_bearer_token
+- name: Provide BetterStack API key
   env:
-    METRICS_AUTH_TOKEN: ${{ secrets.METRICS_AUTH_TOKEN }}
-
-# After this step you may start Prometheus on the runner or deploy the stack that mounts the file.
+    BETTERSTACK_API_KEY: ${{ secrets.BETTERSTACK_API_KEY }}
+  run: |
+    echo "BETTERSTACK_API_KEY provided to job"
 ```
 
-Local rotation helper:
-
-```bash
-./scripts/rotate_metrics_token.sh
-```
+See `monitoring/betterstack/README.md` for how to run the local Vector collector and the
+`scripts/betterstack_check.sh` helper for verifying ingestion.
 
 ```

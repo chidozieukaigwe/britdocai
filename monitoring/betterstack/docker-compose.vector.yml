@@ -1,0 +1,22 @@
+version: '3.8'
+services:
+  vector:
+    image: timberio/vector:latest
+    container_name: vector
+    restart: unless-stopped
+    volumes:
+      - ./monitoring/betterstack/vector.toml:/etc/vector/vector.toml:ro
+    environment:
+      - BETTERSTACK_API_KEY
+    networks:
+      - ocr-test-network
+
+networks:
+  ocr-test-network:
+    external: true
+
+# Why run Vector alongside test-api?
+# - Local/staging: running a small collector next to the app allows scraping Prometheus-format
+#   metrics locally and forwarding them to BetterStack without exposing `/metrics` publicly.
+# - It replaces the Prometheus server for simple setups and keeps the integration lightweight
+#   for a solo developer.

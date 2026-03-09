@@ -39,9 +39,10 @@ curl -X POST http://<api-host>/api/v1/business/internal/subscription/metadata/ma
   -d '{"user_id":"user-123","max_pages_per_document":5}'
 ```
 
+
 ## Metrics
 
-Prometheus metrics were added to measure gating activity:
+Application metrics were added to measure gating activity (exposed on `/metrics`):
 
 - `feature_gating_block_total{reason, tier}` (counter): incremented each time a document is blocked.
 - `feature_gating_block_created{reason, tier}` (gauge): used for timestamping/last-created metric in tests.
