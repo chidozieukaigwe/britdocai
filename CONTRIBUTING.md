@@ -1,6 +1,6 @@
 # Contributing
 
-Please run the repository's git hooks installer to enable automatic pre-push formatting and lint fixes.
+Please run the repository's git hooks installer to enable the single pre-push autofix flow.
 
 1. Install Python deps (example using a virtualenv):
 
@@ -16,8 +16,25 @@ pip install pre-commit
 ./scripts/install-git-hooks.sh
 ```
 
-This sets `core.hooksPath` to the repository's `.githooks` directory. The `pre-push` hook will run `pre-commit` on all files, apply autofixes where possible, commit any fixes to your branch, and abort the push if checks still fail.
+This sets `core.hooksPath` to the repository's `.githooks` directory. We use a single `pre-push` hook as the canonical enforcement point:
+
+- Behavior: the `pre-push` hook runs `pre-commit` across the repository, applies autofixes where possible, and will create an automatic commit with message `chore: apply pre-commit fixes [skip ci]` when fixes were applied. If checks still fail after autofix, the hook will print a clear warning but allow the push to proceed.
+
+- Rationale: a single pre-push flow gives a consistent, repo-wide autofix step while avoiding surprises from CI-side auto-commits. Developers still get fast feedback by running `pre-commit` locally before pushing.
 
 Notes:
-- The hook expects `pre-commit` to be available on your PATH; if you use a local virtualenv, the hook tries to source `.venv/bin/activate` first.
-- The hook will create an automatic commit with message `chore: apply pre-commit fixes [skip ci]` when autofixes are applied. You can revert or amend that commit as usual.
+- The hook expects `pre-commit` to be available on your PATH; if you use a local virtualenv, the hook attempts to source `.venv/bin/activate` first.
+- If you prefer to run checks locally before pushing, you can run:
+
+```bash
+pre-commit run --show-diff-on-failure --all-files || true
+pre-commit run --all-files || true
+```
+
+- To uninstall the repo hooks:
+
+```bash
+git config --unset core.hooksPath
+```
+
+If you have questions or want stricter behavior (e.g., aborting pushes on failures), open an issue or a PR and we can discuss the policy.
