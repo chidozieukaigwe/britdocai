@@ -3,8 +3,8 @@
 Summary
 
 - The codebase already contains starter integrations:
-   - `MonitoringInitializer` in `src/ocr_engine/config/app_bootstrap/initializers/monitoring.py` initializes Sentry (`sentry_sdk.init`) and imports the metrics client and application metrics modules.
-   - `app/main.py` exposes a `/metrics` endpoint using the metrics client when metrics are enabled.
+  - `MonitoringInitializer` in `src/ocr_engine/config/app_bootstrap/initializers/monitoring.py` initializes Sentry (`sentry_sdk.init`) and imports the metrics client and application metrics modules.
+  - `app/main.py` exposes a `/metrics` endpoint using the metrics client when metrics are enabled.
   - Application-level metrics exist in `src/ocr_engine/metrics/` (example: `feature_gating.py`) and are referenced across code (e.g., `feature_gating_block_total`).
   - `SENTRY_DSN` and related config live in `src/ocr_engine/config/factory.py` and are read from environment or repository secrets.
   - Tests include an e2e metrics test at `tests/e2e/monitoring/test_feature_gating_metrics_e2e.py` that validates `/metrics` increments.
@@ -12,10 +12,10 @@ Summary
 Goals
 
 - Provide reliable error tracking (Sentry) with appropriate sampling and release/environment metadata.
- - Expose application metrics (OpenMetrics/text) for key behaviors and system health; provide dashboards for critical billing/webhook observability.
- - Add focused instrumentation at high-value points with minimal noise and measurable SLOs.
+- Expose application metrics (OpenMetrics/text) for key behaviors and system health; provide dashboards for critical billing/webhook observability.
+- Add focused instrumentation at high-value points with minimal noise and measurable SLOs.
 - Ensure test coverage for metrics and a smoke path for Sentry.
- - Provide local run/development experience to view metrics UI (collector + Grafana optionally).
+- Provide local run/development experience to view metrics UI (collector + Grafana optionally).
 
 Where Sentry & metrics are injected (initial starting points)
 
@@ -24,10 +24,21 @@ Where Sentry & metrics are injected (initial starting points)
   - `MonitoringConfig.sentry_dsn` in `src/ocr_engine/config/factory.py` controls availability.
   - Modules sometimes directly import `sentry_sdk` for scoped events (e.g., `ocr_cleaner.py` uses `sentry_sdk.push_scope()` and `capture_message`).
 
- - Metrics:
-    - `MonitoringInitializer._setup_metrics()` imports the metrics client library and application metric modules (which register Counters/Gauges on import).
-    - `app/main.py` exposes `/metrics` using the metrics client when `enable_metrics` is true.
-    - Example metrics live at `src/ocr_engine/metrics/*` and are referenced in application code (e.g., `feature_gating_block_total`).
+- Metrics:
+  - `MonitoringInitializer._setup_metrics()` imports the metrics client library and application metric modules (which register Counters/Gauges on import).
+  - `app/main.py` exposes `/metrics` using the metrics client when `enable_metrics` is true.
+  - Example metrics live at `src/ocr_engine/metrics/*` and are referenced in application code (e.g., `feature_gating_block_total`).
+
+BetterStack integration — current state
+
+- The project now pushes Prometheus-format metrics directly to BetterStack (ingest) for hosted metric storage and alerting. The repository contains two helper utilities under `monitoring/betterstack/`:
+  - `monitoring/betterstack/find_sources.py` — helper that queries the BetterStack Telemetry API to discover push-capable sources and extract metadata (source id, host). Do not use telemetry management endpoints to create or modify production sources from local helpers.
+  - `monitoring/betterstack/local_vector_push.py` — a lightweight Python helper that scrapes the app `/metrics` endpoint and POSTs the Prometheus text to a configured BetterStack ingest source. It validates that a source token is provided and will refuse to call management API endpoints.
+
+- Notes:
+  - Keep source tokens and `BETTERSTACK_API_KEY` in environment/secret stores only — do not commit them to Git.
+  - The recommended local flow is to discover an existing push source with `find_sources.py`, then use `local_vector_push.py` (or reintroduce a Vector config if you need Vector-specific features).
+  - Successful pushes return HTTP 202 from BetterStack. If you receive 401/403, verify the source token, host, and that you are using the ingest endpoint (not telemetry management API).
 
 Plan: where/how to inject (implementation roadmap)
 
@@ -69,6 +80,47 @@ Plan: where/how to inject (implementation roadmap)
 7. Local collector / UI
    - Add a docker-compose service to run a local collector (Vector) and optionally Grafana for local exploration. Provide a minimal collector config to scrape `http://host.docker.internal:port/metrics` or target container by service name and forward to BetterStack in staging.
    - Document how to run the local collector and view dashboards in BetterStack or Grafana.
+
+Local push example (Python helper)
+
+If you prefer not to run Vector locally, the repository includes a lightweight Python helper that scrapes the app `/metrics` endpoint and POSTs the Prometheus text directly to a BetterStack ingest source: `monitoring/betterstack/local_vector_push.py`.
+
+Example environment variables (do not commit these to Git):
+
+```
+# BetterStack ingest endpoint (host-specific; discovered via find_sources.py)
+BETTERSTACK_LOCAL_INGEST_URL=https://<your-source-host>.betterstackdata.com/api/v1/ingest/prometheus
+# Source token for the push-capable source (keep secret)
+BETTERSTACK_LOCAL_SOURCE_TOKEN=<your-source-token>
+# (Optional) Telemetry management API key for discovery only (keep secret)
+BETTERSTACK_API_KEY=<your-telemetry-api-key>
+# Metrics endpoint to scrape from the running app
+METRICS_URL=http://host.docker.internal:8000/metrics
+# If your metrics endpoint requires an auth header
+METRICS_AUTH_TOKEN=changeme_metrics_token
+```
+
+Discover a push-capable source (safe read-only operation):
+
+```
+python monitoring/betterstack/find_sources.py --api-key "$BETTERSTACK_API_KEY"
+```
+
+Push metrics to BetterStack using the helper:
+
+```
+python monitoring/betterstack/local_vector_push.py \
+  --metrics-url "$METRICS_URL" \
+  --ingest-url "$BETTERSTACK_LOCAL_INGEST_URL" \
+  --source-token "$BETTERSTACK_LOCAL_SOURCE_TOKEN" \
+  --metrics-auth-token "$METRICS_AUTH_TOKEN"
+```
+
+Expected outcome and troubleshooting:
+
+- A successful push returns HTTP 202. If you receive 401/403, verify the `BETTERSTACK_LOCAL_SOURCE_TOKEN` and that the `BETTERSTACK_LOCAL_INGEST_URL` is an ingest endpoint (not a telemetry management URL).
+- The helper explicitly refuses to create or modify sources via management endpoints — use `find_sources.py` plus an existing source token to avoid accidental changes.
+- If you need Vector features (parsing/transforms), reintroduce an approved `vector.toml` and run Vector in Docker compose, but prefer the helper for quick local validation.
 
 8. Dashboards & Alerts
    - Create Grafana dashboards (or provide JSON templates) for:
