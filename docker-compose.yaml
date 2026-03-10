@@ -10,7 +10,7 @@ services:
         PYTHON_VERSION: 3.9
     container_name: ocr-api
     ports:
-      - "${API_PORT:-8000}:8000"
+      - "${API_PORT:-8000}:8080"
     env_file:
       - .env
     environment:
@@ -35,7 +35,9 @@ services:
         condition: service_started
     networks:
       - ocr-network
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload --reload-dir /app
+    # Run uvicorn with reload, but limit watched directories to application code
+    # to avoid triggering reloads when editing monitoring or tooling scripts.
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload --reload-dir /app/app --reload-dir /app/src
     healthcheck:
       test: ["CMD", "python", "-c", "import sys; import requests; r = requests.get('http://localhost:8000/health', timeout=5); sys.exit(0 if r.status_code == 200 else 1)"]
       interval: 30s

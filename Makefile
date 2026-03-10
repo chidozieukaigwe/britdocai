@@ -154,3 +154,12 @@ docker-test-unit-compatibility: test-compatibility
 docker-test-unit: test-unit
 docker-test-all: test-all
 docker-test-clean: clean
+
+# === LOCAL DEV: Push metrics to BetterStack (local only) ===
+.PHONY: push-metrics-local
+push-metrics-local:
+	@echo "Running local metrics push using monitoring/betterstack/local_vector_push.py"
+	@INGEST_HOST=$$(sed -n 's/^BETTERSTACK_LOCAL_INGEST_HOST=//p' .env) \
+	INGEST_TOKEN=$$(sed -n 's/^BETTERSTACK_LOCAL_SOURCE_TOKEN=//p' .env) \
+	METRICS_AUTH_TOKEN=$$(sed -n 's/^METRICS_AUTH_TOKEN=//p' .env) \
+	/Users/chido/Desktop/britdocai/.venv/bin/python monitoring/betterstack/local_vector_push.py --metrics-url http://localhost:8000/metrics --ingest-host "$${INGEST_HOST}" --source-token "$${INGEST_TOKEN}"
