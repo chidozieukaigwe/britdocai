@@ -6,22 +6,22 @@
     {
       "type": "timeseries",
       "title": "Invoices Created (1h)",
-      "query": "sum(rate(invoices_created_total[1h]))"
+      "query": "sum(rate(invoice_created_total[1h]))"
     },
     {
       "type": "timeseries",
-      "title": "Payment Success Rate (5m)",
-      "query": "sum(rate(payment_success_total[5m])) / ignoring(status) group_left() sum(rate(payment_attempt_total[5m]))"
+      "title": "Payment Attempts by Outcome (5m)",
+      "query": "sum by (outcome) (rate(payment_attempts_total[5m]))"
     },
     {
       "type": "timeseries",
-      "title": "Payment Failures (5m)",
-      "query": "sum(rate(payment_failure_total[5m]))"
+      "title": "Payment Failure Rate (5m)",
+      "query": "sum(rate(payment_attempts_total{outcome=\"failure\"}[5m])) / sum(rate(payment_attempts_total[5m]))"
     },
     {
       "type": "single_stat",
-      "title": "Outstanding Invoices",
-      "query": "invoices_outstanding_total"
+      "title": "Invoices Created - Total",
+      "query": "invoice_created_total"
     }
   ]
 }
