@@ -28,9 +28,9 @@ fi
 
 # Run checks again to ensure nothing remains
 if ! pre-commit run --all-files; then
-  echo "[pre-push] pre-commit checks failed after autofix. WARNING: continuing push (hook temporarily relaxed)." >&2
-else
-  echo "[pre-push] pre-commit checks passed."
+  echo "[pre-push] pre-commit checks failed after autofix. Aborting push."
+  exit 1
 fi
 
+echo "[pre-push] pre-commit checks passed."
 exit 0
