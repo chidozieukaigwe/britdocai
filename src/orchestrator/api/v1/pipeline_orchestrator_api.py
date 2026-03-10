@@ -232,6 +232,10 @@ async def process_invoice(
                 # `ocr_engine.metrics.sentry_metrics` is respected.
                 from ocr_engine.metrics import sentry_metrics as _s_metrics
 
+                logger.info(
+                    f"Emitting feature gating metric (pre-upload): tier={tier} reason=page_count_exceeds_tier_limit"
+                )
+
                 if _s_metrics:
                     _s_metrics.inc_feature_gating_block(
                         tier=tier, reason="page_count_exceeds_tier_limit"
