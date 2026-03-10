@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "[pre-commit hook] running staged-file pre-commit checks..."
+
+# Try to source local venv if present
+if [ -f .venv/bin/activate ]; then
+  # shellcheck disable=SC1091
+  source .venv/bin/activate
+fi
+
+if ! command -v pre-commit >/dev/null 2>&1; then
+  echo "pre-commit not found. Install with: pip install pre-commit" >&2
+  exit 1
+fi
+
+# Get staged files (Added, Copied, Modified)
+files=$(git diff --cached --name-only --diff-filter=ACM)
+if [ -z "${files}" ]; then
+  echo "[pre-commit hook] no staged files to check"
+  exit 0
+fi
+
+echo "[pre-commit hook] staged files:"
+echo "$files"
+
+# Run pre-commit on staged files
+pre-commit run --files $files
+exit $?
