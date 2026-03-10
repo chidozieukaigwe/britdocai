@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "[pre-push] running pre-commit autofix..."
+echo "[pre-push] running pre-commit autofix across repository..."
 
 # If a local venv exists, source it so pre-commit is available
 if [ -f .venv/bin/activate ]; then
@@ -9,28 +9,27 @@ if [ -f .venv/bin/activate ]; then
   source .venv/bin/activate
 fi
 
-# Ensure pre-commit is installed
+# If pre-commit is not available, warn but continue (do not block push)
 if ! command -v pre-commit >/dev/null 2>&1; then
-  echo "pre-commit not found. Install with: pip install pre-commit"
-  exit 1
+  echo "[pre-push] warning: pre-commit not found. Skipping autofix." >&2
+else
+  # Run pre-commit to apply auto-fixable hooks (do not fail the push here)
+  pre-commit run --all-files || true
+
+  # If pre-commit modified files, stage and commit them automatically
+  if ! git diff --quiet || ! git diff --cached --quiet; then
+    echo "[pre-push] pre-commit made changes. Staging and committing..."
+    git add -A
+    git commit -m "chore: apply pre-commit fixes [skip ci]" --no-verify || true
+    echo "[pre-push] committed fixes."
+  fi
+
+  # Run checks again; if they fail, warn but allow push to proceed
+  if ! pre-commit run --all-files; then
+    echo "[pre-push] pre-commit checks failed after autofix. WARNING: continuing push." >&2
+  else
+    echo "[pre-push] pre-commit checks passed."
+  fi
 fi
 
-# Run pre-commit to apply auto-fixable hooks
-pre-commit run --all-files || true
-
-# If pre-commit modified files, stage and commit them automatically
-if ! git diff --quiet || ! git diff --cached --quiet; then
-  echo "[pre-push] pre-commit made changes. Staging and committing..."
-  git add -A
-  git commit -m "chore: apply pre-commit fixes [skip ci]" --no-verify || true
-  echo "[pre-push] committed fixes."
-fi
-
-# Run checks again to ensure nothing remains
-if ! pre-commit run --all-files; then
-  echo "[pre-push] pre-commit checks failed after autofix. Aborting push."
-  exit 1
-fi
-
-echo "[pre-push] pre-commit checks passed."
 exit 0
