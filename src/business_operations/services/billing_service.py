@@ -519,15 +519,15 @@ class BillingService:
                 {"_id": invoice_doc["_id"]}, {"$push": {"payment_attempts": attempt}}
             )
 
-            # Payment attempt metric
+            # Payment attempt metric (use sentry wrapper)
             try:
-                if payment_attempts_total:
-                    payment_attempts_total.labels(
+                if sentry_metrics:
+                    sentry_metrics.inc_payment_attempts_total(
                         outcome=("success" if attempt["success"] else "failure")
-                    ).inc()
+                    )
             except Exception:
                 logger.debug(
-                    "Failed to increment payment_attempts_total", exc_info=True
+                    "Failed to emit payment_attempts_total", exc_info=True
                 )
 
             if attempt["success"]:

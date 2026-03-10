@@ -117,11 +117,11 @@ class AuthService:
             if not verify_password(password, user.hashed_password):
                 await self._record_failed_login(user.id, db)
                 try:
-                    if auth_requests_total:
-                        auth_requests_total.labels(outcome="failure").inc()
+                    if sentry_metrics:
+                        sentry_metrics.inc_auth_requests_total(outcome="failure")
                 except Exception:
                     logger.debug(
-                        "Failed to increment auth_requests_total", exc_info=True
+                        "Failed to emit auth_requests_total", exc_info=True
                     )
                 return None
 
