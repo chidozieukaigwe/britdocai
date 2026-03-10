@@ -182,19 +182,19 @@ def generate_monthly_invoices(
         try:
             result = loop.run_until_complete(_run())
             # Task success metric
-                try:
-                    if sentry_metrics:
-                        sentry_metrics.inc_task_success_total(
-                            task_name="generate_monthly_invoices"
-                        )
-                        sentry_metrics.record_task_duration_seconds(
-                            task_name="generate_monthly_invoices", seconds=_time.time() - start
-                        )
-                except Exception:
-                    logger.debug(
-                        "Failed to update task metrics for generate_monthly_invoices",
-                        exc_info=True,
+            try:
+                if sentry_metrics:
+                    sentry_metrics.inc_task_success_total(
+                        task_name="generate_monthly_invoices"
                     )
+                    sentry_metrics.record_task_duration_seconds(
+                        task_name="generate_monthly_invoices", seconds=_time.time() - start
+                    )
+            except Exception:
+                logger.debug(
+                    "Failed to update task metrics for generate_monthly_invoices",
+                    exc_info=True,
+                )
         except Exception:
             # Task failure metric
             try:
