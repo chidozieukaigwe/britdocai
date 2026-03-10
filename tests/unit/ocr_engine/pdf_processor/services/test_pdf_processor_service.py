@@ -6,28 +6,28 @@ and comprehensive error handling.
 """
 
 import asyncio
-import tempfile
-import shutil
 import io
+import shutil
+import tempfile
 from pathlib import Path
-from unittest.mock import Mock, patch, AsyncMock, MagicMock, call
-import pytest
-import pytest_asyncio
+from unittest.mock import AsyncMock, MagicMock, Mock, call, patch
+
 import cv2
 import numpy as np
+import pytest
+import pytest_asyncio
 from PIL import Image, ImageDraw
-from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen import canvas
 
+from business_operations.models.usage_models import UsageType
 # Import the service
 from ocr_engine.pdf_processor.services.pdf_processing_service import (
-    PDFProcessingService,
-    UsageTrackingService
-)
-from business_operations.models.usage_models import UsageType
+    PDFProcessingService, UsageTrackingService)
 
 pytestmark = pytest.mark.unit
+
 
 class TestPDFProcessingService:
     """Main test class for PDFProcessingService"""
@@ -65,13 +65,13 @@ class TestPDFProcessingService:
             c.drawString(110, 615, f"Rectangle {i + 1}")
 
             # Create and add an image to the page
-            img = Image.new('RGB', (200, 100), color=(73, 109, 137))
+            img = Image.new("RGB", (200, 100), color=(73, 109, 137))
             d = ImageDraw.Draw(img)
             d.text((10, 10), f"Image {i + 1}", fill=(255, 255, 0))
 
             # Save image to bytes
             img_bytes = io.BytesIO()
-            img.save(img_bytes, format='PNG')
+            img.save(img_bytes, format="PNG")
             img_bytes.seek(0)
 
             # Add image to PDF
@@ -134,7 +134,7 @@ class TestPDFProcessingService:
         """Create a PDF that exceeds size limits."""
         pdf_path = temp_dir / "large.pdf"
         # Create large file by writing repetitive data
-        with open(pdf_path, 'wb') as f:
+        with open(pdf_path, "wb") as f:
             f.write(b"%PDF-1.4\n")
             f.write(b"%" + b"A" * 550 * 1024 * 1024)  # 550MB
         return pdf_path
@@ -149,10 +149,7 @@ class TestPDFProcessingService:
     @pytest.fixture
     def service_with_mocks(self, mock_usage_service):
         """Create service instance with mocked dependencies."""
-        return PDFProcessingService(
-            usage_service=mock_usage_service,
-            mvp_mode=False
-        )
+        return PDFProcessingService(usage_service=mock_usage_service, mvp_mode=False)
 
     @pytest.fixture
     def service_mvp_mode(self):
@@ -173,16 +170,13 @@ class TestPDFProcessingService:
         assert service.usage_service is None
 
         # Test with mvp_mode disabled
-        service = PDFProcessingService(
-            usage_service=mock_usage_service,
-            mvp_mode=False
-        )
+        service = PDFProcessingService(usage_service=mock_usage_service, mvp_mode=False)
         assert service.mvp_mode == False
 
     def test_sanitize_filename_ascii_chars(self, service_with_mocks):
         """Test how different ASCII characters are handled."""
         # Create a string with all ASCII characters 0-127
-        all_chars = ''.join(chr(i) for i in range(128))
+        all_chars = "".join(chr(i) for i in range(128))
         filename = f"test{all_chars}file.pdf"
 
         result = service_with_mocks._sanitize_filename(filename)
@@ -211,57 +205,68 @@ class TestPDFProcessingService:
         # - no spaces or special chars left
         # - result: "filewithnewline.pdf"
 
-    @pytest.mark.parametrize("filename,expected", [
-        # Control characters (removed, not replaced)
-        ("file\nwith\tnewline.pdf", "filewithnewline.pdf"),
-        ("file\rwith\fformfeed.pdf", "filewithformfeed.pdf"),
-        ("file\vwith\btab.pdf", "filewithtab.pdf"),
-        # Mixed control and regular chars
-        ("test\x00null\x01soh.pdf", "testnullsoh.pdf"),  # NULL and SOH removed
-        ("file\x7Fdel.pdf", "filedel.pdf"),  # DEL (127) removed
-        # Regular space vs control chars
-        ("file with space.pdf", "file_with_space.pdf"),  # Space → underscore
-        ("file\x20with\x20space.pdf", "file_with_space.pdf"),  # \x20 is space
-    ])
-    def test_sanitize_filename_control_chars(self, service_with_mocks, filename, expected):
+    @pytest.mark.parametrize(
+        "filename,expected",
+        [
+            # Control characters (removed, not replaced)
+            ("file\nwith\tnewline.pdf", "filewithnewline.pdf"),
+            ("file\rwith\fformfeed.pdf", "filewithformfeed.pdf"),
+            ("file\vwith\btab.pdf", "filewithtab.pdf"),
+            # Mixed control and regular chars
+            ("test\x00null\x01soh.pdf", "testnullsoh.pdf"),  # NULL and SOH removed
+            ("file\x7Fdel.pdf", "filedel.pdf"),  # DEL (127) removed
+            # Regular space vs control chars
+            ("file with space.pdf", "file_with_space.pdf"),  # Space → underscore
+            ("file\x20with\x20space.pdf", "file_with_space.pdf"),  # \x20 is space
+        ],
+    )
+    def test_sanitize_filename_control_chars(
+        self, service_with_mocks, filename, expected
+    ):
         """Test that control characters are removed, not replaced."""
         result = service_with_mocks._sanitize_filename(filename)
-        assert result == expected, f"Expected '{expected}' but got '{result}' for input '{repr(filename)}'"
+        assert (
+            result == expected
+        ), f"Expected '{expected}' but got '{result}' for input '{repr(filename)}'"
 
         # Verify no control characters in result
         for char in result:
-            assert ord(char) >= 32 and ord(char) != 127, f"Control character found in result: {ord(char)}"
+            assert (
+                ord(char) >= 32 and ord(char) != 127
+            ), f"Control character found in result: {ord(char)}"
 
-    @pytest.mark.parametrize("filename,expected", [
-        # Basic cases (no path components)
-        ("normal_file.pdf", "normal_file.pdf"),
-        ("file with spaces.pdf", "file_with_spaces.pdf"),
-        ("file$with@special#chars.pdf", "file_with_special_chars.pdf"),
-        ("", ValueError),
-        ("a" * 300, "a" * 255),
-        (None, ValueError),
-
-        # Whitespace cases
-        ("file   with   multiple   spaces.pdf", "file_with_multiple_spaces.pdf"),
-        ("  leading-trailing-spaces  .pdf", "leading-trailing-spaces_.pdf"),
-        ("file\nwith\tnewline.pdf", "filewithnewline.pdf"),  # Fixed: control chars removed
-
-        # Special characters
-        ("file?with*invalid<chars>.pdf", "file_with_invalid_chars_.pdf"),
-        ("file..with..double..dots.pdf", "file_with_double_dots.pdf"),
-        ("file|with:pipes.pdf", "file_with_pipes.pdf"),
-
-        # Edge cases
-        ("   ", "sanitized_file"),
-        ("file .pdf", "file_.pdf"),
-        (".pdf", "pdf"),
-        ("---", "sanitized_file"),
-
-        # Test the actual problematic cases from earlier failures
-        ("file with spaces.pdf", "file_with_spaces.pdf"),
-        ("file   with   multiple   spaces.pdf", "file_with_multiple_spaces.pdf"),
-        ("  leading-trailing-spaces  .pdf", "leading-trailing-spaces_.pdf"),
-    ])
+    @pytest.mark.parametrize(
+        "filename,expected",
+        [
+            # Basic cases (no path components)
+            ("normal_file.pdf", "normal_file.pdf"),
+            ("file with spaces.pdf", "file_with_spaces.pdf"),
+            ("file$with@special#chars.pdf", "file_with_special_chars.pdf"),
+            ("", ValueError),
+            ("a" * 300, "a" * 255),
+            (None, ValueError),
+            # Whitespace cases
+            ("file   with   multiple   spaces.pdf", "file_with_multiple_spaces.pdf"),
+            ("  leading-trailing-spaces  .pdf", "leading-trailing-spaces_.pdf"),
+            (
+                "file\nwith\tnewline.pdf",
+                "filewithnewline.pdf",
+            ),  # Fixed: control chars removed
+            # Special characters
+            ("file?with*invalid<chars>.pdf", "file_with_invalid_chars_.pdf"),
+            ("file..with..double..dots.pdf", "file_with_double_dots.pdf"),
+            ("file|with:pipes.pdf", "file_with_pipes.pdf"),
+            # Edge cases
+            ("   ", "sanitized_file"),
+            ("file .pdf", "file_.pdf"),
+            (".pdf", "pdf"),
+            ("---", "sanitized_file"),
+            # Test the actual problematic cases from earlier failures
+            ("file with spaces.pdf", "file_with_spaces.pdf"),
+            ("file   with   multiple   spaces.pdf", "file_with_multiple_spaces.pdf"),
+            ("  leading-trailing-spaces  .pdf", "leading-trailing-spaces_.pdf"),
+        ],
+    )
     def test_sanitize_filename_exact(self, service_with_mocks, filename, expected):
         """Test filename sanitization with exact expected values."""
         if expected == ValueError:
@@ -269,19 +274,25 @@ class TestPDFProcessingService:
                 service_with_mocks._sanitize_filename(filename)
         else:
             result = service_with_mocks._sanitize_filename(filename)
-            assert result == expected, f"Expected '{expected}' but got '{result}' for input '{repr(filename)}'"
+            assert (
+                result == expected
+            ), f"Expected '{expected}' but got '{result}' for input '{repr(filename)}'"
 
     def test_validate_valid_file(self, service_with_mocks, valid_pdf_path):
         """Test validation of valid PDF file."""
         # Should not raise any exception
         service_with_mocks._validate_file_for_processing(valid_pdf_path)
 
-    def test_validate_valid_text_only_file(self, service_with_mocks, text_only_pdf_path):
+    def test_validate_valid_text_only_file(
+        self, service_with_mocks, text_only_pdf_path
+    ):
         """Test validation of text-only PDF file."""
         # Should not raise any exception
         service_with_mocks._validate_file_for_processing(text_only_pdf_path)
 
-    def test_validate_valid_single_page_file(self, service_with_mocks, single_page_pdf_path):
+    def test_validate_valid_single_page_file(
+        self, service_with_mocks, single_page_pdf_path
+    ):
         """Test validation of single-page PDF file."""
         # Should not raise any exception
         service_with_mocks._validate_file_for_processing(single_page_pdf_path)
@@ -315,8 +326,12 @@ class TestPDFProcessingService:
         text_file.write_text("This is plain text, not a PDF")
 
         # Mock _is_likely_test_file to return False
-        with patch.object(service_with_mocks, '_is_likely_test_file', return_value=False):
-            with pytest.raises(ValueError, match="File does not contain valid PDF signature"):
+        with patch.object(
+            service_with_mocks, "_is_likely_test_file", return_value=False
+        ):
+            with pytest.raises(
+                ValueError, match="File does not contain valid PDF signature"
+            ):
                 service_with_mocks._validate_file_for_processing(text_file)
 
     def test_validate_test_file_passes(self, service_with_mocks, temp_dir):
@@ -350,7 +365,7 @@ class TestPDFProcessingService:
 
         expected_hash = "sha256 hash"  # We'll mock hashlib
 
-        with patch('hashlib.sha256') as mock_sha256:
+        with patch("hashlib.sha256") as mock_sha256:
             mock_hash = Mock()
             mock_hash.hexdigest.return_value = expected_hash
             mock_sha256.return_value = mock_hash
@@ -365,7 +380,7 @@ class TestPDFProcessingService:
         """Test memory usage retrieval when psutil is available."""
         service = PDFProcessingService()
 
-        with patch('psutil.Process') as mock_process:
+        with patch("psutil.Process") as mock_process:
             mock_memory = Mock()
             mock_memory.rss = 100 * 1024 * 1024  # 100MB
             mock_memory.vms = 200 * 1024 * 1024  # 200MB
@@ -376,7 +391,7 @@ class TestPDFProcessingService:
             mock_process.return_value = mock_process_instance
 
             # Mock virtual_memory
-            with patch('psutil.virtual_memory') as mock_virt:
+            with patch("psutil.virtual_memory") as mock_virt:
                 mock_virt.return_value.available = 500 * 1024 * 1024
 
                 result = service._get_memory_usage()
@@ -390,7 +405,7 @@ class TestPDFProcessingService:
         """Test memory usage retrieval when psutil is not installed."""
         service = PDFProcessingService()
 
-        with patch.dict('sys.modules', {'psutil': None}):
+        with patch.dict("sys.modules", {"psutil": None}):
             result = service._get_memory_usage()
             assert "error" in result
             assert "psutil not installed" in result["error"]
@@ -403,13 +418,13 @@ class TestPDFProcessingService:
         job_context = {
             "job_id": "test-job-123",
             "user_id": "user-456",
-            "original_filename": "test_document.pdf"
+            "original_filename": "test_document.pdf",
         }
 
         result = await service_with_mocks.process_pdf(
             pdf_path=valid_pdf_path,
             original_filename="test_document.pdf",
-            job_context=job_context
+            job_context=job_context,
         )
 
         # Verify result structure
@@ -436,8 +451,7 @@ class TestPDFProcessingService:
     async def test_process_text_only_pdf(self, service_with_mocks, text_only_pdf_path):
         """Test processing PDF containing only text."""
         result = await service_with_mocks.process_pdf(
-            pdf_path=text_only_pdf_path,
-            original_filename="text_only.pdf"
+            pdf_path=text_only_pdf_path, original_filename="text_only.pdf"
         )
 
         # Should have 2 pages
@@ -450,11 +464,12 @@ class TestPDFProcessingService:
             assert page_data["width"] > 0
 
     @pytest.mark.asyncio
-    async def test_process_single_page_pdf(self, service_with_mocks, single_page_pdf_path):
+    async def test_process_single_page_pdf(
+        self, service_with_mocks, single_page_pdf_path
+    ):
         """Test processing single-page PDF."""
         result = await service_with_mocks.process_pdf(
-            pdf_path=single_page_pdf_path,
-            original_filename="single_page.pdf"
+            pdf_path=single_page_pdf_path, original_filename="single_page.pdf"
         )
 
         # Should have exactly 1 page
@@ -468,8 +483,7 @@ class TestPDFProcessingService:
     async def test_process_pdf_mvp_mode(self, service_mvp_mode, valid_pdf_path):
         """Test PDF processing in MVP mode."""
         result = await service_mvp_mode.process_pdf(
-            pdf_path=valid_pdf_path,
-            original_filename="test.pdf"
+            pdf_path=valid_pdf_path, original_filename="test.pdf"
         )
 
         # MVP mode returns only images_data
@@ -481,10 +495,7 @@ class TestPDFProcessingService:
 
     @pytest.mark.asyncio
     async def test_process_pdf_with_usage_tracking(
-            self,
-            service_with_mocks,
-            valid_pdf_path,
-            mock_usage_service
+        self, service_with_mocks, valid_pdf_path, mock_usage_service
     ):
         """Test PDF processing with usage tracking."""
         job_id = "test-job-123"
@@ -494,7 +505,7 @@ class TestPDFProcessingService:
             pdf_path=valid_pdf_path,
             original_filename="test.pdf",
             job_id=job_id,
-            user_id=user_id
+            user_id=user_id,
         )
 
         # Verify usage tracking was called for each page
@@ -506,15 +517,17 @@ class TestPDFProcessingService:
 
         # Check for page processing calls
         page_calls = [
-            call for call in calls
-            if call.kwargs.get('usage_type') == UsageType.PAGE_PROCESSING
+            call
+            for call in calls
+            if call.kwargs.get("usage_type") == UsageType.PAGE_PROCESSING
         ]
         assert len(page_calls) == page_count
 
         # Check for document processing call
         doc_calls = [
-            call for call in calls
-            if call.kwargs.get('usage_type') == UsageType.DOCUMENT_PROCESSING
+            call
+            for call in calls
+            if call.kwargs.get("usage_type") == UsageType.DOCUMENT_PROCESSING
         ]
         assert len(doc_calls) == 1
 
@@ -527,50 +540,46 @@ class TestPDFProcessingService:
 
         with pytest.raises(ValueError, match="File does not exist"):
             await service_with_mocks.process_pdf(
-                pdf_path=non_existent,
-                original_filename="nonexistent.pdf"
+                pdf_path=non_existent, original_filename="nonexistent.pdf"
             )
 
     @pytest.mark.asyncio
     async def test_process_pdf_corrupted_file(
-            self,
-            service_with_mocks,
-            corrupted_pdf_path
+        self, service_with_mocks, corrupted_pdf_path
     ):
         """Test processing corrupted PDF file."""
         with pytest.raises(ValueError, match="PDF processing failed"):
             await service_with_mocks.process_pdf(
-                pdf_path=corrupted_pdf_path,
-                original_filename="corrupted.pdf"
+                pdf_path=corrupted_pdf_path, original_filename="corrupted.pdf"
             )
 
     @pytest.mark.asyncio
-    async def test_process_pdf_empty_file(
-            self,
-            service_with_mocks,
-            empty_pdf_path
-    ):
+    async def test_process_pdf_empty_file(self, service_with_mocks, empty_pdf_path):
         """Test processing empty PDF file."""
         with pytest.raises(ValueError, match="File too small"):
             await service_with_mocks.process_pdf(
-                pdf_path=empty_pdf_path,
-                original_filename="empty.pdf"
+                pdf_path=empty_pdf_path, original_filename="empty.pdf"
             )
 
     @pytest.mark.asyncio
-    async def test_process_pdf_with_pdf_processor_error(self, service_with_mocks, valid_pdf_path):
+    async def test_process_pdf_with_pdf_processor_error(
+        self, service_with_mocks, valid_pdf_path
+    ):
         """Test handling of PDF processor errors."""
-        with patch('ocr_engine.pdf_processor.services.pdf_processing_service.PDFProcessor') as mock_processor:
+        with patch(
+            "ocr_engine.pdf_processor.services.pdf_processing_service.PDFProcessor"
+        ) as mock_processor:
             mock_processor.side_effect = RuntimeError("PDF processor failed")
 
             with pytest.raises(ValueError, match="PDF processing failed"):
                 await service_with_mocks.process_pdf(
-                    pdf_path=valid_pdf_path,
-                    original_filename="test.pdf"
+                    pdf_path=valid_pdf_path, original_filename="test.pdf"
                 )
 
     @pytest.mark.asyncio
-    async def test_process_pdf_page_processing_error(self, service_with_mocks, valid_pdf_path):
+    async def test_process_pdf_page_processing_error(
+        self, service_with_mocks, valid_pdf_path
+    ):
         """Test handling of individual page processing errors."""
         # Create a mock PDF processor that fails on specific pages
         mock_images = [
@@ -582,12 +591,12 @@ class TestPDFProcessingService:
         mock_processor = Mock()
         mock_processor.process_to_images.return_value = mock_images
 
-        with patch('ocr_engine.pdf_processor.services.pdf_processing_service.PDFProcessor',
-                   return_value=mock_processor):
+        with patch(
+            "ocr_engine.pdf_processor.services.pdf_processing_service.PDFProcessor",
+            return_value=mock_processor,
+        ):
             result = await service_with_mocks._process_pdf_to_images(
-                pdf_path=valid_pdf_path,
-                job_id="test-job",
-                user_id="test-user"
+                pdf_path=valid_pdf_path, job_id="test-job", user_id="test-user"
             )
 
             # Should process successfully but log failures
@@ -600,7 +609,7 @@ class TestPDFProcessingService:
     @pytest.mark.asyncio
     async def test_memory_usage_monitoring(self, service_with_mocks, valid_pdf_path):
         """Test memory usage monitoring during processing."""
-        with patch.object(service_with_mocks, '_get_memory_usage') as mock_memory:
+        with patch.object(service_with_mocks, "_get_memory_usage") as mock_memory:
             # Mock increasing memory usage
             mock_memory.side_effect = [
                 {"rss_mb": 100, "percent": 10},  # Start
@@ -609,8 +618,7 @@ class TestPDFProcessingService:
             ]
 
             result = await service_with_mocks._process_pdf_to_images(
-                pdf_path=valid_pdf_path,
-                job_id="test-job"
+                pdf_path=valid_pdf_path, job_id="test-job"
             )
 
             # Memory monitoring should be called multiple times
@@ -633,8 +641,7 @@ class TestPDFProcessingService:
         c.save()
 
         result = await service_with_mocks._process_pdf_to_images(
-            pdf_path=pdf_path,
-            job_id="large-pdf-job"
+            pdf_path=pdf_path, job_id="large-pdf-job"
         )
 
         assert result["processing_stats"]["total_pages"] == 20
@@ -643,15 +650,16 @@ class TestPDFProcessingService:
     # ==================== EDGE CASE TESTS ====================
 
     @pytest.mark.asyncio
-    async def test_pdf_with_special_characters_filename(self, service_with_mocks, valid_pdf_path):
+    async def test_pdf_with_special_characters_filename(
+        self, service_with_mocks, valid_pdf_path
+    ):
         """Test processing PDF with special characters in filename."""
         # Create a copy with special character name
         special_path = valid_pdf_path.parent / "test file with $pecial @chars.pdf"
         shutil.copy(valid_pdf_path, special_path)
 
         result = await service_with_mocks.process_pdf(
-            pdf_path=special_path,
-            original_filename="test file with $pecial @chars.pdf"
+            pdf_path=special_path, original_filename="test file with $pecial @chars.pdf"
         )
 
         assert len(result["images_data"]) == 3
@@ -662,8 +670,7 @@ class TestPDFProcessingService:
 
         async def process_one():
             return await service_with_mocks.process_pdf(
-                pdf_path=valid_pdf_path,
-                original_filename="concurrent_test.pdf"
+                pdf_path=valid_pdf_path, original_filename="concurrent_test.pdf"
             )
 
         # Process 3 PDFs concurrently
@@ -696,8 +703,7 @@ class TestPDFProcessingService:
         c.save()
 
         result = await service_with_mocks.process_pdf(
-            pdf_path=pdf_path,
-            original_filename="mixed_sizes.pdf"
+            pdf_path=pdf_path, original_filename="mixed_sizes.pdf"
         )
 
         assert len(result["images_data"]) == 3
@@ -708,7 +714,9 @@ class TestPDFProcessingService:
     # ==================== MOCK-BASED TESTS ====================
 
     @pytest.mark.asyncio
-    async def test_track_page_usage_called(self, service_with_mocks, mock_usage_service):
+    async def test_track_page_usage_called(
+        self, service_with_mocks, mock_usage_service
+    ):
         """Test that page usage tracking is called correctly."""
         user_id = "test-user"
         job_id = "test-job"
@@ -724,8 +732,8 @@ class TestPDFProcessingService:
             metadata={
                 "page_number": page_num,
                 "job_id": job_id,
-                "processing_stage": "pdf_extraction"
-            }
+                "processing_stage": "pdf_extraction",
+            },
         )
 
     @pytest.mark.asyncio
@@ -737,7 +745,9 @@ class TestPDFProcessingService:
         await service._track_page_usage("user", "job", 1)
 
     @pytest.mark.asyncio
-    async def test_track_page_usage_service_error(self, service_with_mocks, mock_usage_service):
+    async def test_track_page_usage_service_error(
+        self, service_with_mocks, mock_usage_service
+    ):
         """Test page usage tracking when service raises an error."""
         mock_usage_service.track_usage.side_effect = Exception("Tracking failed")
 
@@ -745,7 +755,9 @@ class TestPDFProcessingService:
         await service_with_mocks._track_page_usage("user", "job", 1)
 
     @pytest.mark.asyncio
-    async def test_track_document_usage_called(self, service_with_mocks, mock_usage_service):
+    async def test_track_document_usage_called(
+        self, service_with_mocks, mock_usage_service
+    ):
         """Test that document usage tracking is called correctly."""
         user_id = "test-user"
         job_id = "test-job"
@@ -761,8 +773,8 @@ class TestPDFProcessingService:
             metadata={
                 "total_pages": total_pages,
                 "job_id": job_id,
-                "processing_stage": "pdf_extraction_complete"
-            }
+                "processing_stage": "pdf_extraction_complete",
+            },
         )
 
 

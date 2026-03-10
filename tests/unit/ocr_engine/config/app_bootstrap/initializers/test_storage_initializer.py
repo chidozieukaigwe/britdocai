@@ -11,16 +11,20 @@ Tests cover:
 6. Health checks and shutdown procedures
 7. Integration with infrastructure registry
 """
-import pytest
 import asyncio
-from unittest.mock import Mock, patch, MagicMock, call
 import logging
-from botocore.exceptions import ClientError, NoCredentialsError, EndpointConnectionError
+from unittest.mock import MagicMock, Mock, call, patch
 
-from ocr_engine.config.app_bootstrap.initializers.storage import StorageInitializer
+import pytest
+from botocore.exceptions import (ClientError, EndpointConnectionError,
+                                 NoCredentialsError)
+
+from ocr_engine.config.app_bootstrap.initializers.storage import \
+    StorageInitializer
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
 
 pytestmark = pytest.mark.unit
+
 
 class TestStorageInitializer:
     """Test suite for StorageInitializer"""
@@ -76,7 +80,9 @@ class TestStorageInitializer:
             initializer = StorageInitializer(config=mock_aws_config)
 
             # Properly patch boto3.client and capture the mock
-            with patch('ocr_engine.config.app_bootstrap.initializers.storage.boto3.client') as mock_boto3_client:
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.storage.boto3.client"
+            ) as mock_boto3_client:
                 mock_boto3_client.return_value = mock_s3_client
 
                 # Mock head_bucket to succeed (bucket exists)
@@ -96,23 +102,32 @@ class TestStorageInitializer:
             config_in_registry = infrastructure_registry.get("storage_config")
             assert config_in_registry["bucket_name"] == mock_aws_config.bucket_name
             assert config_in_registry["provider"] == "aws"
-            assert config_in_registry["max_file_size_mb"] == mock_aws_config.max_file_size_mb
+            assert (
+                config_in_registry["max_file_size_mb"]
+                == mock_aws_config.max_file_size_mb
+            )
 
             # Verify boto3.client was called with correct AWS parameters
             mock_boto3_client.assert_called_once_with(
-                's3',
+                "s3",
                 aws_access_key_id=mock_aws_config.access_key_id,
                 aws_secret_access_key=mock_aws_config.secret_access_key,
                 region_name=mock_aws_config.region,
-                config=mock_boto3_client.call_args[1]['config']  # Verify config object present
+                config=mock_boto3_client.call_args[1][
+                    "config"
+                ],  # Verify config object present
             )
 
         @pytest.mark.asyncio
-        async def test_initialize_local_s3_success(self, mock_local_config, mock_s3_client):
+        async def test_initialize_local_s3_success(
+            self, mock_local_config, mock_s3_client
+        ):
             """Test successful Local S3 (MinIO) initialization"""
             initializer = StorageInitializer(config=mock_local_config)
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.storage.boto3.client') as mock_boto3_client:
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.storage.boto3.client"
+            ) as mock_boto3_client:
                 mock_boto3_client.return_value = mock_s3_client
 
                 mock_s3_client.head_bucket.return_value = {}
@@ -127,11 +142,11 @@ class TestStorageInitializer:
 
             # Verify boto3.client was called with local endpoint
             mock_boto3_client.assert_called_once_with(
-                's3',
+                "s3",
                 endpoint_url=mock_local_config.endpoint_url,
                 aws_access_key_id=mock_local_config.access_key_id,
                 aws_secret_access_key=mock_local_config.secret_access_key,
-                config=mock_boto3_client.call_args[1]['config']
+                config=mock_boto3_client.call_args[1]["config"],
             )
 
         @pytest.mark.asyncio
@@ -142,13 +157,14 @@ class TestStorageInitializer:
             # Create a fresh mock client for this test
             mock_s3_client = MagicMock()
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.storage.boto3.client') as mock_boto3_client:
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.storage.boto3.client"
+            ) as mock_boto3_client:
                 mock_boto3_client.return_value = mock_s3_client
 
                 # Mock head_bucket to raise 404 (bucket doesn't exist)
                 mock_error = ClientError(
-                    {'Error': {'Code': '404', 'Message': 'Not Found'}},
-                    'HeadBucket'
+                    {"Error": {"Code": "404", "Message": "Not Found"}}, "HeadBucket"
                 )
                 mock_s3_client.head_bucket.side_effect = mock_error
                 mock_s3_client.create_bucket.return_value = {}
@@ -157,9 +173,13 @@ class TestStorageInitializer:
 
             assert result["success"] is True
             # Verify create_bucket was called
-            mock_s3_client.create_bucket.assert_called_once_with(Bucket=mock_aws_config.bucket_name)
+            mock_s3_client.create_bucket.assert_called_once_with(
+                Bucket=mock_aws_config.bucket_name
+            )
             # Verify head_bucket was called once
-            mock_s3_client.head_bucket.assert_called_once_with(Bucket=mock_aws_config.bucket_name)
+            mock_s3_client.head_bucket.assert_called_once_with(
+                Bucket=mock_aws_config.bucket_name
+            )
 
         @pytest.mark.asyncio
         async def test_initialize_unsupported_provider(self):
@@ -183,12 +203,17 @@ class TestStorageInitializer:
             """Test initialization when boto3.client raises exception"""
             initializer = StorageInitializer(config=mock_aws_config)
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.storage.boto3.client',
-                       side_effect=Exception("Failed to create client")):
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.storage.boto3.client",
+                side_effect=Exception("Failed to create client"),
+            ):
                 result = await initializer.initialize()
 
             assert result["success"] is False
-            assert result["message"] == "Storage initialization failed: Failed to create client"
+            assert (
+                result["message"]
+                == "Storage initialization failed: Failed to create client"
+            )
             assert result["error"] == "Failed to create client"
             assert initializer.initialized is False
 
@@ -197,8 +222,10 @@ class TestStorageInitializer:
             """Test initialization with invalid AWS credentials"""
             initializer = StorageInitializer(config=mock_aws_config)
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.storage.boto3.client',
-                       side_effect=NoCredentialsError()):
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.storage.boto3.client",
+                side_effect=NoCredentialsError(),
+            ):
                 result = await initializer.initialize()
 
             assert result["success"] is False
@@ -211,8 +238,12 @@ class TestStorageInitializer:
             """Test initialization when cannot connect to endpoint"""
             initializer = StorageInitializer(config=mock_local_config)
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.storage.boto3.client',
-                       side_effect=EndpointConnectionError(endpoint_url="http://localhost:9000")):
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.storage.boto3.client",
+                side_effect=EndpointConnectionError(
+                    endpoint_url="http://localhost:9000"
+                ),
+            ):
                 result = await initializer.initialize()
 
             assert result["success"] is False
@@ -226,13 +257,14 @@ class TestStorageInitializer:
 
             mock_s3_client = MagicMock()
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.storage.boto3.client') as mock_boto3_client:
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.storage.boto3.client"
+            ) as mock_boto3_client:
                 mock_boto3_client.return_value = mock_s3_client
 
                 # Mock head_bucket to raise access denied
                 mock_error = ClientError(
-                    {'Error': {'Code': '403', 'Message': 'Access Denied'}},
-                    'HeadBucket'
+                    {"Error": {"Code": "403", "Message": "Access Denied"}}, "HeadBucket"
                 )
                 mock_s3_client.head_bucket.side_effect = mock_error
 
@@ -253,20 +285,26 @@ class TestStorageInitializer:
 
             mock_s3_client = MagicMock()
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.storage.boto3.client') as mock_boto3_client:
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.storage.boto3.client"
+            ) as mock_boto3_client:
                 mock_boto3_client.return_value = mock_s3_client
 
                 # First head_bucket fails with 404
                 mock_error_404 = ClientError(
-                    {'Error': {'Code': '404', 'Message': 'Not Found'}},
-                    'HeadBucket'
+                    {"Error": {"Code": "404", "Message": "Not Found"}}, "HeadBucket"
                 )
                 mock_s3_client.head_bucket.side_effect = mock_error_404
 
                 # Then create_bucket also fails
                 mock_error_create = ClientError(
-                    {'Error': {'Code': 'BucketAlreadyExists', 'Message': 'Bucket already exists'}},
-                    'CreateBucket'
+                    {
+                        "Error": {
+                            "Code": "BucketAlreadyExists",
+                            "Message": "Bucket already exists",
+                        }
+                    },
+                    "CreateBucket",
                 )
                 mock_s3_client.create_bucket.side_effect = mock_error_create
 
@@ -276,12 +314,16 @@ class TestStorageInitializer:
             assert "Bucket already exists" in result["error"]
 
         @pytest.mark.asyncio
-        async def test_initialize_max_file_size_zero(self, mock_aws_config, mock_s3_client):
+        async def test_initialize_max_file_size_zero(
+            self, mock_aws_config, mock_s3_client
+        ):
             """Test initialization with zero max file size"""
             mock_aws_config.max_file_size_mb = 0
             initializer = StorageInitializer(config=mock_aws_config)
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.storage.boto3.client') as mock_boto3_client:
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.storage.boto3.client"
+            ) as mock_boto3_client:
                 mock_boto3_client.return_value = mock_s3_client
                 mock_s3_client.head_bucket.return_value = {}
 
@@ -301,7 +343,9 @@ class TestStorageInitializer:
             first_client.head_bucket = Mock(return_value={})
             first_client.is_first = True
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.storage.boto3.client') as mock_boto3_client:
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.storage.boto3.client"
+            ) as mock_boto3_client:
                 mock_boto3_client.return_value = first_client
                 result1 = await initializer.initialize()
 
@@ -313,11 +357,13 @@ class TestStorageInitializer:
             second_client.head_bucket = Mock(return_value={})
             second_client.is_second = True
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.storage.boto3.client') as mock_boto3_client:
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.storage.boto3.client"
+            ) as mock_boto3_client:
                 mock_boto3_client.return_value = second_client
                 result2 = await initializer.initialize()
 
             assert result2["success"] is True
             # Verify second client replaced first client
             assert infrastructure_registry.get("storage_client") == second_client
-            assert hasattr(infrastructure_registry.get("storage_client"), 'is_second')
+            assert hasattr(infrastructure_registry.get("storage_client"), "is_second")

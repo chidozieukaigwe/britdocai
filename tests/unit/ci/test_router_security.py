@@ -1,8 +1,10 @@
 import inspect
+
 from fastapi.params import Depends as FastAPIDepends
+
 from business_operations.api.v1.dependencies import require_api_quota
-from user_management.auth.auth import get_current_active_user
 from orchestrator.api.v1 import pipeline_orchestrator_api as pipeline
+from user_management.auth.auth import get_current_active_user
 
 
 def test_process_invoice_has_required_dependencies():
@@ -27,4 +29,3 @@ def test_process_invoice_has_required_dependencies():
 
     assert found_current, "process_invoice route must depend on get_current_active_user"
     assert found_quota, "process_invoice route must depend on require_api_quota"
-

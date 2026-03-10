@@ -3,18 +3,19 @@
 Production-grade tests for CacheInitializer class.
 Tests infrastructure setup, error handling, and lifecycle management.
 """
-import pytest
-import asyncio
-from unittest.mock import Mock, AsyncMock, patch, MagicMock
 import asyncio
 import logging
-from typing import Dict, Any
+from typing import Any, Dict
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
+
+import pytest
 
 from ocr_engine.config.app_bootstrap.base import ComponentInitializer
 from ocr_engine.config.app_bootstrap.initializers.cache import CacheInitializer
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
 
 pytestmark = pytest.mark.unit
+
 
 class TestCacheInitializer:
     """Test suite for CacheInitializer"""
@@ -40,7 +41,9 @@ class TestCacheInitializer:
         # Clear before test
         infrastructure_registry.clear()
         # Verify it's clear
-        assert infrastructure_registry.get_all() == {}, "Registry not cleared before test"
+        assert (
+            infrastructure_registry.get_all() == {}
+        ), "Registry not cleared before test"
         yield
         # Clear after test
         infrastructure_registry.clear()
@@ -72,9 +75,14 @@ class TestCacheInitializer:
             mock_client = MagicMock()
             mock_client.ping = AsyncMock(return_value=True)
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url',
-                       return_value=mock_pool):
-                with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis', return_value=mock_client):
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url",
+                return_value=mock_pool,
+            ):
+                with patch(
+                    "ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis",
+                    return_value=mock_client,
+                ):
                     result = await initializer.initialize()
 
             # Assert initialization result - FIXED: Use actual message from code
@@ -105,10 +113,14 @@ class TestCacheInitializer:
                 # Mock pool creation
                 mock_pool = MagicMock()
 
-                with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url',
-                           return_value=mock_pool):
-                    with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis',
-                               return_value=mock_client):
+                with patch(
+                    "ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url",
+                    return_value=mock_pool,
+                ):
+                    with patch(
+                        "ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis",
+                        return_value=mock_client,
+                    ):
                         result = await initializer.initialize()
 
                 # Check results
@@ -117,11 +129,15 @@ class TestCacheInitializer:
 
                 # CRITICAL FIX: No client should be registered when ping fails
                 client_in_registry = infrastructure_registry.get("redis_client")
-                assert client_in_registry is None, "Client should not be registered when ping fails"
+                assert (
+                    client_in_registry is None
+                ), "Client should not be registered when ping fails"
 
                 # No pool should be registered either
                 pool_in_registry = infrastructure_registry.get("redis_pool")
-                assert pool_in_registry is None, "Pool should not be registered when ping fails"
+                assert (
+                    pool_in_registry is None
+                ), "Pool should not be registered when ping fails"
 
                 # The error message should be in the result
                 assert "Cannot connect" in result["error"]
@@ -133,12 +149,20 @@ class TestCacheInitializer:
         async def test_initialize_timeout(self, initializer):
             """Test Redis connection timeout"""
             import redis.exceptions
-            mock_client = MagicMock()
-            mock_client.ping = AsyncMock(side_effect=redis.exceptions.TimeoutError("Connection timeout"))
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url',
-                       return_value=MagicMock()):
-                with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis', return_value=mock_client):
+            mock_client = MagicMock()
+            mock_client.ping = AsyncMock(
+                side_effect=redis.exceptions.TimeoutError("Connection timeout")
+            )
+
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url",
+                return_value=MagicMock(),
+            ):
+                with patch(
+                    "ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis",
+                    return_value=mock_client,
+                ):
                     result = await initializer.initialize()
 
             # Assert timeout handling
@@ -153,29 +177,41 @@ class TestCacheInitializer:
             mock_client = MagicMock()
             mock_client.ping = AsyncMock(return_value=True)
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url') as mock_from_url:
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url"
+            ) as mock_from_url:
                 mock_from_url.return_value = mock_pool
-                with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis', return_value=mock_client):
+                with patch(
+                    "ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis",
+                    return_value=mock_client,
+                ):
                     await initializer.initialize()
 
                 # Verify connection pool created with correct parameters
                 mock_from_url.assert_called_once_with(
                     str(mock_config.url),
                     max_connections=mock_config.max_connections,
-                    decode_responses=True
+                    decode_responses=True,
                 )
 
         @pytest.mark.asyncio
-        async def test_initialize_overwrites_existing_client(self, initializer, mock_config):
+        async def test_initialize_overwrites_existing_client(
+            self, initializer, mock_config
+        ):
             """ACTUAL BEHAVIOR: New initialization overwrites existing client"""
             # Create first client with unique marker
             first_client = MagicMock()
             first_client.ping = AsyncMock(return_value=True)
             first_client.is_first_client = True  # Marker
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url',
-                       return_value=MagicMock()):
-                with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis', return_value=first_client):
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url",
+                return_value=MagicMock(),
+            ):
+                with patch(
+                    "ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis",
+                    return_value=first_client,
+                ):
                     result1 = await initializer.initialize()
 
             assert result1["success"] is True
@@ -186,9 +222,14 @@ class TestCacheInitializer:
             second_client.ping = AsyncMock(return_value=True)
             second_client.is_second_client = True  # Different marker
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url',
-                       return_value=MagicMock()):
-                with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis', return_value=second_client):
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url",
+                return_value=MagicMock(),
+            ):
+                with patch(
+                    "ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis",
+                    return_value=second_client,
+                ):
                     result2 = await initializer.initialize()
 
             assert result2["success"] is True
@@ -196,7 +237,7 @@ class TestCacheInitializer:
 
             # ACTUAL BEHAVIOR: Second client overwrites first
             # Check that current client has the second client's marker
-            assert hasattr(client_after_second, 'is_second_client')
+            assert hasattr(client_after_second, "is_second_client")
             assert client_after_second.is_second_client is True
 
             # First client marker should not be present (or should be on different object)
@@ -222,9 +263,14 @@ class TestCacheInitializer:
             mock_client = MagicMock()
             mock_client.ping = AsyncMock(return_value=True)
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url',
-                       return_value=mock_pool):
-                with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis', return_value=mock_client):
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url",
+                return_value=mock_pool,
+            ):
+                with patch(
+                    "ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis",
+                    return_value=mock_client,
+                ):
                     await initializer.initialize()
 
             # Check all expected registry entries
@@ -338,7 +384,9 @@ class TestCacheInitializer:
             result = await initializer.health_check()
 
             # The health check should return False when no client
-            assert result["healthy"] is False, f"Expected healthy=False but got: {result}"
+            assert (
+                result["healthy"] is False
+            ), f"Expected healthy=False but got: {result}"
             assert "Redis client not initialized" in result["message"]
 
         @pytest.mark.asyncio
@@ -357,8 +405,11 @@ class TestCacheInitializer:
         async def test_health_check_connection_failure(self, initializer):
             """Test health check with connection failure"""
             import redis.exceptions
+
             mock_client = MagicMock()
-            mock_client.ping = AsyncMock(side_effect=redis.exceptions.ConnectionError("Connection lost"))
+            mock_client.ping = AsyncMock(
+                side_effect=redis.exceptions.ConnectionError("Connection lost")
+            )
             infrastructure_registry.register("redis_client", mock_client)
 
             result = await initializer.health_check()
@@ -371,8 +422,11 @@ class TestCacheInitializer:
         async def test_health_check_timeout(self, initializer):
             """Test health check timeout"""
             import redis.exceptions
+
             mock_client = MagicMock()
-            mock_client.ping = AsyncMock(side_effect=redis.exceptions.TimeoutError("Timeout"))
+            mock_client.ping = AsyncMock(
+                side_effect=redis.exceptions.TimeoutError("Timeout")
+            )
             infrastructure_registry.register("redis_client", mock_client)
 
             result = await initializer.health_check()
@@ -392,9 +446,14 @@ class TestCacheInitializer:
                 mock_client = MagicMock()
                 mock_client.ping = AsyncMock(return_value=True)
 
-                with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url',
-                           return_value=MagicMock()):
-                    with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis', return_value=mock_client):
+                with patch(
+                    "ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url",
+                    return_value=MagicMock(),
+                ):
+                    with patch(
+                        "ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis",
+                        return_value=mock_client,
+                    ):
                         return await initializer.initialize()
 
             # Run multiple initializations concurrently
@@ -429,9 +488,14 @@ class TestCacheInitializer:
             mock_client = MagicMock()
             mock_client.ping = AsyncMock(return_value=True)
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url',
-                       return_value=MagicMock()):
-                with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis', return_value=mock_client):
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url",
+                return_value=MagicMock(),
+            ):
+                with patch(
+                    "ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis",
+                    return_value=mock_client,
+                ):
                     result = await initializer.initialize()
 
             assert result["success"] is True
@@ -453,9 +517,14 @@ class TestCacheInitializer:
             mock_client.aclose = AsyncMock()
             mock_client.close = AsyncMock()
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url',
-                       return_value=mock_pool):
-                with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis', return_value=mock_client):
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url",
+                return_value=mock_pool,
+            ):
+                with patch(
+                    "ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis",
+                    return_value=mock_client,
+                ):
                     # 1. Initialize
                     init_result = await initializer.initialize()
                     assert init_result["success"] is True
@@ -485,9 +554,14 @@ class TestCacheInitializer:
             mock_pool1 = MagicMock()
             mock_pool1.disconnect = AsyncMock()
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url',
-                       return_value=mock_pool1):
-                with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis', return_value=mock_client1):
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url",
+                return_value=mock_pool1,
+            ):
+                with patch(
+                    "ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis",
+                    return_value=mock_client1,
+                ):
                     result1 = await initializer.initialize()
                     assert result1["success"] is True
 
@@ -498,9 +572,14 @@ class TestCacheInitializer:
             mock_client2 = MagicMock()
             mock_client2.ping = AsyncMock(return_value=True)
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url',
-                       return_value=MagicMock()):
-                with patch('ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis', return_value=mock_client2):
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.cache.redis.ConnectionPool.from_url",
+                return_value=MagicMock(),
+            ):
+                with patch(
+                    "ocr_engine.config.app_bootstrap.initializers.cache.redis.Redis",
+                    return_value=mock_client2,
+                ):
                     result2 = await initializer.initialize()
                     assert result2["success"] is True
                     assert infrastructure_registry.get("redis_client") == mock_client2
@@ -512,9 +591,7 @@ def pytest_configure(config):
     config.addinivalue_line(
         "markers", "slow: marks tests as slow (deselect with '-m not slow')"
     )
-    config.addinivalue_line(
-        "markers", "integration: marks tests as integration tests"
-    )
+    config.addinivalue_line("markers", "integration: marks tests as integration tests")
 
 
 if __name__ == "__main__":

@@ -1,13 +1,14 @@
 # Create a new file: orchestrator/models/job_models.py
 from datetime import datetime
-from typing import Dict, Any, Optional
-from pydantic import BaseModel, Field
-
 from enum import Enum
+from typing import Any, Dict, Optional
+
+from pydantic import BaseModel, Field
 
 
 class JobStatus(str, Enum):
     """Job status enum."""
+
     PENDING = "pending"
     PROCESSING = "processing"
     COMPLETE = "complete"
@@ -17,6 +18,7 @@ class JobStatus(str, Enum):
 
 class JobStatusResponse(BaseModel):
     """Simple Pydantic model for job status API response."""
+
     job_id: str
     user_id: str
     status: str
@@ -35,11 +37,11 @@ class JobStatusResponse(BaseModel):
         doc_copy = mongo_doc.copy()
 
         # Handle _id if present
-        if '_id' in doc_copy:
-            doc_copy.pop('_id', None)
+        if "_id" in doc_copy:
+            doc_copy.pop("_id", None)
 
         # Convert datetime fields to ISO strings
-        datetime_fields = ['created_at', 'updated_at']
+        datetime_fields = ["created_at", "updated_at"]
         for field in datetime_fields:
             if field in doc_copy and isinstance(doc_copy[field], datetime):
                 doc_copy[field] = doc_copy[field].isoformat()

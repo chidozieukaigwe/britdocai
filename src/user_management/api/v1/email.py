@@ -1,5 +1,6 @@
 # Add to your FastAPI app or create a new file
 import logging
+
 from fastapi import APIRouter, HTTPException
 
 from user_management.services.email_service import EmailService
@@ -21,7 +22,7 @@ async def email_health_check():
             "enabled": True,
             "web_ui": f"http://localhost:{service.email_config.maildev_web_port}",
             "smtp_port": service.email_config.maildev_smtp_port,
-            "smtp_host": service.email_config.smtp_host
+            "smtp_host": service.email_config.smtp_host,
         }
 
     return health

@@ -273,7 +273,7 @@ Full API documentation available at `/docs` (Swagger UI) or `/redoc` (ReDoc)
   - Right to be forgotten (data deletion)
   - Data export functionality
   - Configurable data retention (default: 30 days)
-  
+
 - **SOX Compliance:**
   - Immutable audit logs
   - User action tracking
@@ -682,4 +682,3 @@ MIT License - see LICENSE file for details
 **Last Updated:** February 2026
 
 **Version:** 0.1.0 - MVP Release
-

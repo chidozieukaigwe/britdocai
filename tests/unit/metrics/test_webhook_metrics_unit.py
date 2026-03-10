@@ -1,6 +1,6 @@
 import pytest
-from prometheus_client import CollectorRegistry, Counter, generate_latest
 from fastapi import HTTPException
+from prometheus_client import CollectorRegistry, Counter, generate_latest
 
 from business_operations.api.v1.business_operations import stripe_webhook
 

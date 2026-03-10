@@ -1,20 +1,22 @@
 # services/storage.py (Complete Implementation)
 import logging
-import time
-import tempfile
-from datetime import datetime, timezone
-from typing import BinaryIO, Optional, Dict, Union, Any, Tuple
-import uuid
-from pathlib import Path
-import re
 import os
-import cv2
-from botocore.exceptions import ClientError
-import sentry_sdk
+import re
+import tempfile
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, BinaryIO, Dict, Optional, Tuple, Union
 
-from ocr_engine.config.infrastructure.registry import infrastructure_registry
+import cv2
+import sentry_sdk
+from botocore.exceptions import ClientError
+
+from data_encryption.services.document_encryption_service import \
+    get_encryption_service
 from ocr_engine.config.infrastructure.cloud_paths import CloudPathService
-from data_encryption.services.document_encryption_service import get_encryption_service
+from ocr_engine.config.infrastructure.registry import infrastructure_registry
 
 logger = logging.getLogger("services.storage")
 
@@ -42,13 +44,13 @@ class StorageService:
     # ============ CORE UPLOAD METHODS ============
 
     async def upload_encrypted_document(
-            self,
-            file_data: BinaryIO,
-            filename: str,
-            user_id: str,
-            document_id: Optional[str] = None,
-            content_type: str = "application/pdf",
-            metadata: Optional[Dict] = None
+        self,
+        file_data: BinaryIO,
+        filename: str,
+        user_id: str,
+        document_id: Optional[str] = None,
+        content_type: str = "application/pdf",
+        metadata: Optional[Dict] = None,
     ) -> Dict[str, str]:
         """
         Upload document with mandatory encryption.
@@ -61,7 +63,7 @@ class StorageService:
             user_id=user_id,
             document_id=document_id,
             filename=filename,
-            file_type="documents"
+            file_type="documents",
         )
 
         # Prepare metadata
@@ -71,7 +73,7 @@ class StorageService:
             "original_filename": filename,
             "upload_timestamp": str(datetime.now(timezone.utc)),
             "encrypted": "true",
-            "encryption_algorithm": "AES-256"
+            "encryption_algorithm": "AES-256",
         }
         if metadata:
             full_metadata.update(metadata)
@@ -89,7 +91,7 @@ class StorageService:
                 Key=object_key,
                 Body=encrypted_data,
                 ContentType=content_type,
-                Metadata=full_metadata
+                Metadata=full_metadata,
             )
 
             logger.info(f"Encrypted document uploaded: {object_key}")
@@ -99,7 +101,7 @@ class StorageService:
                 "object_key": object_key,
                 "s3_uri": f"s3://{self.bucket}/{object_key}",
                 "presigned_url": await self.generate_presigned_url(object_key),
-                "encrypted": True
+                "encrypted": True,
             }
 
         except Exception as e:
@@ -108,17 +110,18 @@ class StorageService:
             raise
 
     async def upload_encrypted_image(
-            self,
-            image_data: bytes,
-            filename: str,
-            user_id: str,
-            document_id: str,
-            content_type: str = "image/jpeg"
+        self,
+        image_data: bytes,
+        filename: str,
+        user_id: str,
+        document_id: str,
+        content_type: str = "image/jpeg",
     ) -> Dict[str, str]:
         """
         Upload image with encryption.
         """
         import io
+
         file_obj = io.BytesIO(image_data)
 
         return await self.upload_encrypted_document(
@@ -127,16 +130,16 @@ class StorageService:
             user_id=user_id,
             document_id=document_id,
             content_type=content_type,
-            metadata={"file_type": "image"}
+            metadata={"file_type": "image"},
         )
 
     def upload_opencv_image(
-            self,
-            opencv_image,
-            filename: str,
-            user_id: str,
-            document_id: str,
-            page_num: Optional[int] = None
+        self,
+        opencv_image,
+        filename: str,
+        user_id: str,
+        document_id: str,
+        page_num: Optional[int] = None,
     ) -> str:
         """
         Upload OpenCV image with encryption.
@@ -144,7 +147,7 @@ class StorageService:
         """
         try:
             # Encode image to JPEG in memory
-            success, encoded_image = cv2.imencode('.jpg', opencv_image)
+            success, encoded_image = cv2.imencode(".jpg", opencv_image)
 
             if not success:
                 raise Exception(f"Failed to encode image to JPEG")
@@ -160,16 +163,19 @@ class StorageService:
                 filename=filename,
                 user_id=user_id,
                 document_id=document_id,
-                content_type='image/jpeg',
-                metadata=metadata
+                content_type="image/jpeg",
+                metadata=metadata,
             )
 
-            logger.debug(f"Encrypted OpenCV image uploaded", extra={
-                "object_key": result["object_key"],
-                "user_id": user_id,
-                "document_id": document_id,
-                "page_num": page_num
-            })
+            logger.debug(
+                f"Encrypted OpenCV image uploaded",
+                extra={
+                    "object_key": result["object_key"],
+                    "user_id": user_id,
+                    "document_id": document_id,
+                    "page_num": page_num,
+                },
+            )
 
             return result["object_key"]
 
@@ -179,13 +185,13 @@ class StorageService:
             raise
 
     def upload_encrypted_image_sync(
-            self,
-            image_data: bytes,
-            filename: str,
-            user_id: str,
-            document_id: str,
-            content_type: str = "image/jpeg",
-            metadata: Optional[Dict] = None
+        self,
+        image_data: bytes,
+        filename: str,
+        user_id: str,
+        document_id: str,
+        content_type: str = "image/jpeg",
+        metadata: Optional[Dict] = None,
     ) -> Dict[str, str]:
         """
         Synchronous version of upload_encrypted_image for use in background tasks.
@@ -197,7 +203,7 @@ class StorageService:
             user_id=user_id,
             document_id=document_id,
             filename=filename,
-            file_type="images"
+            file_type="images",
         )
 
         # Prepare metadata
@@ -208,7 +214,7 @@ class StorageService:
             "upload_timestamp": str(datetime.now(timezone.utc)),
             "encrypted": "true",
             "encryption_algorithm": "AES-256",
-            "content_type": content_type
+            "content_type": content_type,
         }
         if metadata:
             full_metadata.update(metadata)
@@ -223,14 +229,14 @@ class StorageService:
                 Key=object_key,
                 Body=encrypted_data,
                 ContentType=content_type,
-                Metadata=full_metadata
+                Metadata=full_metadata,
             )
 
             return {
                 "document_id": document_id,
                 "object_key": object_key,
                 "s3_uri": f"s3://{self.bucket}/{object_key}",
-                "encrypted": True
+                "encrypted": True,
             }
 
         except Exception as e:
@@ -241,9 +247,7 @@ class StorageService:
     # ============ DOWNLOAD METHODS ============
 
     async def download_decrypted_document(
-            self,
-            object_key: str,
-            local_path: Optional[Path] = None
+        self, object_key: str, local_path: Optional[Path] = None
     ) -> Path:
         """
         Download and decrypt a document.
@@ -253,26 +257,19 @@ class StorageService:
             local_path = Path(tempfile.mktemp(suffix=".decrypted"))
 
         # Download encrypted file to temporary location
-        encrypted_temp = local_path.with_suffix('.encrypted')
+        encrypted_temp = local_path.with_suffix(".encrypted")
 
         try:
             # Download file
-            self.client.download_file(
-                self.bucket,
-                object_key,
-                str(encrypted_temp)
-            )
+            self.client.download_file(self.bucket, object_key, str(encrypted_temp))
 
             # Decrypt the file
-            self.encryption_service.decrypt_file(
-                str(encrypted_temp),
-                str(local_path)
-            )
+            self.encryption_service.decrypt_file(str(encrypted_temp), str(local_path))
 
-            logger.debug(f"Document downloaded and decrypted", extra={
-                "object_key": object_key,
-                "local_path": str(local_path)
-            })
+            logger.debug(
+                f"Document downloaded and decrypted",
+                extra={"object_key": object_key, "local_path": str(local_path)},
+            )
 
             return local_path
 
@@ -285,29 +282,20 @@ class StorageService:
             encrypted_temp.unlink(missing_ok=True)
 
     def download_decrypted_document_sync(
-            self,
-            object_key: str,
-            local_path: Path
+        self, object_key: str, local_path: Path
     ) -> Path:
         """
         Synchronous version for use in background tasks.
         """
         # Download encrypted file to temporary location
-        encrypted_temp = local_path.with_suffix('.encrypted')
+        encrypted_temp = local_path.with_suffix(".encrypted")
 
         try:
             # Download file
-            self.client.download_file(
-                self.bucket,
-                object_key,
-                str(encrypted_temp)
-            )
+            self.client.download_file(self.bucket, object_key, str(encrypted_temp))
 
             # Decrypt the file
-            self.encryption_service.decrypt_file(
-                str(encrypted_temp),
-                str(local_path)
-            )
+            self.encryption_service.decrypt_file(str(encrypted_temp), str(local_path))
 
             return local_path
 
@@ -322,11 +310,11 @@ class StorageService:
     # ============ PATH GENERATION & UTILITIES ============
 
     def _generate_user_aware_path(
-            self,
-            user_id: str,
-            document_id: str,
-            filename: str,
-            file_type: str = "documents"
+        self,
+        user_id: str,
+        document_id: str,
+        filename: str,
+        file_type: str = "documents",
     ) -> str:
         """
         Generate secure S3 path with user context.
@@ -341,7 +329,7 @@ class StorageService:
         safe_path = f"users/{sanitized_user_id}/{sanitized_file_type}/{sanitized_doc_id}/{sanitized_filename}"
 
         # Security validation
-        if '..' in safe_path or safe_path.startswith('/'):
+        if ".." in safe_path or safe_path.startswith("/"):
             raise ValueError(f"Generated path is unsafe: {safe_path}")
 
         return safe_path
@@ -357,22 +345,24 @@ class StorageService:
         basename = os.path.basename(filename)
 
         # Remove null bytes and control characters
-        basename = ''.join(char for char in basename if ord(char) >= 32 and ord(char) != 127)
+        basename = "".join(
+            char for char in basename if ord(char) >= 32 and ord(char) != 127
+        )
 
         # Remove leading/trailing whitespace, dots, and hyphens
-        basename = basename.strip(' \t\n\r\f\v.-')
+        basename = basename.strip(" \t\n\r\f\v.-")
 
         # Replace path traversal sequences
-        basename = re.sub(r'\.\.+', '_', basename)
+        basename = re.sub(r"\.\.+", "_", basename)
 
         # Replace potentially dangerous characters
-        basename = re.sub(r'[^\w\s.\-]', '_', basename)
+        basename = re.sub(r"[^\w\s.\-]", "_", basename)
 
         # Replace multiple underscores with single underscore
-        basename = re.sub(r'_+', '_', basename)
+        basename = re.sub(r"_+", "_", basename)
 
         # Remove any resulting leading/trailing special characters
-        basename = basename.strip('_.-')
+        basename = basename.strip("_.-")
 
         # Ensure filename is not empty
         if not basename:
@@ -389,26 +379,26 @@ class StorageService:
         Parse object key to extract components.
         Returns: dict with user_id, document_id, filename, file_type
         """
-        parts = object_key.split('/')
-        if len(parts) >= 4 and parts[0] == 'users':
+        parts = object_key.split("/")
+        if len(parts) >= 4 and parts[0] == "users":
             return {
                 "user_id": parts[1],
                 "file_type": parts[2],
                 "document_id": parts[3],
-                "filename": '/'.join(parts[4:]) if len(parts) > 4 else ""
+                "filename": "/".join(parts[4:]) if len(parts) > 4 else "",
             }
         return {}
 
     # ============ BACKWARD COMPATIBILITY METHODS ============
 
     async def upload_document(
-            self,
-            file_data: BinaryIO,
-            filename: str,
-            user_id: str,
-            document_id: Optional[str] = None,
-            content_type: str = "application/pdf",
-            metadata: Optional[Dict] = None
+        self,
+        file_data: BinaryIO,
+        filename: str,
+        user_id: str,
+        document_id: Optional[str] = None,
+        content_type: str = "application/pdf",
+        metadata: Optional[Dict] = None,
     ) -> Dict[str, str]:
         """
         Backward compatibility method - now uses encryption by default.
@@ -419,7 +409,7 @@ class StorageService:
             user_id=user_id,
             document_id=document_id,
             content_type=content_type,
-            metadata=metadata
+            metadata=metadata,
         )
 
     def upload_file(self, local_path: Path, object_key: str):
@@ -428,10 +418,11 @@ class StorageService:
         For backward compatibility with PDFProcessingService.
         """
         try:
-            with open(local_path, 'rb') as f:
+            with open(local_path, "rb") as f:
                 file_data = f.read()
 
             import io
+
             file_obj = io.BytesIO(file_data)
 
             # Extract components from object key for metadata
@@ -444,7 +435,7 @@ class StorageService:
                 user_id=components.get("user_id", "unknown"),
                 document_id=components.get("document_id", str(uuid.uuid4())),
                 content_type="application/octet-stream",
-                metadata={"source_path": str(local_path)}
+                metadata={"source_path": str(local_path)},
             )
 
             return result["object_key"]
@@ -463,20 +454,13 @@ class StorageService:
 
     # ============ EXISTING METHODS (Updated) ============
 
-    async def generate_presigned_url(
-            self,
-            object_key: str,
-            expiry: int = 3600
-    ) -> str:
+    async def generate_presigned_url(self, object_key: str, expiry: int = 3600) -> str:
         """Generate presigned URL for temporary access"""
         try:
             # Get metadata to determine if we need to decrypt first
             try:
-                response = self.client.head_object(
-                    Bucket=self.bucket,
-                    Key=object_key
-                )
-                is_encrypted = response.get('Metadata', {}).get('encrypted') == 'true'
+                response = self.client.head_object(Bucket=self.bucket, Key=object_key)
+                is_encrypted = response.get("Metadata", {}).get("encrypted") == "true"
             except:
                 sentry_sdk.capture_exception()
                 is_encrypted = False
@@ -487,26 +471,24 @@ class StorageService:
 
                 # Upload decrypted temporary version
                 temp_key = f"temp/{uuid.uuid4()}/{Path(object_key).name}"
-                with open(temp_path, 'rb') as f:
+                with open(temp_path, "rb") as f:
                     self.client.upload_fileobj(
                         f,
                         self.bucket,
                         temp_key,
-                        ExtraArgs={'ContentType': 'application/octet-stream'}
+                        ExtraArgs={"ContentType": "application/octet-stream"},
                     )
 
                 # Generate URL for temp file
                 url = self.client.generate_presigned_url(
-                    'get_object',
-                    Params={
-                        'Bucket': self.bucket,
-                        'Key': temp_key
-                    },
-                    ExpiresIn=expiry
+                    "get_object",
+                    Params={"Bucket": self.bucket, "Key": temp_key},
+                    ExpiresIn=expiry,
                 )
 
                 # Schedule cleanup (simplified - in production use background task)
                 import threading
+
                 def cleanup():
                     time.sleep(expiry + 60)  # Wait for URL expiry plus buffer
                     try:
@@ -520,12 +502,9 @@ class StorageService:
             else:
                 # Direct URL for non-encrypted files
                 url = self.client.generate_presigned_url(
-                    'get_object',
-                    Params={
-                        'Bucket': self.bucket,
-                        'Key': object_key
-                    },
-                    ExpiresIn=expiry
+                    "get_object",
+                    Params={"Bucket": self.bucket, "Key": object_key},
+                    ExpiresIn=expiry,
                 )
                 return url
 
@@ -537,7 +516,9 @@ class StorageService:
         """Download file from cloud to local temp for processing"""
         return await self.download_decrypted_document(object_key)
 
-    async def move_to_processed(self, source_key: str, document_id: str, filename: str) -> str:
+    async def move_to_processed(
+        self, source_key: str, document_id: str, filename: str
+    ) -> str:
         """Move file from raw to processed directory"""
         # Parse source key to get user_id
         components = self.parse_object_key(source_key)
@@ -548,11 +529,11 @@ class StorageService:
             user_id=user_id,
             document_id=document_id,
             filename=filename,
-            file_type="processed"
+            file_type="processed",
         )
 
         # Copy to new location
-        copy_source = {'Bucket': self.bucket, 'Key': source_key}
+        copy_source = {"Bucket": self.bucket, "Key": source_key}
         self.client.copy(copy_source, self.bucket, processed_key)
 
         logger.info(f"Moved {source_key} -> {processed_key}")
@@ -573,18 +554,19 @@ class StorageService:
                 full_prefix = base_prefix
 
             response = self.client.list_objects_v2(
-                Bucket=self.bucket,
-                Prefix=full_prefix
+                Bucket=self.bucket, Prefix=full_prefix
             )
 
             documents = []
-            for obj in response.get('Contents', []):
-                documents.append({
-                    'key': obj['Key'],
-                    'size': obj['Size'],
-                    'last_modified': obj['LastModified'].isoformat(),
-                    'url': await self.generate_presigned_url(obj['Key'])
-                })
+            for obj in response.get("Contents", []):
+                documents.append(
+                    {
+                        "key": obj["Key"],
+                        "size": obj["Size"],
+                        "last_modified": obj["LastModified"].isoformat(),
+                        "url": await self.generate_presigned_url(obj["Key"]),
+                    }
+                )
 
             return documents
 
@@ -602,12 +584,13 @@ class StorageService:
 
             # Test encrypted upload
             import io
+
             file_obj = io.BytesIO(test_content)
             upload_result = await self.upload_encrypted_document(
                 file_data=file_obj,
                 filename=test_filename,
                 user_id="health_check",
-                content_type='text/plain'
+                content_type="text/plain",
             )
 
             # Test download and decryption
@@ -615,22 +598,25 @@ class StorageService:
                 upload_result["object_key"]
             )
 
-            with open(downloaded_path, 'rb') as f:
+            with open(downloaded_path, "rb") as f:
                 downloaded_content = f.read()
 
             # Cleanup
             self.client.delete_object(
-                Bucket=self.bucket,
-                Key=upload_result["object_key"]
+                Bucket=self.bucket, Key=upload_result["object_key"]
             )
             downloaded_path.unlink(missing_ok=True)
 
             return {
                 "healthy": True,
                 "message": "Storage business operations healthy",
-                "operations_tested": ["encrypted_upload", "decrypted_download", "delete"],
+                "operations_tested": [
+                    "encrypted_upload",
+                    "decrypted_download",
+                    "delete",
+                ],
                 "bucket": self.bucket,
-                "encryption_working": downloaded_content == test_content
+                "encryption_working": downloaded_content == test_content,
             }
 
         except Exception as e:
@@ -638,5 +624,5 @@ class StorageService:
             return {
                 "healthy": False,
                 "message": f"Storage business operations failed: {str(e)}",
-                "error": str(e)
+                "error": str(e),
             }

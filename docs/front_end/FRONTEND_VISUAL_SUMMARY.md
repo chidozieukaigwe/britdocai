@@ -381,4 +381,3 @@ STATUS: Ready to start 🚀
 **Ready to build your frontend?**
 
 Start with: `FRONTEND_QUICK_START.md` 🚀
-

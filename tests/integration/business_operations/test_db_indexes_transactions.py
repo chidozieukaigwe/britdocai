@@ -1,7 +1,12 @@
-import pytest
-import inspect
 import asyncio
+import inspect
 import time
+
+import pytest
+
+from ocr_engine.config.app_bootstrap import ApplicationBootstrap
+from ocr_engine.config.dependencies import get_database_service
+from ocr_engine.config.factory import get_config, reload_config
 
 # Integration tests need the infrastructure bootstrap to be run so that
 # `get_database_service()` returns a live DatabaseService. In the project's
@@ -11,14 +16,13 @@ import time
 # Here we perform a lightweight bootstrap in the test process so the
 # assertions below can inspect the real MongoDB instance used for tests.
 
-from ocr_engine.config.factory import reload_config, get_config
-from ocr_engine.config.app_bootstrap import ApplicationBootstrap
-from ocr_engine.config.dependencies import get_database_service
 
 pytestmark = pytest.mark.integration
 
 
-async def _ensure_database_service_ready(timeout_seconds: float = 5.0, poll_interval: float = 0.2):
+async def _ensure_database_service_ready(
+    timeout_seconds: float = 5.0, poll_interval: float = 0.2
+):
     """Helper for integration tests: repeatedly try to obtain the DatabaseService
     for up to `timeout_seconds`. This avoids races where bootstrap runs but the
     registry/service is not yet fully available in the test process.
@@ -36,7 +40,9 @@ async def _ensure_database_service_ready(timeout_seconds: float = 5.0, poll_inte
             last_exc = e
             await asyncio.sleep(poll_interval)
     # timed out
-    raise last_exc if last_exc is not None else RuntimeError("Failed to obtain DatabaseService")
+    raise last_exc if last_exc is not None else RuntimeError(
+        "Failed to obtain DatabaseService"
+    )
 
 
 @pytest.mark.asyncio
@@ -75,19 +81,21 @@ async def test_quota_limits_unique_index_exists_and_transactions_supported():
             if "user_id" in keys or "billing_cycle" in keys:
                 found = True
                 break
-        assert found, "Expected an index on quota_limits that references user_id or billing_cycle"
+        assert (
+            found
+        ), "Expected an index on quota_limits that references user_id or billing_cycle"
 
         # Check transaction/session support
         client = dbs.client
         supported = False
         try:
             # start_session may be awaitable (Motor) or return a context manager (PyMongo).
-            if hasattr(client, 'start_session'):
+            if hasattr(client, "start_session"):
                 session_ctx = client.start_session()
                 if inspect.isawaitable(session_ctx):
                     session = await session_ctx
                     # session may be an async context manager
-                    if hasattr(session, '__aenter__'):
+                    if hasattr(session, "__aenter__"):
                         async with session:
                             pass
                     else:
@@ -96,7 +104,7 @@ async def test_quota_limits_unique_index_exists_and_transactions_supported():
                             pass
                 else:
                     # start_session returned a context manager directly (PyMongo)
-                    if hasattr(session_ctx, '__aenter__'):
+                    if hasattr(session_ctx, "__aenter__"):
                         async with session_ctx:
                             pass
                     else:
@@ -106,7 +114,9 @@ async def test_quota_limits_unique_index_exists_and_transactions_supported():
         except Exception:
             supported = False
 
-        assert supported, "MongoDB driver or server does not appear to support transactions/sessions"
+        assert (
+            supported
+        ), "MongoDB driver or server does not appear to support transactions/sessions"
 
     finally:
         # Always shutdown the bootstrap to clean up connections

@@ -44,5 +44,3 @@ Operational guidance
 
 - Do not expose `INTERNAL_API_TOKEN` to client-side code. Keep it in backend environment config or secrets manager.
 - For production, prefer service-to-service auth (mTLS, vault-signed tokens) rather than a single static token.
-
-

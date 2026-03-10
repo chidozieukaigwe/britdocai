@@ -427,4 +427,3 @@ Total:              $30-235/month
 ---
 
 **Ready to build?** Start with `FRONTEND_QUICK_START.md`! 🚀
-

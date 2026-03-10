@@ -1,9 +1,12 @@
 from datetime import datetime
-from typing import Optional, Dict, Any, List
 from enum import Enum
-from pydantic import BaseModel, Field
+from typing import Any, Dict, List, Optional
+
 from bson import ObjectId
+from pydantic import BaseModel, Field
+
 from user_management.models.user_models import PyObjectId
+
 
 class UsageType(str, Enum):
     DOCUMENT_PROCESSING = "document_processing"
@@ -11,10 +14,12 @@ class UsageType(str, Enum):
     API_CALL = "api_call"
     STORAGE = "storage"
 
+
 class BillingCycle(str, Enum):
     MONTHLY = "monthly"
     QUARTERLY = "quarterly"
     ANNUAL = "annual"
+
 
 class UsageRecord(BaseModel):
     id: PyObjectId = Field(default_factory=PyObjectId, alias="_id")

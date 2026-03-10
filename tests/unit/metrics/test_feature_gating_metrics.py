@@ -10,7 +10,11 @@ def test_feature_gating_counter_increments():
         tier="free", reason="page_count_exceeds_tier_limit"
     )
 
-    before = float(getattr(metric_child, "_value").get()) if getattr(metric_child, "_value", None) is not None else 0.0
+    before = (
+        float(getattr(metric_child, "_value").get())
+        if getattr(metric_child, "_value", None) is not None
+        else 0.0
+    )
 
     # Increment via the public metric object
     metric_child.inc()

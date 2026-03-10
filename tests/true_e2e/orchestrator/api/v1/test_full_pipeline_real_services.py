@@ -10,26 +10,28 @@
 # Example: make test-file TEST_FILE=tests/e2e/orchestrator/api/v1/test_full_pipeline_real_services.py -j
 import asyncio
 import json
-import time
-from importlib import util as importlib_util
-from datetime import datetime as _dt
-import traceback
 import os
+import time
+import traceback
+from datetime import datetime as _dt
+from importlib import util as importlib_util
 from types import SimpleNamespace
 
 import pytest
 from fastapi import status
 
+from app.main import app as _app
+from business_operations.api.v1 import admin_billing as _admin_billing
+from tests.e2e.conftest import fetch_verification_link_for_email
 # Reuse project e2e helpers and invoice generator to keep consistency with other E2E tests
 from tests.e2e.utils.e2e_helpers import wait_for_job_completion_async
 from tests.e2e.utils.invoice_generator import generate_ocr_friendly_pdf
-from app.main import app as _app
-from business_operations.api.v1 import admin_billing as _admin_billing
 from user_management.models.user_models import UserDB, UserRole, UserStatus
-from tests.e2e.conftest import fetch_verification_link_for_email
 
 # Quick runtime check: ensure an async test plugin is available (pytest-asyncio or anyio).
-if not (importlib_util.find_spec("pytest_asyncio") or importlib_util.find_spec("anyio")):
+if not (
+    importlib_util.find_spec("pytest_asyncio") or importlib_util.find_spec("anyio")
+):
     raise RuntimeError(
         "Async test plugin not found: install pytest-asyncio or anyio (pytest-anyio) to run E2E async tests."
     )
@@ -79,19 +81,22 @@ async def test_full_pipeline_real_services(
     db = test_mongodb_client
 
     # Create a real test user via the public API, verify email via DB token, then login to obtain a real access token.
-    import uuid
     import os
+    import uuid
+
     import httpx
 
     # Determine whether to talk to external API or in-process app
-    external_api = os.environ.get('API_URL') or os.environ.get('TEST_API_URL') or None
-    use_external = os.environ.get('E2E_ONLY', 'false').lower() == 'true' or bool(external_api)
+    external_api = os.environ.get("API_URL") or os.environ.get("TEST_API_URL") or None
+    use_external = os.environ.get("E2E_ONLY", "false").lower() == "true" or bool(
+        external_api
+    )
     # TRUE_E2E opt-in: require production-like external API usage
-    TRUE_E2E = os.environ.get('TRUE_E2E', 'false').lower() == 'true'
+    TRUE_E2E = os.environ.get("TRUE_E2E", "false").lower() == "true"
     if TRUE_E2E:
-        assert use_external and external_api, (
-            "TRUE_E2E requires an external API (set API_URL or TEST_API_URL and run against the API container)"
-        )
+        assert (
+            use_external and external_api
+        ), "TRUE_E2E requires an external API (set API_URL or TEST_API_URL and run against the API container)"
 
     # Ensure a clean DB state for pipeline-related collections
     try:
@@ -122,7 +127,7 @@ async def test_full_pipeline_real_services(
         "password": test_password,
         "full_name": "E2E Test User",
         "company": "Test Company Ltd",
-        "role": "end_user"
+        "role": "end_user",
     }
 
     try:
@@ -131,10 +136,14 @@ async def test_full_pipeline_real_services(
         await client.aclose()
         raise
 
-    assert reg_resp.status_code in (status.HTTP_200_OK, status.HTTP_201_CREATED), ("Register failed", reg_resp.status_code, getattr(reg_resp, 'text', None))
+    assert reg_resp.status_code in (status.HTTP_200_OK, status.HTTP_201_CREATED), (
+        "Register failed",
+        reg_resp.status_code,
+        getattr(reg_resp, "text", None),
+    )
 
-    reg_body = reg_resp.json() if getattr(reg_resp, 'text', None) else {}
-    user_id = reg_body.get('id') or reg_body.get('user_id')
+    reg_body = reg_resp.json() if getattr(reg_resp, "text", None) else {}
+    user_id = reg_body.get("id") or reg_body.get("user_id")
     assert user_id, f"Register response did not include user id: {reg_body}"
 
     # Step 2: Attempt to verify email by exercising the real verification flow.
@@ -144,7 +153,9 @@ async def test_full_pipeline_real_services(
 
     # 1) Try MailDev-captured email first (MailDev is the canonical test capture service)
     try:
-        verification_link = await fetch_verification_link_for_email(test_email, timeout=120)
+        verification_link = await fetch_verification_link_for_email(
+            test_email, timeout=120
+        )
     except Exception:
         verification_link = None
 
@@ -156,27 +167,41 @@ async def test_full_pipeline_real_services(
             verify_resp = None
 
         # If GET wasn't successful, try extracting token and POST to verify endpoint
-        if not verify_resp or verify_resp.status_code not in (status.HTTP_200_OK, status.HTTP_302_FOUND, status.HTTP_204_NO_CONTENT, status.HTTP_202_ACCEPTED):
+        if not verify_resp or verify_resp.status_code not in (
+            status.HTTP_200_OK,
+            status.HTTP_302_FOUND,
+            status.HTTP_204_NO_CONTENT,
+            status.HTTP_202_ACCEPTED,
+        ):
             try:
-                from urllib.parse import urlparse, parse_qs
+                from urllib.parse import parse_qs, urlparse
+
                 q = urlparse(verification_link).query
-                token = parse_qs(q).get('token', [None])[0]
+                token = parse_qs(q).get("token", [None])[0]
             except Exception:
                 token = None
 
             if token:
-                verify_resp = await client.post("/api/auth/verify-email", json={"token": token})
+                verify_resp = await client.post(
+                    "/api/auth/verify-email", json={"token": token}
+                )
 
         # Debug: log verification response for triage
         try:
-            _p("Verification attempted via link/token; verify_resp status=%s body=%s", getattr(verify_resp, 'status_code', None), getattr(verify_resp, 'text', None))
+            _p(
+                "Verification attempted via link/token; verify_resp status=%s body=%s",
+                getattr(verify_resp, "status_code", None),
+                getattr(verify_resp, "text", None),
+            )
         except Exception:
             pass
 
     # 2) For pure E2E require MailDev-captured verification link only.
     # Do not fall back to DB token lookup here — that would weaken the TRUE_E2E guarantee.
     if not verification_link:
-        raise AssertionError(f"MailDev verification required for pure E2E; no verification email found for {test_email}")
+        raise AssertionError(
+            f"MailDev verification required for pure E2E; no verification email found for {test_email}"
+        )
 
     # Enforce verification success; DO NOT modify DB to mark users active in this test.
     # Accept a range of successful responses (200, 202, 204, 302) as different
@@ -189,40 +214,54 @@ async def test_full_pipeline_real_services(
     ):
         # Diagnostics: fetch MailDev API messages for this recipient and dump DB token record if present
         try:
-            maildev_api = os.environ.get('MAILDEV_API_URL', 'http://maildev:1080')
+            maildev_api = os.environ.get("MAILDEV_API_URL", "http://maildev:1080")
             async with httpx.AsyncClient(timeout=5.0) as mhc:
                 md_resp = await mhc.get(f"{maildev_api}/email")
-                md_text = md_resp.text if md_resp is not None else '<no maildev response>'
+                md_text = (
+                    md_resp.text if md_resp is not None else "<no maildev response>"
+                )
         except Exception as _e:
             md_text = f"<maildev fetch error: {_e}>"
 
         try:
-            token_doc = await db.email_verification_tokens.find_one({"user_id": user_id})
+            token_doc = await db.email_verification_tokens.find_one(
+                {"user_id": user_id}
+            )
             if not token_doc:
-                token_doc = await db.email_verification_tokens.find_one({"email": test_email})
+                token_doc = await db.email_verification_tokens.find_one(
+                    {"email": test_email}
+                )
         except Exception as _e:
             token_doc = f"<db lookup error: {_e}>"
 
         _p("MAILDEV API search result: %s", md_text)
         _p("DB email_verification_tokens record: %s", token_doc)
-        raise AssertionError("Email verification failed; test requires exercising the real verification flow")
+        raise AssertionError(
+            "Email verification failed; test requires exercising the real verification flow"
+        )
 
     # Step 3: Login to obtain an access token for authenticated API calls.
-    login_resp = await client.post("/api/auth/login", json={"email": test_email, "password": test_password})
-    assert login_resp.status_code == status.HTTP_200_OK, ("Login failed", login_resp.status_code, getattr(login_resp, 'text', None))
-    token = login_resp.json().get('access_token') or login_resp.json().get('token')
+    login_resp = await client.post(
+        "/api/auth/login", json={"email": test_email, "password": test_password}
+    )
+    assert login_resp.status_code == status.HTTP_200_OK, (
+        "Login failed",
+        login_resp.status_code,
+        getattr(login_resp, "text", None),
+    )
+    token = login_resp.json().get("access_token") or login_resp.json().get("token")
     assert token, "Login did not return an access token"
 
     # Attach auth header to client
-    if hasattr(client, 'headers'):
+    if hasattr(client, "headers"):
         client.headers.update({"Authorization": f"Bearer {token}"})
 
     # Minimal admin user object used when overriding admin dependency for in-process client
     admin_user = SimpleNamespace(
         id=str(user_id),
         email=test_email,
-        role=getattr(UserRole, 'ADMIN', getattr(UserRole, 'admin', 'admin')),
-        status=getattr(UserStatus, 'ACTIVE', getattr(UserStatus, 'active', 'active')),
+        role=getattr(UserRole, "ADMIN", getattr(UserRole, "admin", "admin")),
+        status=getattr(UserStatus, "ACTIVE", getattr(UserStatus, "active", "active")),
     )
 
     _p("Starting full-pipeline E2E test for user_id=%s", user_id)
@@ -234,7 +273,11 @@ async def test_full_pipeline_real_services(
     # ===== 1. Seed subscription + quota limits to avoid 429/402 flakes =====
     billing_cycle = _dt.now().strftime("%Y-%m")
     # Use the real subscription API and assert expected responses; do not fallback to direct DB seeding.
-    _p("Creating subscription via API for user=%s billing_cycle=%s", user_id, billing_cycle)
+    _p(
+        "Creating subscription via API for user=%s billing_cycle=%s",
+        user_id,
+        billing_cycle,
+    )
     resp = await client.post("/api/v1/business/subscribe", params={"tier": "starter"})
     _p("Subscribe response=%s body=%s", resp.status_code, getattr(resp, "text", None))
 
@@ -263,7 +306,9 @@ async def test_full_pipeline_real_services(
     quota_doc = None
     deadline = time.time() + 10
     while time.time() < deadline:
-        quota_doc = await db.quota_limits.find_one({"user_id": user_id, "billing_cycle": billing_cycle})
+        quota_doc = await db.quota_limits.find_one(
+            {"user_id": user_id, "billing_cycle": billing_cycle}
+        )
         if quota_doc:
             break
         await asyncio.sleep(0.5)
@@ -298,7 +343,9 @@ async def test_full_pipeline_real_services(
     # Step 6: Wait for background job completion using the shared helper.
     # The helper polls the job status endpoint until the pipeline marks it complete.
     # ===== 3. Wait for job completion using shared helper =====
-    completed = await wait_for_job_completion_async(client, job_id, timeout_seconds=180, poll_interval=3)
+    completed = await wait_for_job_completion_async(
+        client, job_id, timeout_seconds=180, poll_interval=3
+    )
     _p("Job %s completion status: %s", job_id, completed)
     assert completed, f"Job {job_id} did not complete in time"
 
@@ -310,10 +357,14 @@ async def test_full_pipeline_real_services(
 
     # DEBUG: dump related DB collections to aid investigation when invoice generation fails
     try:
-        billing_docs = await db.billing_invoices.find({"user_id": user_id}).to_list(length=10)
+        billing_docs = await db.billing_invoices.find({"user_id": user_id}).to_list(
+            length=10
+        )
         _p("DEBUG billing_invoices: %s", billing_docs)
 
-        usage_docs = await db.usage_records.find({"user_id": user_id}).to_list(length=50)
+        usage_docs = await db.usage_records.find({"user_id": user_id}).to_list(
+            length=50
+        )
         _p("DEBUG usage_records: %s", usage_docs)
 
         subs_docs = await db.subscriptions.find({"user_id": user_id}).to_list(length=5)
@@ -322,7 +373,12 @@ async def test_full_pipeline_real_services(
         quota_docs = await db.quota_limits.find({"user_id": user_id}).to_list(length=5)
         _p("DEBUG quota_limits: %s", quota_docs)
 
-        recent_jobs = await db.pipeline_orchestration_jobs.find({"user_id": user_id}).sort("created_at", -1).limit(5).to_list(length=5)
+        recent_jobs = (
+            await db.pipeline_orchestration_jobs.find({"user_id": user_id})
+            .sort("created_at", -1)
+            .limit(5)
+            .to_list(length=5)
+        )
         _p("DEBUG recent pipeline_orchestration_jobs: %s", recent_jobs)
     except Exception as e:
         _p("DEBUG dump failed: %s", e)
@@ -333,7 +389,10 @@ async def test_full_pipeline_real_services(
     # ===== 4. Find generated invoice =====
     # Prefer triggering invoice generation via the application's API (exercise real BillingService in-app).
     try:
-        _p("Triggering invoice generation via app endpoint for billing_cycle=%s", billing_cycle)
+        _p(
+            "Triggering invoice generation via app endpoint for billing_cycle=%s",
+            billing_cycle,
+        )
         # Attempt to call a well-known admin endpoint that should trigger invoice generation.
         # If your app exposes a different route, update this path to match the implementation.
         # admin endpoints are mounted under the business router's internal prefix:
@@ -341,9 +400,15 @@ async def test_full_pipeline_real_services(
         endpoint_path = "/api/v1/business/internal/billing/generate"
         headers = {}
         # Ensure INTERNAL_API_TOKEN is present in the test process so admin endpoint validation succeeds.
-        test_internal_token = __import__('ocr_engine.utils.secrets', fromlist=['read_secret']).read_secret('internal_api_token') or __import__('os').getenv("INTERNAL_API_TOKEN")
+        test_internal_token = __import__(
+            "ocr_engine.utils.secrets", fromlist=["read_secret"]
+        ).read_secret("internal_api_token") or __import__("os").getenv(
+            "INTERNAL_API_TOKEN"
+        )
         if TRUE_E2E and not test_internal_token:
-            raise AssertionError("TRUE_E2E requires INTERNAL_API_TOKEN to be set in the test environment")
+            raise AssertionError(
+                "TRUE_E2E requires INTERNAL_API_TOKEN to be set in the test environment"
+            )
         # Set env for the app process only if the token exists
         if test_internal_token:
             os.environ["INTERNAL_API_TOKEN"] = test_internal_token
@@ -355,12 +420,16 @@ async def test_full_pipeline_real_services(
         gen_resp = None
         try:
             # For pure E2E require calling the external API container for admin endpoints.
-            if hasattr(client, 'app'):
-                raise AssertionError("Pure E2E requires running against an external API; in-process admin overrides are not allowed")
+            if hasattr(client, "app"):
+                raise AssertionError(
+                    "Pure E2E requires running against an external API; in-process admin overrides are not allowed"
+                )
 
             # Remote API container: call admin endpoint using X-INTERNAL-TOKEN header only.
             endpoint_path = "/api/v1/business/internal/generate-invoices"
-            gen_resp = await client.post(endpoint_path, json={"billing_cycle": billing_cycle}, headers=headers)
+            gen_resp = await client.post(
+                endpoint_path, json={"billing_cycle": billing_cycle}, headers=headers
+            )
         finally:
             # Do not mutate process environment in tests; headers are sufficient for remote calls.
             pass
@@ -371,65 +440,101 @@ async def test_full_pipeline_real_services(
     invoice = None
     # If endpoint returned 200 we assume generation ran inside the app and we can query the DB for invoices.
     if gen_resp is not None:
-        _p("Invoice generation endpoint response: %s", getattr(gen_resp, 'status_code', None))
+        _p(
+            "Invoice generation endpoint response: %s",
+            getattr(gen_resp, "status_code", None),
+        )
         if gen_resp.status_code == status.HTTP_200_OK:
-            _p("Invoice generation endpoint accepted the request, polling DB for invoice...")
+            _p(
+                "Invoice generation endpoint accepted the request, polling DB for invoice..."
+            )
             deadline = time.time() + 30
             while time.time() < deadline:
-                invoice = await db.billing_invoices.find_one({"user_id": user_id, "billing_cycle": billing_cycle})
+                invoice = await db.billing_invoices.find_one(
+                    {"user_id": user_id, "billing_cycle": billing_cycle}
+                )
                 if invoice:
                     break
                 await asyncio.sleep(1)
-        elif gen_resp.status_code in (status.HTTP_404_NOT_FOUND, status.HTTP_405_METHOD_NOT_ALLOWED):
+        elif gen_resp.status_code in (
+            status.HTTP_404_NOT_FOUND,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        ):
             # Endpoint not implemented on this deploy; fall back to in-process BillingService call below.
-            _p("Invoice generation endpoint not available (status=%s); falling back to in-process BillingService.", gen_resp.status_code)
+            _p(
+                "Invoice generation endpoint not available (status=%s); falling back to in-process BillingService.",
+                gen_resp.status_code,
+            )
             gen_resp = None
         else:
             # Endpoint exists but returned an error — fail fast to surface correct app behavior.
-            _p("Invoice generation endpoint returned error status=%s body=%s", gen_resp.status_code, getattr(gen_resp, 'text', None))
+            _p(
+                "Invoice generation endpoint returned error status=%s body=%s",
+                gen_resp.status_code,
+                getattr(gen_resp, "text", None),
+            )
             # Collect additional diagnostics from API health endpoints to help pinpoint the failure
             try:
                 health = await client.get("/health")
                 infra = await client.get("/infrastructure/health")
                 services = await client.get("/services/health")
                 diag = {
-                    "health_status": getattr(health, 'status_code', None),
-                    "health_body": getattr(health, 'text', None),
-                    "infrastructure_status": getattr(infra, 'status_code', None),
-                    "infrastructure_body": getattr(infra, 'text', None),
-                    "services_status": getattr(services, 'status_code', None),
-                    "services_body": getattr(services, 'text', None),
+                    "health_status": getattr(health, "status_code", None),
+                    "health_body": getattr(health, "text", None),
+                    "infrastructure_status": getattr(infra, "status_code", None),
+                    "infrastructure_body": getattr(infra, "text", None),
+                    "services_status": getattr(services, "status_code", None),
+                    "services_body": getattr(services, "text", None),
                 }
             except Exception as _e:
                 diag = {"health_error": str(_e)}
 
             # Attach captured app logs (in-process) to the diagnostic payload if available
             try:
-                if hasattr(client, 'app') and hasattr(client.app.state, '_test_logs'):
-                    diag['app_logs'] = client.app.state._test_logs[-50:]
-                elif hasattr(_app, 'state') and hasattr(_app.state, '_test_logs'):
-                    diag['app_logs'] = _app.state._test_logs[-50:]
+                if hasattr(client, "app") and hasattr(client.app.state, "_test_logs"):
+                    diag["app_logs"] = client.app.state._test_logs[-50:]
+                elif hasattr(_app, "state") and hasattr(_app.state, "_test_logs"):
+                    diag["app_logs"] = _app.state._test_logs[-50:]
             except Exception:
                 pass
 
-            raise AssertionError("Invoice generation endpoint failed", gen_resp.status_code, getattr(gen_resp, 'text', None), diag)
+            raise AssertionError(
+                "Invoice generation endpoint failed",
+                gen_resp.status_code,
+                getattr(gen_resp, "text", None),
+                diag,
+            )
 
     # Require the invoice generation endpoint to be present and successful.
     if gen_resp is None:
-        _p("Invoice generation endpoint did not respond (exception occurred); failing test to preserve pure E2E semantics")
-        raise AssertionError("Invoice generation endpoint is not available; test requires app endpoint to generate invoices")
+        _p(
+            "Invoice generation endpoint did not respond (exception occurred); failing test to preserve pure E2E semantics"
+        )
+        raise AssertionError(
+            "Invoice generation endpoint is not available; test requires app endpoint to generate invoices"
+        )
 
     # Endpoint returned a response; require success (200) to proceed with E2E flow.
     if gen_resp.status_code != status.HTTP_200_OK:
-        _p("Invoice generation endpoint returned non-200 status=%s body=%s", gen_resp.status_code, getattr(gen_resp, 'text', None))
-        raise AssertionError("Invoice generation endpoint failed", gen_resp.status_code, getattr(gen_resp, 'text', None))
+        _p(
+            "Invoice generation endpoint returned non-200 status=%s body=%s",
+            gen_resp.status_code,
+            getattr(gen_resp, "text", None),
+        )
+        raise AssertionError(
+            "Invoice generation endpoint failed",
+            gen_resp.status_code,
+            getattr(gen_resp, "text", None),
+        )
 
     # Endpoint accepted the request; poll DB for invoice creation.
     _p("Invoice generation endpoint accepted the request, polling DB for invoice...")
     deadline = time.time() + 30
     invoice = None
     while time.time() < deadline:
-        invoice = await db.billing_invoices.find_one({"user_id": user_id, "billing_cycle": billing_cycle})
+        invoice = await db.billing_invoices.find_one(
+            {"user_id": user_id, "billing_cycle": billing_cycle}
+        )
         if invoice:
             break
         await asyncio.sleep(1)
@@ -437,26 +542,42 @@ async def test_full_pipeline_real_services(
     # ===== 5. If invoice not paid, POST a signed Stripe webhook and verify payment is processed =====
     if invoice.get("status") != "paid":
         # Require webhook secret to be configured for true end-to-end verification
-        _wh = __import__('ocr_engine.utils.secrets', fromlist=['read_secret']).read_secret('stripe_webhook_secrets', as_json=True) or __import__('ocr_engine.utils.secrets', fromlist=['read_secret']).read_secret('STRIPE_WEBHOOK_SECRET') or __import__('os').getenv("STRIPE_WEBHOOK_SECRET")
+        _wh = (
+            __import__(
+                "ocr_engine.utils.secrets", fromlist=["read_secret"]
+            ).read_secret("stripe_webhook_secrets", as_json=True)
+            or __import__(
+                "ocr_engine.utils.secrets", fromlist=["read_secret"]
+            ).read_secret("STRIPE_WEBHOOK_SECRET")
+            or __import__("os").getenv("STRIPE_WEBHOOK_SECRET")
+        )
         if isinstance(_wh, list) and _wh:
             secret = _wh[0]
         else:
             secret = _wh
-        assert secret, "STRIPE_WEBHOOK_SECRET must be set in the test environment to exercise Stripe webhook verification"
+        assert (
+            secret
+        ), "STRIPE_WEBHOOK_SECRET must be set in the test environment to exercise Stripe webhook verification"
 
         payload = {
             "type": "invoice.payment_succeeded",
-            "data": {"object": {"metadata": {"invoice_number": invoice.get("invoice_number")}}},
+            "data": {
+                "object": {
+                    "metadata": {"invoice_number": invoice.get("invoice_number")}
+                }
+            },
         }
         payload_str = json.dumps(payload)
 
         # Build Stripe-style signature header: t=<timestamp>,v1=<hmac_sha256(hex)>
-        import hmac
         import hashlib
+        import hmac
 
         timestamp = int(time.time())
         signed_payload = f"{timestamp}.{payload_str}".encode("utf-8")
-        signature = hmac.new(secret.encode("utf-8"), signed_payload, hashlib.sha256).hexdigest()
+        signature = hmac.new(
+            secret.encode("utf-8"), signed_payload, hashlib.sha256
+        ).hexdigest()
         sig_header = f"t={timestamp},v1={signature}"
 
         headers = {
@@ -467,6 +588,7 @@ async def test_full_pipeline_real_services(
         # If stripe SDK is available, validate the generated header locally using SDK
         try:
             import stripe
+
             try:
                 # This will raise if signature validation fails according to Stripe's logic
                 stripe.Webhook.construct_event(payload_str, sig_header, secret)
@@ -474,18 +596,27 @@ async def test_full_pipeline_real_services(
                 raise AssertionError("Local Stripe SDK verification failed", e)
         except Exception:
             # If stripe SDK is not present in the test image, fail explicitly to enforce SDK usage
-            raise AssertionError("stripe SDK must be installed in test image to run signed webhook verification")
+            raise AssertionError(
+                "stripe SDK must be installed in test image to run signed webhook verification"
+            )
 
-        _p("Posting signed webhook payload for invoice_number=%s", invoice.get("invoice_number"))
+        _p(
+            "Posting signed webhook payload for invoice_number=%s",
+            invoice.get("invoice_number"),
+        )
         webhook_resp = await client.post(
             "/api/v1/business/webhooks/stripe", content=payload_str, headers=headers
         )
 
-        _p("Webhook response status=%s body=%s", webhook_resp.status_code, getattr(webhook_resp, 'text', None))
+        _p(
+            "Webhook response status=%s body=%s",
+            webhook_resp.status_code,
+            getattr(webhook_resp, "text", None),
+        )
         assert webhook_resp.status_code == status.HTTP_200_OK, (
             "Stripe webhook endpoint did not accept signed payload",
             webhook_resp.status_code,
-            getattr(webhook_resp, 'text', None),
+            getattr(webhook_resp, "text", None),
         )
 
         # Poll DB for invoice paid status
@@ -508,6 +639,7 @@ async def test_full_pipeline_real_services(
     invoice_final = await db.billing_invoices.find_one({"user_id": user_id})
     _p("Final invoice state: %s", invoice_final)
     assert invoice_final and invoice_final.get("status") == "paid"
+
 
 @pytest.mark.true_e2e
 @pytest.mark.asyncio
@@ -539,15 +671,18 @@ async def test_complete_invoice_processing_flow(
     db = test_mongodb_client
 
     import uuid
+
     import httpx
 
-    external_api = os.environ.get('API_URL') or os.environ.get('TEST_API_URL') or None
-    use_external = os.environ.get('E2E_ONLY', 'false').lower() == 'true' or bool(external_api)
-    TRUE_E2E = os.environ.get('TRUE_E2E', 'false').lower() == 'true'
+    external_api = os.environ.get("API_URL") or os.environ.get("TEST_API_URL") or None
+    use_external = os.environ.get("E2E_ONLY", "false").lower() == "true" or bool(
+        external_api
+    )
+    TRUE_E2E = os.environ.get("TRUE_E2E", "false").lower() == "true"
     if TRUE_E2E:
-        assert use_external and external_api, (
-            "TRUE_E2E requires an external API (set API_URL or TEST_API_URL and run against the API container)"
-        )
+        assert (
+            use_external and external_api
+        ), "TRUE_E2E requires an external API (set API_URL or TEST_API_URL and run against the API container)"
 
     # Clean pipeline-related collections for deterministic run
     try:
@@ -579,19 +714,27 @@ async def test_complete_invoice_processing_flow(
     }
 
     reg_resp = await client.post("/api/auth/register", json=reg_payload)
-    assert reg_resp.status_code in (status.HTTP_200_OK, status.HTTP_201_CREATED), ("Register failed", reg_resp.status_code, getattr(reg_resp, 'text', None))
-    reg_body = reg_resp.json() if getattr(reg_resp, 'text', None) else {}
-    user_id = reg_body.get('id') or reg_body.get('user_id')
+    assert reg_resp.status_code in (status.HTTP_200_OK, status.HTTP_201_CREATED), (
+        "Register failed",
+        reg_resp.status_code,
+        getattr(reg_resp, "text", None),
+    )
+    reg_body = reg_resp.json() if getattr(reg_resp, "text", None) else {}
+    user_id = reg_body.get("id") or reg_body.get("user_id")
     assert user_id, f"Register response did not include user id: {reg_body}"
 
     # Step 2: Verify email via MailDev (canonical verification source for TRUE_E2E)
     try:
-        verification_link = await fetch_verification_link_for_email(test_email, timeout=120)
+        verification_link = await fetch_verification_link_for_email(
+            test_email, timeout=120
+        )
     except Exception:
         verification_link = None
 
     if not verification_link:
-        raise AssertionError(f"MailDev verification required for pure E2E; no verification email found for {test_email}")
+        raise AssertionError(
+            f"MailDev verification required for pure E2E; no verification email found for {test_email}"
+        )
 
     try:
         verify_resp = await client.get(verification_link)
@@ -599,15 +742,23 @@ async def test_complete_invoice_processing_flow(
         verify_resp = None
 
     # If GET did not complete verification, extract token and POST to the verify endpoint
-    if not verify_resp or verify_resp.status_code not in (status.HTTP_200_OK, status.HTTP_302_FOUND, status.HTTP_204_NO_CONTENT, status.HTTP_202_ACCEPTED):
-        from urllib.parse import urlparse, parse_qs
+    if not verify_resp or verify_resp.status_code not in (
+        status.HTTP_200_OK,
+        status.HTTP_302_FOUND,
+        status.HTTP_204_NO_CONTENT,
+        status.HTTP_202_ACCEPTED,
+    ):
+        from urllib.parse import parse_qs, urlparse
+
         try:
             q = urlparse(verification_link).query
-            token = parse_qs(q).get('token', [None])[0]
+            token = parse_qs(q).get("token", [None])[0]
         except Exception:
             token = None
         if token:
-            verify_resp = await client.post("/api/auth/verify-email", json={"token": token})
+            verify_resp = await client.post(
+                "/api/auth/verify-email", json={"token": token}
+            )
 
     if not verify_resp or verify_resp.status_code not in (
         status.HTTP_200_OK,
@@ -615,47 +766,72 @@ async def test_complete_invoice_processing_flow(
         status.HTTP_204_NO_CONTENT,
         status.HTTP_302_FOUND,
     ):
-        raise AssertionError("Email verification failed; test requires exercising the real verification flow")
+        raise AssertionError(
+            "Email verification failed; test requires exercising the real verification flow"
+        )
 
     # Login and get token
-    login_resp = await client.post("/api/auth/login", json={"email": test_email, "password": test_password})
-    assert login_resp.status_code == status.HTTP_200_OK, ("Login failed", login_resp.status_code, getattr(login_resp, 'text', None))
-    token = login_resp.json().get('access_token') or login_resp.json().get('token')
+    login_resp = await client.post(
+        "/api/auth/login", json={"email": test_email, "password": test_password}
+    )
+    assert login_resp.status_code == status.HTTP_200_OK, (
+        "Login failed",
+        login_resp.status_code,
+        getattr(login_resp, "text", None),
+    )
+    token = login_resp.json().get("access_token") or login_resp.json().get("token")
     assert token, "Login did not return an access token"
-    if hasattr(client, 'headers'):
+    if hasattr(client, "headers"):
         client.headers.update({"Authorization": f"Bearer {token}"})
 
     _p("Starting full-pipeline E2E test for user_id=%s", user_id)
 
     # Step 4: Subscribe user via public API to seed quotas (exercise subscription flow)
     billing_cycle = _dt.now().strftime("%Y-%m")
-    _p("Creating subscription via API for user=%s billing_cycle=%s", user_id, billing_cycle)
+    _p(
+        "Creating subscription via API for user=%s billing_cycle=%s",
+        user_id,
+        billing_cycle,
+    )
     resp = await client.post("/api/v1/business/subscribe", params={"tier": "starter"})
     _p("Subscribe response=%s body=%s", resp.status_code, getattr(resp, "text", None))
-    assert resp.status_code == status.HTTP_200_OK, ("Subscribe API failed", resp.status_code, getattr(resp, 'text', None))
+    assert resp.status_code == status.HTTP_200_OK, (
+        "Subscribe API failed",
+        resp.status_code,
+        getattr(resp, "text", None),
+    )
 
     # Wait for quota_limits to be seeded by app
     quota_doc = None
     deadline = time.time() + 10
     while time.time() < deadline:
-        quota_doc = await db.quota_limits.find_one({"user_id": user_id, "billing_cycle": billing_cycle})
+        quota_doc = await db.quota_limits.find_one(
+            {"user_id": user_id, "billing_cycle": billing_cycle}
+        )
         if quota_doc:
             break
         await asyncio.sleep(0.5)
-    assert quota_doc is not None, ("quota_limits not created after subscribing; subscription flow failed to seed quota_limits",)
+    assert quota_doc is not None, (
+        "quota_limits not created after subscribing; subscription flow failed to seed quota_limits",
+    )
 
     # Step 5: Upload PDF to trigger background processing
     pdf_content = generate_ocr_friendly_pdf()
     files = {"file": ("test_invoice.pdf", pdf_content, "application/pdf")}
     _p("Uploading PDF of %d bytes for user=%s", len(pdf_content), user_id)
     upload_resp = await client.post("/api/v1/pipeline/process-invoice", files=files)
-    assert upload_resp.status_code in (status.HTTP_200_OK, status.HTTP_202_ACCEPTED), ("Unexpected upload response", upload_resp.status_code)
+    assert upload_resp.status_code in (status.HTTP_200_OK, status.HTTP_202_ACCEPTED), (
+        "Unexpected upload response",
+        upload_resp.status_code,
+    )
     upload_body = upload_resp.json()
     job_id = upload_body.get("job_id")
     assert job_id, "Upload response did not return a job_id"
 
     # Step 6: Wait for background job completion
-    completed = await wait_for_job_completion_async(client, job_id, timeout_seconds=180, poll_interval=3)
+    completed = await wait_for_job_completion_async(
+        client, job_id, timeout_seconds=180, poll_interval=3
+    )
     assert completed, f"Job {job_id} did not complete in time"
 
     job_doc = await db.pipeline_orchestration_jobs.find_one({"job_id": job_id})
@@ -683,19 +859,21 @@ async def test_complete_invoice_processing_flow(
             break
 
     assert result_data is not None, f"Could not get result for job {job_id}"
-    assert result_data.get("status") == "complete", f"Job failed: {result_data.get('error')}"
+    assert (
+        result_data.get("status") == "complete"
+    ), f"Job failed: {result_data.get('error')}"
 
     # Step 8: Validate result structure and database state
     _p("6. Validating result structure...")
 
     # Basic structure validation
     assert "result" in result_data
-    assert "metadata" in result_data['result']
-    assert "invoice" in result_data['result']
-    assert "validation" in result_data['result']
-    assert "business_intelligence" in result_data['result']
-    assert "processing_insights" in result_data['result']
-    assert "transformed" in result_data['result']
+    assert "metadata" in result_data["result"]
+    assert "invoice" in result_data["result"]
+    assert "validation" in result_data["result"]
+    assert "business_intelligence" in result_data["result"]
+    assert "processing_insights" in result_data["result"]
+    assert "transformed" in result_data["result"]
 
     extracted_data = result_data["result"]
 
@@ -726,21 +904,33 @@ async def test_complete_invoice_processing_flow(
     endpoint_path = "/api/v1/business/internal/generate-invoices"
     test_internal_token = os.getenv("INTERNAL_API_TOKEN")
     if TRUE_E2E and not test_internal_token:
-        raise AssertionError("TRUE_E2E requires INTERNAL_API_TOKEN to be set in the test environment")
+        raise AssertionError(
+            "TRUE_E2E requires INTERNAL_API_TOKEN to be set in the test environment"
+        )
     headers = {"X-INTERNAL-TOKEN": test_internal_token} if test_internal_token else {}
 
-    if hasattr(client, 'app'):
-        raise AssertionError("Pure E2E requires running against an external API; in-process admin overrides are not allowed")
+    if hasattr(client, "app"):
+        raise AssertionError(
+            "Pure E2E requires running against an external API; in-process admin overrides are not allowed"
+        )
 
-    gen_resp = await client.post(endpoint_path, json={"billing_cycle": billing_cycle}, headers=headers)
+    gen_resp = await client.post(
+        endpoint_path, json={"billing_cycle": billing_cycle}, headers=headers
+    )
     if gen_resp.status_code != status.HTTP_200_OK:
-        raise AssertionError("Invoice generation endpoint failed", gen_resp.status_code, getattr(gen_resp, 'text', None))
+        raise AssertionError(
+            "Invoice generation endpoint failed",
+            gen_resp.status_code,
+            getattr(gen_resp, "text", None),
+        )
 
     # Poll DB for invoice creation
     invoice = None
     deadline = time.time() + 30
     while time.time() < deadline:
-        invoice = await db.billing_invoices.find_one({"user_id": user_id, "billing_cycle": billing_cycle})
+        invoice = await db.billing_invoices.find_one(
+            {"user_id": user_id, "billing_cycle": billing_cycle}
+        )
         if invoice:
             break
         await asyncio.sleep(1)
@@ -749,24 +939,46 @@ async def test_complete_invoice_processing_flow(
     # If not paid, post signed Stripe webhook
     if invoice.get("status") != "paid":
         secret = os.getenv("STRIPE_WEBHOOK_SECRET")
-        assert secret, "STRIPE_WEBHOOK_SECRET must be set in the test environment to exercise Stripe webhook verification"
-        payload = {"type": "invoice.payment_succeeded","data": {"object": {"metadata": {"invoice_number": invoice.get("invoice_number")}}}}
+        assert (
+            secret
+        ), "STRIPE_WEBHOOK_SECRET must be set in the test environment to exercise Stripe webhook verification"
+        payload = {
+            "type": "invoice.payment_succeeded",
+            "data": {
+                "object": {
+                    "metadata": {"invoice_number": invoice.get("invoice_number")}
+                }
+            },
+        }
         payload_str = json.dumps(payload)
-        import hmac, hashlib
+        import hashlib
+        import hmac
+
         timestamp = int(time.time())
         signed_payload = f"{timestamp}.{payload_str}".encode("utf-8")
-        signature = hmac.new(secret.encode("utf-8"), signed_payload, hashlib.sha256).hexdigest()
+        signature = hmac.new(
+            secret.encode("utf-8"), signed_payload, hashlib.sha256
+        ).hexdigest()
         sig_header = f"t={timestamp},v1={signature}"
         headers = {"Stripe-Signature": sig_header, "Content-Type": "application/json"}
         # validate with stripe SDK if present
         try:
             import stripe
+
             stripe.Webhook.construct_event(payload_str, sig_header, secret)
         except Exception:
-            raise AssertionError("stripe SDK must be installed in test image to run signed webhook verification")
+            raise AssertionError(
+                "stripe SDK must be installed in test image to run signed webhook verification"
+            )
 
-        webhook_resp = await client.post("/api/v1/business/webhooks/stripe", content=payload_str, headers=headers)
-        assert webhook_resp.status_code == status.HTTP_200_OK, ("Stripe webhook endpoint did not accept signed payload", webhook_resp.status_code, getattr(webhook_resp, 'text', None))
+        webhook_resp = await client.post(
+            "/api/v1/business/webhooks/stripe", content=payload_str, headers=headers
+        )
+        assert webhook_resp.status_code == status.HTTP_200_OK, (
+            "Stripe webhook endpoint did not accept signed payload",
+            webhook_resp.status_code,
+            getattr(webhook_resp, "text", None),
+        )
 
         # wait for invoice to be marked paid
         deadline = time.time() + 30
@@ -807,15 +1019,18 @@ async def test_consolidated_response_structure_validation(
 
     db = test_mongodb_client
     import uuid
+
     import httpx
 
-    external_api = os.environ.get('API_URL') or os.environ.get('TEST_API_URL') or None
-    use_external = os.environ.get('E2E_ONLY', 'false').lower() == 'true' or bool(external_api)
-    TRUE_E2E = os.environ.get('TRUE_E2E', 'false').lower() == 'true'
+    external_api = os.environ.get("API_URL") or os.environ.get("TEST_API_URL") or None
+    use_external = os.environ.get("E2E_ONLY", "false").lower() == "true" or bool(
+        external_api
+    )
+    TRUE_E2E = os.environ.get("TRUE_E2E", "false").lower() == "true"
     if TRUE_E2E:
-        assert use_external and external_api, (
-            "TRUE_E2E requires an external API (set API_URL or TEST_API_URL and run against the API container)"
-        )
+        assert (
+            use_external and external_api
+        ), "TRUE_E2E requires an external API (set API_URL or TEST_API_URL and run against the API container)"
 
     # Register a fresh user via the public API
     if use_external and external_api:
@@ -836,34 +1051,50 @@ async def test_consolidated_response_structure_validation(
     }
 
     reg_resp = await client.post("/api/auth/register", json=reg_payload)
-    assert reg_resp.status_code in (status.HTTP_200_OK, status.HTTP_201_CREATED), ("Register failed", reg_resp.status_code, getattr(reg_resp, 'text', None))
-    reg_body = reg_resp.json() if getattr(reg_resp, 'text', None) else {}
-    user_id = reg_body.get('id') or reg_body.get('user_id')
+    assert reg_resp.status_code in (status.HTTP_200_OK, status.HTTP_201_CREATED), (
+        "Register failed",
+        reg_resp.status_code,
+        getattr(reg_resp, "text", None),
+    )
+    reg_body = reg_resp.json() if getattr(reg_resp, "text", None) else {}
+    user_id = reg_body.get("id") or reg_body.get("user_id")
     assert user_id, f"Register response did not include user id: {reg_body}"
 
     # Step 2: Verify email via MailDev (canonical verification source for TRUE_E2E)
     try:
-        verification_link = await fetch_verification_link_for_email(test_email, timeout=120)
+        verification_link = await fetch_verification_link_for_email(
+            test_email, timeout=120
+        )
     except Exception:
         verification_link = None
 
     if not verification_link:
-        raise AssertionError(f"MailDev verification required for pure E2E; no verification email found for {test_email}")
+        raise AssertionError(
+            f"MailDev verification required for pure E2E; no verification email found for {test_email}"
+        )
 
     try:
         verify_resp = await client.get(verification_link)
     except Exception:
         verify_resp = None
 
-    if not verify_resp or verify_resp.status_code not in (status.HTTP_200_OK, status.HTTP_302_FOUND, status.HTTP_204_NO_CONTENT, status.HTTP_202_ACCEPTED):
-        from urllib.parse import urlparse, parse_qs
+    if not verify_resp or verify_resp.status_code not in (
+        status.HTTP_200_OK,
+        status.HTTP_302_FOUND,
+        status.HTTP_204_NO_CONTENT,
+        status.HTTP_202_ACCEPTED,
+    ):
+        from urllib.parse import parse_qs, urlparse
+
         try:
             q = urlparse(verification_link).query
-            token = parse_qs(q).get('token', [None])[0]
+            token = parse_qs(q).get("token", [None])[0]
         except Exception:
             token = None
         if token:
-            verify_resp = await client.post("/api/auth/verify-email", json={"token": token})
+            verify_resp = await client.post(
+                "/api/auth/verify-email", json={"token": token}
+            )
 
     if not verify_resp or verify_resp.status_code not in (
         status.HTTP_200_OK,
@@ -871,38 +1102,59 @@ async def test_consolidated_response_structure_validation(
         status.HTTP_204_NO_CONTENT,
         status.HTTP_302_FOUND,
     ):
-        raise AssertionError("Email verification failed; test requires exercising the real verification flow")
+        raise AssertionError(
+            "Email verification failed; test requires exercising the real verification flow"
+        )
 
     # Login and attach token
-    login_resp = await client.post("/api/auth/login", json={"email": test_email, "password": test_password})
-    assert login_resp.status_code == status.HTTP_200_OK, ("Login failed", login_resp.status_code, getattr(login_resp, 'text', None))
-    token = login_resp.json().get('access_token') or login_resp.json().get('token')
+    login_resp = await client.post(
+        "/api/auth/login", json={"email": test_email, "password": test_password}
+    )
+    assert login_resp.status_code == status.HTTP_200_OK, (
+        "Login failed",
+        login_resp.status_code,
+        getattr(login_resp, "text", None),
+    )
+    token = login_resp.json().get("access_token") or login_resp.json().get("token")
     assert token, "Login did not return an access token"
-    if hasattr(client, 'headers'):
+    if hasattr(client, "headers"):
         client.headers.update({"Authorization": f"Bearer {token}"})
 
     _p("Test user: %s", test_email)
 
     # Step 4: Subscribe via API to seed quota_limits (exercise subscription flow)
     billing_cycle = _dt.now().strftime("%Y-%m")
-    _p("Creating subscription via API for user=%s billing_cycle=%s", user_id, billing_cycle)
+    _p(
+        "Creating subscription via API for user=%s billing_cycle=%s",
+        user_id,
+        billing_cycle,
+    )
     resp = await client.post("/api/v1/business/subscribe", params={"tier": "starter"})
     _p("Subscribe response=%s body=%s", resp.status_code, getattr(resp, "text", None))
-    assert resp.status_code == status.HTTP_200_OK, ("Subscribe API failed", resp.status_code, getattr(resp, 'text', None))
+    assert resp.status_code == status.HTTP_200_OK, (
+        "Subscribe API failed",
+        resp.status_code,
+        getattr(resp, "text", None),
+    )
 
     # Wait for quota_limits to be seeded by app
     quota_doc = None
     deadline = time.time() + 10
     while time.time() < deadline:
-        quota_doc = await db.quota_limits.find_one({"user_id": user_id, "billing_cycle": billing_cycle})
+        quota_doc = await db.quota_limits.find_one(
+            {"user_id": user_id, "billing_cycle": billing_cycle}
+        )
         if quota_doc:
             break
         await asyncio.sleep(0.5)
-    assert quota_doc is not None, ("quota_limits not created after subscribing; subscription flow failed to seed quota_limits",)
+    assert quota_doc is not None, (
+        "quota_limits not created after subscribing; subscription flow failed to seed quota_limits",
+    )
 
     # ===== 1. GENERATE COMPREHENSIVE UK INVOICE PDF =====
     _p("1. Generating comprehensive UK invoice PDF...")
-    from tests.e2e.utils.invoice_generator import generate_comprehensive_uk_invoice_pdf
+    from tests.e2e.utils.invoice_generator import \
+        generate_comprehensive_uk_invoice_pdf
 
     pdf_content = generate_comprehensive_uk_invoice_pdf()
     _p("   Generated comprehensive invoice (%s bytes)", len(pdf_content))
@@ -961,15 +1213,17 @@ async def test_consolidated_response_structure_validation(
 
     missing_sections = []
     for section in required_sections:
-        if section not in consolidated_result['result']:
+        if section not in consolidated_result["result"]:
             missing_sections.append(section)
 
-    assert not missing_sections, f"Missing sections in consolidated response: {missing_sections}"
+    assert (
+        not missing_sections
+    ), f"Missing sections in consolidated response: {missing_sections}"
     _p("   ✓ All top-level sections present")
 
     # ===== 6. VALIDATE METADATA SECTION =====
     _p("6. Validating metadata section...")
-    metadata = consolidated_result['result']["metadata"]
+    metadata = consolidated_result["result"]["metadata"]
     assert "processing" in metadata
     assert "source" in metadata
 
@@ -981,7 +1235,7 @@ async def test_consolidated_response_structure_validation(
     _p("   ✓ Metadata section validated")
 
     # ===== 7. VALIDATE INVOICE SECTION (Core Data) =====
-    invoice = consolidated_result['result']["invoice"]
+    invoice = consolidated_result["result"]["invoice"]
     required_invoice_subsections = ["legal", "entities", "transaction"]
 
     for subsection in required_invoice_subsections:
@@ -1025,8 +1279,13 @@ async def test_consolidated_response_structure_validation(
     # ===== 8. VALIDATE VALIDATION SECTION =====
     _p("8. Validating validation section...")
 
-    validation = consolidated_result['result']["validation"]
-    required_validation_subsections = ["hmrc_compliance", "quality_scores", "issues", "suggestions"]
+    validation = consolidated_result["result"]["validation"]
+    required_validation_subsections = [
+        "hmrc_compliance",
+        "quality_scores",
+        "issues",
+        "suggestions",
+    ]
 
     for subsection in required_validation_subsections:
         assert subsection in validation, f"Missing validation subsection: {subsection}"
@@ -1039,13 +1298,19 @@ async def test_consolidated_response_structure_validation(
 
     # Validate quality scores
     quality_scores = validation["quality_scores"]
-    expected_scores = ["extraction_confidence", "data_completeness", "calculation_accuracy",
-                       "supplier_verification"]
+    expected_scores = [
+        "extraction_confidence",
+        "data_completeness",
+        "calculation_accuracy",
+        "supplier_verification",
+    ]
 
     for score in expected_scores:
         assert score in quality_scores, f"Missing quality score: {score}"
         if quality_scores[score] is not None:
-            assert 0 <= quality_scores[score] <= 100, f"Invalid {score} value: {quality_scores[score]}"
+            assert (
+                0 <= quality_scores[score] <= 100
+            ), f"Invalid {score} value: {quality_scores[score]}"
 
     # Validate issues structure
     issues = validation["issues"]
@@ -1058,11 +1323,18 @@ async def test_consolidated_response_structure_validation(
     # ===== 9. VALIDATE BUSINESS INTELLIGENCE SECTION =====
     _p("9. Validating business intelligence section...")
 
-    business_intel = consolidated_result['result']["business_intelligence"]
-    required_bi_subsections = ["accounting", "cash_flow", "supplier_insights", "vat_optimization"]
+    business_intel = consolidated_result["result"]["business_intelligence"]
+    required_bi_subsections = [
+        "accounting",
+        "cash_flow",
+        "supplier_insights",
+        "vat_optimization",
+    ]
 
     for subsection in required_bi_subsections:
-        assert subsection in business_intel, f"Missing business intelligence subsection: {subsection}"
+        assert (
+            subsection in business_intel
+        ), f"Missing business intelligence subsection: {subsection}"
 
     # Validate accounting insights
     accounting = business_intel["accounting"]
@@ -1089,11 +1361,17 @@ async def test_consolidated_response_structure_validation(
     # ===== 10. VALIDATE PROCESSING INSIGHTS SECTION =====
     _p("10. Validating processing insights section...")
 
-    processing = consolidated_result['result']["processing_insights"]
-    required_processing_subsections = ["extraction_summary", "confidence_breakdown", "improvement_opportunities"]
+    processing = consolidated_result["result"]["processing_insights"]
+    required_processing_subsections = [
+        "extraction_summary",
+        "confidence_breakdown",
+        "improvement_opportunities",
+    ]
 
     for subsection in required_processing_subsections:
-        assert subsection in processing, f"Missing processing insights subsection: {subsection}"
+        assert (
+            subsection in processing
+        ), f"Missing processing insights subsection: {subsection}"
 
     # Validate extraction summary
     extraction_summary = processing["extraction_summary"]
@@ -1111,7 +1389,7 @@ async def test_consolidated_response_structure_validation(
     # ===== 11. VALIDATE TRANSFORMED SECTION =====
     _p("11. Validating transformed section...")
 
-    transformed = consolidated_result['result']["transformed"]
+    transformed = consolidated_result["result"]["transformed"]
     assert "mtd_compatible" in transformed
 
     mtd_data = transformed["mtd_compatible"]
@@ -1126,7 +1404,9 @@ async def test_consolidated_response_structure_validation(
 
     vat_number = legal["vat_information"].get("vat_number")
     if vat_number:
-        assert vat_number.upper().startswith("GB"), f"Invalid UK VAT number format: {vat_number}"
+        assert vat_number.upper().startswith(
+            "GB"
+        ), f"Invalid UK VAT number format: {vat_number}"
         _p("   ✓ UK VAT number format validated: %s", vat_number)
 
     currency = legal["monetary"].get("currency")
@@ -1135,7 +1415,10 @@ async def test_consolidated_response_structure_validation(
 
     supplier_address = entities["supplier"]["address"]
     if supplier_address.get("raw"):
-        assert "postcode" in supplier_address["components"] or "postcode" in supplier_address
+        assert (
+            "postcode" in supplier_address["components"]
+            or "postcode" in supplier_address
+        )
         _p("   ✓ UK address structure validated")
 
     hmrc_status = validation["hmrc_compliance"].get("status")
@@ -1170,7 +1453,7 @@ async def test_consolidated_response_structure_validation(
     if "result" in job_doc and isinstance(job_doc["result"], dict):
         db_result = job_doc["result"]
         if "response_format" in db_result:
-            _p("   Database stored format: %s", db_result["response_format"]) 
+            _p("   Database stored format: %s", db_result["response_format"])
 
     _p("   ✓ Database consistency validated")
 
@@ -1183,46 +1466,46 @@ async def test_consolidated_response_structure_validation(
         "status": "success",
         "sections_validated": {
             "metadata": True,
-            "invoice": {
-                "legal": True,
-                "entities": True,
-                "transaction": True
-            },
+            "invoice": {"legal": True, "entities": True, "transaction": True},
             "validation": {
                 "hmrc_compliance": True,
                 "quality_scores": True,
                 "issues": True,
-                "suggestions": True
+                "suggestions": True,
             },
             "business_intelligence": {
                 "accounting": True,
                 "cash_flow": True,
                 "supplier_insights": True,
-                "vat_optimization": True
+                "vat_optimization": True,
             },
             "processing_insights": {
                 "extraction_summary": True,
                 "confidence_breakdown": True,
-                "improvement_opportunities": True
+                "improvement_opportunities": True,
             },
-            "transformed": {
-                "mtd_compatible": True
-            }
+            "transformed": {"mtd_compatible": True},
         },
         "uk_specific_validation": {
             "vat_number_format": vat_number is not None,
             "currency_gbp": currency == "GBP",
-            "hmrc_compliance_status": hmrc_status in valid_statuses
+            "hmrc_compliance_status": hmrc_status in valid_statuses,
         },
         "quality_metrics": {
             "extraction_confidence": extraction_confidence,
-            "data_completeness": data_completeness
+            "data_completeness": data_completeness,
         },
         "extraction_statistics": {
-            "supplier_fields_extracted": len(entities["supplier"]["identification"]) if entities["supplier"]["identification"] else 0,
-            "line_items_count": len(transaction["line_items"]) if transaction.get("line_items") else 0,
-            "vat_rates_detected": len(legal["vat_information"].get("vat_rates_present", []))
-        }
+            "supplier_fields_extracted": len(entities["supplier"]["identification"])
+            if entities["supplier"]["identification"]
+            else 0,
+            "line_items_count": len(transaction["line_items"])
+            if transaction.get("line_items")
+            else 0,
+            "vat_rates_detected": len(
+                legal["vat_information"].get("vat_rates_present", [])
+            ),
+        },
     }
 
     _p("\n=== CONSOLIDATED RESPONSE TEST COMPLETE ===")
@@ -1232,11 +1515,19 @@ async def test_consolidated_response_structure_validation(
     _p("✓ Database consistency maintained")
 
     _p("\nKey extracted data:")
-    _p("  Invoice Number: %s", legal['identification'].get('invoice_number', 'Not found'))
-    _p("  Supplier Name: %s", entities['supplier']['identification'].get('name', 'Not found'))
-    _p("  Total Amount: %s", legal['monetary'].get('total_amount', 'Not found'))
+    _p(
+        "  Invoice Number: %s",
+        legal["identification"].get("invoice_number", "Not found"),
+    )
+    _p(
+        "  Supplier Name: %s",
+        entities["supplier"]["identification"].get("name", "Not found"),
+    )
+    _p("  Total Amount: %s", legal["monetary"].get("total_amount", "Not found"))
     _p("  HMRC Status: %s", hmrc_status)
-    _p("  Ready for Export: %s", business_intel['accounting'].get('ready_for_export', False))
+    _p(
+        "  Ready for Export: %s",
+        business_intel["accounting"].get("ready_for_export", False),
+    )
 
     return test_report
-

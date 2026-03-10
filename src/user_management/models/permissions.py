@@ -1,5 +1,6 @@
 from enum import Enum
 
+
 # --- Permission and Role Definitions ---
 # Define Granular permissions
 class Permission(str, Enum):
@@ -18,6 +19,7 @@ class Permission(str, Enum):
     # System Permissions
     SYSTEM_STATS_READ = "system:stats:read"
 
+
 # Define roles as collections of permissions
 ROLE_PERMISSIONS = {
     "admin": [
@@ -32,7 +34,7 @@ ROLE_PERMISSIONS = {
     "internal": [
         Permission.DOCUMENT_UPLOAD,
         Permission.DOCUMENT_PROCESS,
-        Permission.DOCUMENT_READ_ALL, # Internal users can see all client docs
+        Permission.DOCUMENT_READ_ALL,  # Internal users can see all client docs
         Permission.DOCUMENT_DELETE_OWN,
         Permission.SYSTEM_STATS_READ,
     ],

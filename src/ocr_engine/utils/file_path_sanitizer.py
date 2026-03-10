@@ -1,10 +1,10 @@
-from pathlib import Path
-from typing import Union
-import re
 import logging
+import re
 import tempfile
 import uuid
 from datetime import datetime
+from pathlib import Path
+from typing import Union
 
 logger = logging.getLogger(__name__)
 
@@ -12,27 +12,27 @@ logger = logging.getLogger(__name__)
 class FilePathSanitizer:
     """Sanitize and validate file paths for security"""
 
-    ALLOWED_FILENAME_CHARS = r'^[a-zA-Z0-9\-_\.\s\(\)\[\]]+$'
+    ALLOWED_FILENAME_CHARS = r"^[a-zA-Z0-9\-_\.\s\(\)\[\]]+$"
 
     # Updated: More specific blacklist patterns
     # Don't blacklist all forward slashes, only suspicious patterns
     # Updated: Remove r'^/' from blacklist since /tmp is allowed
     BLACKLISTED_PATTERNS = [
-        r'\.\./',  # Directory traversal up
-        r'\.\.\\',  # Directory traversal up (Windows)
-        r'^[A-Za-z]:\\',  # Absolute path (Windows) - C:\ etc.
-        r'\|\|',  # Command separator
-        r'&&',  # Command separator
-        r';',  # Command separator
-        r'`',  # Command substitution
-        r'\$\(',  # Command substitution
-        r'<',  # Redirection
-        r'>',  # Redirection
-        r'\|',  # Pipe
-        r'\*',  # Wildcard (in path context)
-        r'\?',  # Wildcard
-        r'\[',  # Character class (could be wildcard)
-        r'\]',  # Character class
+        r"\.\./",  # Directory traversal up
+        r"\.\.\\",  # Directory traversal up (Windows)
+        r"^[A-Za-z]:\\",  # Absolute path (Windows) - C:\ etc.
+        r"\|\|",  # Command separator
+        r"&&",  # Command separator
+        r";",  # Command separator
+        r"`",  # Command substitution
+        r"\$\(",  # Command substitution
+        r"<",  # Redirection
+        r">",  # Redirection
+        r"\|",  # Pipe
+        r"\*",  # Wildcard (in path context)
+        r"\?",  # Wildcard
+        r"\[",  # Character class (could be wildcard)
+        r"\]",  # Character class
     ]
 
     @staticmethod
@@ -55,13 +55,17 @@ class FilePathSanitizer:
             # Check for blacklisted patterns
             for pattern in FilePathSanitizer.BLACKLISTED_PATTERNS:
                 if re.search(pattern, path_str, re.IGNORECASE):
-                    logger.warning(f"Blacklisted pattern in path: {pattern} in {path_str}")
+                    logger.warning(
+                        f"Blacklisted pattern in path: {pattern} in {path_str}"
+                    )
                     return False
 
             # Ensure path is within temp directory
             temp_dir = Path(tempfile.gettempdir()).resolve()
             if not path_str.startswith(str(temp_dir)):
-                logger.warning(f"Path outside temp directory: {path} (temp dir is {temp_dir})")
+                logger.warning(
+                    f"Path outside temp directory: {path} (temp dir is {temp_dir})"
+                )
                 return False
 
             return True

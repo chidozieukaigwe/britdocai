@@ -2,18 +2,20 @@
 """
 Production-grade tests for Cloud Path Management Service
 """
-import pytest
-import tempfile
 import hashlib
-from unittest.mock import Mock, patch, MagicMock
-from pathlib import Path
-from urllib.parse import urlparse
 import os
+import tempfile
+from pathlib import Path
+from unittest.mock import MagicMock, Mock, patch
+from urllib.parse import urlparse
 
-from ocr_engine.config.factory import get_config, CloudProvider
+import pytest
+
+from ocr_engine.config.factory import CloudProvider, get_config
 from ocr_engine.config.infrastructure.cloud_paths import CloudPathService
 
 pytestmark = pytest.mark.unit
+
 
 class TestCloudPathServiceInitialization:
     """Test CloudPathService initialization and configuration"""
@@ -26,8 +28,8 @@ class TestCloudPathServiceInitialization:
         # Assert
         assert service.config is not None
         assert service.storage_config is not None
-        assert hasattr(service, 'bucket')
-        assert hasattr(service, 'base_path')
+        assert hasattr(service, "bucket")
+        assert hasattr(service, "base_path")
         assert isinstance(service.path_templates, dict)
         assert len(service.path_templates) > 0
 
@@ -58,7 +60,7 @@ class TestCloudPathServiceInitialization:
             "models",
             "training_data",
             "ocr_results",
-            "exports"
+            "exports",
         ]
 
         # Act
@@ -68,7 +70,9 @@ class TestCloudPathServiceInitialization:
         for template in expected_templates:
             assert template in service.path_templates
             assert isinstance(service.path_templates[template], str)
-            assert '{' in service.path_templates[template]  # Should contain placeholders
+            assert (
+                "{" in service.path_templates[template]
+            )  # Should contain placeholders
 
 
 class TestCloudPathServiceGeneratePath:
@@ -85,7 +89,9 @@ class TestCloudPathServiceGeneratePath:
         service = CloudPathService()
 
         # Act
-        path = service.generate_path("raw_documents", uuid="test-uuid", filename="document.pdf")
+        path = service.generate_path(
+            "raw_documents", uuid="test-uuid", filename="document.pdf"
+        )
 
         # Assert
         assert path == "documents/raw/test-uuid/document.pdf"
@@ -102,7 +108,7 @@ class TestCloudPathServiceGeneratePath:
         assert path.startswith("documents/raw/")
         assert path.endswith("/document.pdf")
         # Check that a UUID was inserted
-        path_parts = path.split('/')
+        path_parts = path.split("/")
         assert len(path_parts) == 4
         uuid_part = path_parts[2]
         assert len(uuid_part) == 32  # MD5 hash length
@@ -117,7 +123,7 @@ class TestCloudPathServiceGeneratePath:
             "ocr_results",
             document_id="doc-123",
             filename="results.json",
-            timestamp="2024-01-01"
+            timestamp="2024-01-01",
         )
 
         # Assert
@@ -158,7 +164,11 @@ class TestCloudPathServiceGeneratePath:
             "models": {"model_name": "cnn", "version": "v1", "filename": "model.pt"},
             "training_data": {"dataset_name": "imagenet", "filename": "data.npy"},
             "ocr_results": {"document_id": "456", "filename": "ocr.json"},
-            "exports": {"user_id": "user1", "timestamp": "2024-01-01", "filename": "export.zip"}
+            "exports": {
+                "user_id": "user1",
+                "timestamp": "2024-01-01",
+                "filename": "export.zip",
+            },
         }
 
         for path_type, params in test_params.items():
@@ -169,14 +179,16 @@ class TestCloudPathServiceGeneratePath:
             assert path is not None
             assert isinstance(path, str)
             # Verify all placeholders are replaced
-            assert '{' not in path
-            assert '}' not in path
+            assert "{" not in path
+            assert "}" not in path
 
-    @patch('os.urandom')
+    @patch("os.urandom")
     def test_default_uuid_generation(self, mock_urandom):
         """Test that default UUID uses os.urandom"""
         # Arrange
-        mock_urandom.return_value = b'\x00' * 16  # Will produce '00000000000000000000000000000000'
+        mock_urandom.return_value = (
+            b"\x00" * 16
+        )  # Will produce '00000000000000000000000000000000'
         service = CloudPathService()
 
         # Act
@@ -203,7 +215,9 @@ class TestCloudPathServiceS3URIs:
     def test_generate_s3_uri(self, service):
         """Test generating full S3 URI"""
         # Act
-        s3_uri = service.generate_s3_uri("raw_documents", uuid="test-uuid", filename="doc.pdf")
+        s3_uri = service.generate_s3_uri(
+            "raw_documents", uuid="test-uuid", filename="doc.pdf"
+        )
 
         # Assert
         assert s3_uri == "s3://my-test-bucket/documents/raw/test-uuid/doc.pdf"
@@ -219,7 +233,9 @@ class TestCloudPathServiceS3URIs:
         service = CloudPathService(config=mock_config)
 
         # Act
-        s3_uri = service.generate_s3_uri("raw_documents", uuid="test", filename="doc.pdf")
+        s3_uri = service.generate_s3_uri(
+            "raw_documents", uuid="test", filename="doc.pdf"
+        )
 
         # Assert - Should include base_path
         assert s3_uri == "s3://my-bucket/my-app/data/documents/raw/test/doc.pdf"
@@ -255,7 +271,7 @@ class TestCloudPathServiceS3URIs:
             "https://my-bucket/path/to/file",
             "gs://my-bucket/path/to/file",
             "file:///path/to/file",
-            "relative/path/to/file"
+            "relative/path/to/file",
         ]
 
         for uri in invalid_uris:
@@ -293,8 +309,15 @@ class TestCloudPathServiceS3URIs:
         # Arrange
         test_params = {
             "raw_documents": {"uuid": "test-uuid-123", "filename": "document.pdf"},
-            "processed_documents": {"document_id": "doc-456", "filename": "processed.pdf"},
-            "exports": {"user_id": "user789", "timestamp": "2024-01-01", "filename": "export.zip"}
+            "processed_documents": {
+                "document_id": "doc-456",
+                "filename": "processed.pdf",
+            },
+            "exports": {
+                "user_id": "user789",
+                "timestamp": "2024-01-01",
+                "filename": "export.zip",
+            },
         }
 
         for path_type, params in test_params.items():
@@ -340,7 +363,7 @@ class TestCloudPathServiceLocalCache:
     def test_get_local_cache_path_creates_parents(self, service, tmp_path):
         """Test that cache directory is created"""
         # Arrange
-        with patch.object(Path, 'mkdir') as mock_mkdir:
+        with patch.object(Path, "mkdir") as mock_mkdir:
             # Act
             service.get_local_cache_path("test/path")
 
@@ -388,9 +411,7 @@ class TestCloudPathServiceEnvironmentPaths:
 
         # Act
         path = service.get_path_for_environment(
-            "raw_documents",
-            uuid="test-uuid",
-            filename="document.pdf"
+            "raw_documents", uuid="test-uuid", filename="document.pdf"
         )
 
         # Assert
@@ -412,9 +433,7 @@ class TestCloudPathServiceEnvironmentPaths:
 
         # Act
         path = service.get_path_for_environment(
-            "raw_documents",
-            uuid="test-uuid",
-            filename="document.pdf"
+            "raw_documents", uuid="test-uuid", filename="document.pdf"
         )
 
         # Assert
@@ -431,24 +450,41 @@ class TestCloudPathServiceEnvironmentPaths:
         mock_config.environment = "development"
         service = CloudPathService(config=mock_config)
 
-        with patch('pathlib.Path.mkdir') as mock_mkdir:
+        with patch("pathlib.Path.mkdir") as mock_mkdir:
             # Act
             service.get_path_for_environment(
-                "raw_documents",
-                uuid="test-uuid",
-                filename="document.pdf"
+                "raw_documents", uuid="test-uuid", filename="document.pdf"
             )
 
             # Assert
             mock_mkdir.assert_called_once_with(parents=True, exist_ok=True)
 
-    @pytest.mark.parametrize("environment,provider,expected_scheme", [
-        ("development", CloudProvider.LOCAL, "file"),
-        ("development", CloudProvider.AWS, "s3"),  # Current implementation always returns s3://
-        ("staging", CloudProvider.AWS, "s3"),  # Current implementation always returns s3://
-        ("production", CloudProvider.AWS, "s3"),  # Current implementation always returns s3://
-        ("production", CloudProvider.GCP, "s3"),  # TODO: Should be 'gs' but current implementation returns 's3'
-    ])
+    @pytest.mark.parametrize(
+        "environment,provider,expected_scheme",
+        [
+            ("development", CloudProvider.LOCAL, "file"),
+            (
+                "development",
+                CloudProvider.AWS,
+                "s3",
+            ),  # Current implementation always returns s3://
+            (
+                "staging",
+                CloudProvider.AWS,
+                "s3",
+            ),  # Current implementation always returns s3://
+            (
+                "production",
+                CloudProvider.AWS,
+                "s3",
+            ),  # Current implementation always returns s3://
+            (
+                "production",
+                CloudProvider.GCP,
+                "s3",
+            ),  # TODO: Should be 'gs' but current implementation returns 's3'
+        ],
+    )
     def test_path_scheme_by_environment(self, environment, provider, expected_scheme):
         """Test various environment and provider combinations
 
@@ -467,9 +503,7 @@ class TestCloudPathServiceEnvironmentPaths:
 
         # Act
         path = service.get_path_for_environment(
-            "raw_documents",
-            uuid="test",
-            filename="doc.pdf"
+            "raw_documents", uuid="test", filename="doc.pdf"
         )
 
         # Assert
@@ -489,18 +523,21 @@ class TestCloudPathServiceCloudDetection:
     def service(self):
         return CloudPathService()
 
-    @pytest.mark.parametrize("path,expected", [
-        ("s3://bucket/path/to/file", True),
-        ("gs://bucket/path/to/file", True),
-        ("az://bucket/path/to/file", True),
-        ("minio://bucket/path/to/file", True),
-        ("https://bucket.s3.amazonaws.com/path", False),  # Not a direct URI
-        ("/local/path/to/file", False),
-        ("relative/path/to/file", False),
-        ("file:///local/path/to/file", False),
-        ("C:\\Windows\\Path\\file.txt", False),
-        (Path("/local/path"), False),
-    ])
+    @pytest.mark.parametrize(
+        "path,expected",
+        [
+            ("s3://bucket/path/to/file", True),
+            ("gs://bucket/path/to/file", True),
+            ("az://bucket/path/to/file", True),
+            ("minio://bucket/path/to/file", True),
+            ("https://bucket.s3.amazonaws.com/path", False),  # Not a direct URI
+            ("/local/path/to/file", False),
+            ("relative/path/to/file", False),
+            ("file:///local/path/to/file", False),
+            ("C:\\Windows\\Path\\file.txt", False),
+            (Path("/local/path"), False),
+        ],
+    )
     def test_is_cloud_path(self, service, path, expected):
         """Test various path patterns for cloud detection"""
         # Act
@@ -537,9 +574,13 @@ class TestCloudPathServicePresignedURLs:
         """Test successful presigned URL generation"""
         # Arrange
         mock_storage_client = Mock()
-        mock_storage_client.generate_presigned_url.return_value = "https://presigned.url"
+        mock_storage_client.generate_presigned_url.return_value = (
+            "https://presigned.url"
+        )
 
-        with patch('ocr_engine.config.infrastructure.cloud_paths.infrastructure_registry') as mock_registry:
+        with patch(
+            "ocr_engine.config.infrastructure.cloud_paths.infrastructure_registry"
+        ) as mock_registry:
             mock_registry.get.return_value = mock_storage_client
 
             # Act
@@ -548,15 +589,17 @@ class TestCloudPathServicePresignedURLs:
             # Assert
             assert url == "https://presigned.url"
             mock_storage_client.generate_presigned_url.assert_called_once_with(
-                'get_object',
-                Params={'Bucket': 'test-bucket', 'Key': 'path/to/object'},
-                ExpiresIn=900
+                "get_object",
+                Params={"Bucket": "test-bucket", "Key": "path/to/object"},
+                ExpiresIn=900,
             )
 
     def test_generate_presigned_url_no_client(self, service):
         """Test presigned URL generation without storage client"""
         # Arrange
-        with patch('ocr_engine.config.infrastructure.cloud_paths.infrastructure_registry') as mock_registry:
+        with patch(
+            "ocr_engine.config.infrastructure.cloud_paths.infrastructure_registry"
+        ) as mock_registry:
             mock_registry.get.return_value = None
 
             # Act & Assert
@@ -569,9 +612,13 @@ class TestCloudPathServicePresignedURLs:
         """Test presigned URL with different bucket"""
         # Arrange
         mock_storage_client = Mock()
-        mock_storage_client.generate_presigned_url.return_value = "https://presigned.url"
+        mock_storage_client.generate_presigned_url.return_value = (
+            "https://presigned.url"
+        )
 
-        with patch('ocr_engine.config.infrastructure.cloud_paths.infrastructure_registry') as mock_registry:
+        with patch(
+            "ocr_engine.config.infrastructure.cloud_paths.infrastructure_registry"
+        ) as mock_registry:
             mock_registry.get.return_value = mock_storage_client
 
             # Create service with different bucket
@@ -587,9 +634,9 @@ class TestCloudPathServicePresignedURLs:
 
             # Assert
             mock_storage_client.generate_presigned_url.assert_called_once_with(
-                'get_object',
-                Params={'Bucket': 'other-bucket', 'Key': 'path/to/object'},
-                ExpiresIn=3600  # Default expiry
+                "get_object",
+                Params={"Bucket": "other-bucket", "Key": "path/to/object"},
+                ExpiresIn=3600,  # Default expiry
             )
 
 
@@ -607,9 +654,7 @@ class TestCloudPathServiceEdgeCases:
 
         # Act
         path = service.generate_path(
-            "raw_documents",
-            uuid="normal-uuid",
-            filename=special_filename
+            "raw_documents", uuid="normal-uuid", filename=special_filename
         )
 
         # Assert
@@ -624,9 +669,7 @@ class TestCloudPathServiceEdgeCases:
 
         # Act
         path = service.generate_path(
-            "raw_documents",
-            uuid="test-uuid",
-            filename=unicode_filename
+            "raw_documents", uuid="test-uuid", filename=unicode_filename
         )
 
         # Assert
@@ -639,9 +682,7 @@ class TestCloudPathServiceEdgeCases:
 
         # Act
         path = service.generate_path(
-            "raw_documents",
-            uuid="test-uuid",
-            filename=dangerous_filename
+            "raw_documents", uuid="test-uuid", filename=dangerous_filename
         )
 
         # Assert
@@ -690,7 +731,7 @@ class TestCloudPathServiceIntegration:
             "ocr_results",
             document_id="doc-789",
             filename="results.json",
-            timestamp="2024-01-01T12:00:00"
+            timestamp="2024-01-01T12:00:00",
         )
 
         # Assert
@@ -725,27 +766,32 @@ class TestCloudPathServiceIntegration:
 
         # Act - Generate paths for each stage
         raw_path = service.generate_s3_uri(
-            "raw_documents",
-            uuid=document_uuid,
-            filename="scanned_document.pdf"
+            "raw_documents", uuid=document_uuid, filename="scanned_document.pdf"
         )
 
         processed_path = service.generate_s3_uri(
             "processed_documents",
             document_id=document_id,
-            filename="processed_document.pdf"
+            filename="processed_document.pdf",
         )
 
         ocr_path = service.generate_s3_uri(
-            "ocr_results",
-            document_id=document_id,
-            filename="extracted_text.json"
+            "ocr_results", document_id=document_id, filename="extracted_text.json"
         )
 
         # Assert - Verify all paths are properly formed
-        assert raw_path == f"s3://company-docs/ocr-pipeline/documents/raw/{document_uuid}/scanned_document.pdf"
-        assert processed_path == f"s3://company-docs/ocr-pipeline/documents/processed/{document_id}/processed_document.pdf"
-        assert ocr_path == f"s3://company-docs/ocr-pipeline/ocr/results/{document_id}/extracted_text.json"
+        assert (
+            raw_path
+            == f"s3://company-docs/ocr-pipeline/documents/raw/{document_uuid}/scanned_document.pdf"
+        )
+        assert (
+            processed_path
+            == f"s3://company-docs/ocr-pipeline/documents/processed/{document_id}/processed_document.pdf"
+        )
+        assert (
+            ocr_path
+            == f"s3://company-docs/ocr-pipeline/ocr/results/{document_id}/extracted_text.json"
+        )
 
         # Verify we can parse all paths
         for path in [raw_path, processed_path, ocr_path]:
@@ -760,8 +806,8 @@ class TestCloudPathServiceThreadSafety:
 
     def test_concurrent_path_generation(self):
         """Test generating paths from multiple threads"""
-        import threading
         import concurrent.futures
+        import threading
 
         # Arrange
         service = CloudPathService()
@@ -775,7 +821,7 @@ class TestCloudPathServiceThreadSafety:
                 path = service.generate_path(
                     "raw_documents",
                     uuid=f"thread-{thread_id}-item-{i}",
-                    filename=f"document_{i}.pdf"
+                    filename=f"document_{i}.pdf",
                 )
                 thread_results.append(path)
 

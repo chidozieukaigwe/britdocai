@@ -1,19 +1,20 @@
 # tests/unit/services/test_cache_service.py
-import pytest
 import asyncio
-import pickle
 import json
-from unittest.mock import AsyncMock, Mock, patch, MagicMock
-from pathlib import Path
-import pandas as pd
-import numpy as np
-import tempfile
 import os
+import pickle
+import tempfile
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
+
+import numpy as np
+import pandas as pd
+import pytest
 
 from services.cache import CacheService
 
-
 pytestmark = pytest.mark.unit
+
 
 class TestCacheService:
     """Production-grade tests for CacheService authentication layer"""
@@ -34,25 +35,26 @@ class TestCacheService:
     @pytest.fixture
     def mock_redis_config(self):
         """Mock Redis config"""
-        return {
-            "key_prefix": "ocr_mvp:",
-            "default_ttl": 3600
-        }
+        return {"key_prefix": "ocr_mvp:", "default_ttl": 3600}
 
     @pytest.fixture
     def mock_infrastructure_registry(self, mock_redis_client, mock_redis_config):
         """Mock infrastructure registry"""
         registry = Mock()
-        registry.get = Mock(side_effect=lambda key: {
-            "redis_client": mock_redis_client,
-            "redis_config": mock_redis_config
-        }.get(key))
+        registry.get = Mock(
+            side_effect=lambda key: {
+                "redis_client": mock_redis_client,
+                "redis_config": mock_redis_config,
+            }.get(key)
+        )
         return registry
 
     @pytest.fixture
     def cache_service(self, mock_infrastructure_registry):
         """Create CacheService instance with mocked dependencies"""
-        with patch('services.cache.infrastructure_registry', mock_infrastructure_registry):
+        with patch(
+            "services.cache.infrastructure_registry", mock_infrastructure_registry
+        ):
             service = CacheService()
             # Reset global cache disabled flag
             CacheService._global_cache_disabled = False
@@ -66,14 +68,11 @@ class TestCacheService:
             "complex_dict": {
                 "nested": {"a": 1, "b": [1, 2, 3]},
                 "timestamp": "2024-01-01T00:00:00",
-                "active": True
+                "active": True,
             },
             "list_data": [1, 2, 3, {"nested": "value"}],
             "bytes_data": b"binary_data_here",
-            "dataframe": pd.DataFrame({
-                'A': [1, 2, 3],
-                'B': ['a', 'b', 'c']
-            }),
+            "dataframe": pd.DataFrame({"A": [1, 2, 3], "B": ["a", "b", "c"]}),
             "file_path": "/tmp/test_file.txt",
             "none_value": None,
         }
@@ -246,7 +245,9 @@ class TestCacheService:
     async def test_set_in_namespace_cache_disabled(self, cache_service):
         """Test set_in_namespace when caching is disabled"""
         CacheService.disable_caching()
-        result = await cache_service.set_in_namespace("test_ns", "source", {"data": "test"})
+        result = await cache_service.set_in_namespace(
+            "test_ns", "source", {"data": "test"}
+        )
         assert result is False
 
     @pytest.mark.asyncio
@@ -255,10 +256,7 @@ class TestCacheService:
         mock_redis_client.setex.return_value = True
         test_data = {"test": "data"}
         result = await cache_service.set_in_namespace(
-            "test_ns",
-            "source",
-            test_data,
-            ttl_days=7
+            "test_ns", "source", test_data, ttl_days=7
         )
         assert result is True
         mock_redis_client.setex.assert_called_once()
@@ -272,7 +270,9 @@ class TestCacheService:
             def __reduce__(self):
                 raise TypeError("Cannot pickle")
 
-        result = await cache_service.set_in_namespace("test_ns", "source", Unpicklable())
+        result = await cache_service.set_in_namespace(
+            "test_ns", "source", Unpicklable()
+        )
         assert result is False
 
     @pytest.mark.asyncio
@@ -288,7 +288,7 @@ class TestCacheService:
         # Mock SCAN to return some keys
         mock_redis_client.scan.side_effect = [
             (0, ["key1", "key2"]),  # First iteration
-            (0, [])  # Second iteration (cursor=0)
+            (0, []),  # Second iteration (cursor=0)
         ]
         mock_redis_client.delete.return_value = 2
 
@@ -306,10 +306,7 @@ class TestCacheService:
     async def test_get_namespace_stats_success(self, cache_service, mock_redis_client):
         """Test successful get_namespace_stats"""
         # Mock SCAN and GET operations
-        mock_redis_client.scan.side_effect = [
-            (0, ["key1", "key2"]),
-            (0, [])
-        ]
+        mock_redis_client.scan.side_effect = [(0, ["key1", "key2"]), (0, [])]
         mock_redis_client.get.side_effect = [b"data1", b"data123"]
 
         result = await cache_service.get_namespace_stats("test_ns")
@@ -333,7 +330,7 @@ class TestCacheService:
 
     def test_generate_hash_file_path(self, cache_service):
         """Test hash generation for file paths"""
-        with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
+        with tempfile.NamedTemporaryFile(mode="w", delete=False) as f:
             f.write("test content")
             temp_file = f.name
 
@@ -344,7 +341,7 @@ class TestCacheService:
             assert hash1 == hash2  # Same file should produce same hash
 
             # Modify file content
-            with open(temp_file, 'w') as f:
+            with open(temp_file, "w") as f:
                 f.write("different content")
 
             hash3 = cache_service._generate_hash(temp_file)
@@ -354,9 +351,9 @@ class TestCacheService:
 
     def test_generate_hash_dataframe(self, cache_service):
         """Test hash generation for pandas DataFrames"""
-        df1 = pd.DataFrame({'A': [1, 2, 3], 'B': ['a', 'b', 'c']})
-        df2 = pd.DataFrame({'A': [1, 2, 3], 'B': ['a', 'b', 'c']})
-        df3 = pd.DataFrame({'A': [1, 2, 4], 'B': ['a', 'b', 'c']})  # Different content
+        df1 = pd.DataFrame({"A": [1, 2, 3], "B": ["a", "b", "c"]})
+        df2 = pd.DataFrame({"A": [1, 2, 3], "B": ["a", "b", "c"]})
+        df3 = pd.DataFrame({"A": [1, 2, 4], "B": ["a", "b", "c"]})  # Different content
 
         hash1 = cache_service._generate_hash(df1)
         hash2 = cache_service._generate_hash(df2)
@@ -485,7 +482,7 @@ class TestCacheService:
         mock_redis_client.setex.return_value = True
         mock_redis_client.get.side_effect = [
             json.dumps({"test": "data", "timestamp": "now"}),  # Basic get
-            pickle.dumps(["image1.jpg", "image2.jpg"])  # Namespace get
+            pickle.dumps(["image1.jpg", "image2.jpg"]),  # Namespace get
         ]
         mock_redis_client.delete.return_value = 1
 
@@ -597,12 +594,14 @@ class TestCacheService:
     # ============ ERROR HANDLING AND EDGE CASES ============
 
     @pytest.mark.asyncio
-    async def test_retry_mechanism_namespace_operations(self, cache_service, mock_redis_client):
+    async def test_retry_mechanism_namespace_operations(
+        self, cache_service, mock_redis_client
+    ):
         """Test that namespace operations retry on failure"""
         # First call fails, second succeeds
         mock_redis_client.get.side_effect = [
             Exception("First attempt failed"),
-            pickle.dumps({"data": "retry_success"})
+            pickle.dumps({"data": "retry_success"}),
         ]
 
         result = await cache_service.get_from_namespace("test_ns", "source")
@@ -637,10 +636,7 @@ class TestCacheService:
         mock_redis_client.delete.return_value = 1
 
         # Create multiple concurrent operations
-        tasks = [
-            cache_service.set(f"key_{i}", {"data": i}, ttl=60)
-            for i in range(10)
-        ]
+        tasks = [cache_service.set(f"key_{i}", {"data": i}, ttl=60) for i in range(10)]
 
         results = await asyncio.gather(*tasks)
         assert all(results)  # All should succeed
@@ -648,12 +644,13 @@ class TestCacheService:
 
 # ============ CONFIGURATION TESTS ============
 
+
 class TestCacheServiceConfiguration:
     """Tests for CacheService configuration and initialization"""
 
     def test_init_without_redis(self):
         """Test initialization without Redis configuration"""
-        with patch('services.cache.infrastructure_registry') as mock_registry:
+        with patch("services.cache.infrastructure_registry") as mock_registry:
             mock_registry.get.return_value = None
 
             with pytest.raises(RuntimeError, match="Redis not initialized"):
@@ -661,11 +658,11 @@ class TestCacheServiceConfiguration:
 
     def test_init_with_partial_config(self):
         """Test initialization with partial Redis configuration"""
-        with patch('services.cache.infrastructure_registry') as mock_registry:
+        with patch("services.cache.infrastructure_registry") as mock_registry:
             # Only client, no config
             mock_registry.get.side_effect = lambda key: {
                 "redis_client": AsyncMock(),
-                "redis_config": None
+                "redis_config": None,
             }.get(key)
 
             with pytest.raises(RuntimeError, match="Redis not initialized"):
@@ -673,15 +670,12 @@ class TestCacheServiceConfiguration:
 
     def test_custom_config_values(self):
         """Test initialization with custom configuration values"""
-        with patch('services.cache.infrastructure_registry') as mock_registry:
-            custom_config = {
-                "key_prefix": "custom_prefix:",
-                "default_ttl": 7200
-            }
+        with patch("services.cache.infrastructure_registry") as mock_registry:
+            custom_config = {"key_prefix": "custom_prefix:", "default_ttl": 7200}
 
             mock_registry.get.side_effect = lambda key: {
                 "redis_client": AsyncMock(),
-                "redis_config": custom_config
+                "redis_config": custom_config,
             }.get(key)
 
             service = CacheService()

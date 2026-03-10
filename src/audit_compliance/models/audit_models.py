@@ -1,11 +1,12 @@
 from datetime import datetime
-from typing import Optional, Dict, Any, Union
+from enum import Enum
+from typing import Any, Dict, Optional, Union
 
 from bson import ObjectId
-from pydantic import BaseModel, Field, field_validator, EmailStr, ConfigDict
-from enum import Enum
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from user_management.models.user_models import PyObjectId, UserRole
+
 
 class AuditAction(str, Enum):
     USER_LOGIN = "user:login"
@@ -22,22 +23,25 @@ class AuditAction(str, Enum):
     USER_ROLE_CHANGE = "user:role_change"
     USER_STATUS_CHANGE = "user:status_change"
 
+
 class AuditLog(BaseModel):
-    id: Union[PyObjectId, ObjectId, str] = Field(default_factory=PyObjectId, alias="_id")
+    id: Union[PyObjectId, ObjectId, str] = Field(
+        default_factory=PyObjectId, alias="_id"
+    )
     user_id: Optional[str] = Field(None, max_length=100)
     user_email: Optional[EmailStr] = None
     user_role: Optional[UserRole] = None
     action: str
-    resource_id: Optional[str] = None # e.g document_id, user_id affected
-    resource_type: Optional[str] = None # e.g., "document", "user"
+    resource_id: Optional[str] = None  # e.g document_id, user_id affected
+    resource_type: Optional[str] = None  # e.g., "document", "user"
     ip_address: Optional[str] = None
     user_agent: Optional[str] = Field(None, max_length=1024)
     timestamp: datetime = Field(default_factory=datetime.now)
     details: Dict[str, Any] = Field(default_factory=dict)
-    status: str = "success" # or "failed"
+    status: str = "success"  # or "failed"
     error_message: Optional[str] = None
 
-    @field_validator('id', mode='before')
+    @field_validator("id", mode="before")
     @classmethod
     def validate_id(cls, v):
         """Convert ObjectId or string to PyObjectId"""
@@ -49,7 +53,7 @@ class AuditLog(BaseModel):
             return PyObjectId.validate(v)
         return v
 
-    @field_validator('user_id', mode='before')
+    @field_validator("user_id", mode="before")
     @classmethod
     def validate_user_id(cls, v):
         """Coerce integers to string"""
@@ -57,23 +61,23 @@ class AuditLog(BaseModel):
             return str(v)
         return v
 
-    @field_validator('action')
+    @field_validator("action")
     @classmethod
     def validate_action_not_empty(cls, v):
         if not v or not v.strip():
-            raise ValueError('Action cannot be empty')
+            raise ValueError("Action cannot be empty")
         return v
 
-    @field_validator('status')
+    @field_validator("status")
     @classmethod
     def validate_status(cls, v):
-        allowed = {'success', 'failed', 'pending'}
+        allowed = {"success", "failed", "pending"}
         if v not in allowed:
-            raise ValueError(f'Status must be one of {allowed}')
+            raise ValueError(f"Status must be one of {allowed}")
         return v
 
     model_config = ConfigDict(
         arbitrary_types_allowed=True,
         populate_by_name=True,
-        json_encoders={ObjectId: str}
+        json_encoders={ObjectId: str},
     )

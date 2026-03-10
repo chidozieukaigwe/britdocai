@@ -1,13 +1,16 @@
-import os
+import base64
 import logging
-from ocr_engine.utils.secrets import read_secret
+import os
 from typing import Optional
+
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
-import base64
 
-logger = logging.getLogger('data_encryption.document_encryption')
+from ocr_engine.utils.secrets import read_secret
+
+logger = logging.getLogger("data_encryption.document_encryption")
+
 
 class DocumentEncryptionService:
     """
@@ -21,9 +24,14 @@ class DocumentEncryptionService:
         Args:
             encryption_key Base64-encoded encryption key from environment. If None, will attempt to load from ENCRYPTION_KEY env var.
         """
-        self.encryption_key = encryption_key or (read_secret('APP_DOCUMENT_ENCRYPTION_KEY') or os.getenv('APP_DOCUMENT_ENCRYPTION_KEY'))
+        self.encryption_key = encryption_key or (
+            read_secret("APP_DOCUMENT_ENCRYPTION_KEY")
+            or os.getenv("APP_DOCUMENT_ENCRYPTION_KEY")
+        )
         if not self.encryption_key:
-            raise ValueError("Encryption key not provided and APP_DOCUMENT_ENCRYPTION_KEY environment variable not set")
+            raise ValueError(
+                "Encryption key not provided and APP_DOCUMENT_ENCRYPTION_KEY environment variable not set"
+            )
 
         # Validate key format
         try:
@@ -40,7 +48,7 @@ class DocumentEncryptionService:
         """
         return Fernet.generate_key().decode()
 
-    def encrypt_file(self, input_path: str, output_path: str ) -> str:
+    def encrypt_file(self, input_path: str, output_path: str) -> str:
         """
         Encrypt a file and write to output path.
         Args:
@@ -50,28 +58,30 @@ class DocumentEncryptionService:
             Path to encrypted file
         """
         try:
-            with open(input_path, 'rb') as file:
+            with open(input_path, "rb") as file:
                 file_data = file.read()
 
             encrypted_data = self.fernet.encrypt(file_data)
 
-            with open(output_path, 'wb') as file:
+            with open(output_path, "wb") as file:
                 file.write(encrypted_data)
 
-            logger.debug(f"File encrypted successfully", extra={
-                "input_path": input_path,
-                "output_path": output_path,
-                "original_size": len(file_data),
-                "encrypted_size": len(encrypted_data)
-            })
+            logger.debug(
+                f"File encrypted successfully",
+                extra={
+                    "input_path": input_path,
+                    "output_path": output_path,
+                    "original_size": len(file_data),
+                    "encrypted_size": len(encrypted_data),
+                },
+            )
 
             return output_path
         except Exception as e:
-            logger.error(f"File encryption failed", extra={
-                "input_path": input_path,
-                "error": str(e)
-            })
-
+            logger.error(
+                f"File encryption failed",
+                extra={"input_path": input_path, "error": str(e)},
+            )
 
     def encrypt_data(self, data: bytes) -> bytes:
         """
@@ -95,26 +105,29 @@ class DocumentEncryptionService:
             Path to decrypted file
         """
         try:
-            with open(input_path, 'rb') as file:
+            with open(input_path, "rb") as file:
                 encrypted_data = file.read()
 
             decrypted_data = self.fernet.decrypt(encrypted_data)
 
-            with open(output_path, 'wb') as file:
+            with open(output_path, "wb") as file:
                 file.write(decrypted_data)
 
-            logger.debug(f"File decrypted successfully", extra={
-                "input_path": input_path,
-                "output_path": output_path,
-            })
+            logger.debug(
+                f"File decrypted successfully",
+                extra={
+                    "input_path": input_path,
+                    "output_path": output_path,
+                },
+            )
 
             return output_path
 
         except Exception as e:
-            logger.error(f"File decryption failed", extra={
-                "input_path": input_path,
-                "error": str(e)
-            })
+            logger.error(
+                f"File decryption failed",
+                extra={"input_path": input_path, "error": str(e)},
+            )
             raise
 
     def decrypt_data(self, encrypted_data: bytes) -> bytes:
@@ -137,7 +150,7 @@ class DocumentEncryptionService:
         Returns:
             Encrypted bytes
         """
-        with open(input_path, 'rb') as file:
+        with open(input_path, "rb") as file:
             file_data = file.read()
 
         return self.fernet.encrypt(file_data)
@@ -164,11 +177,13 @@ class DocumentEncryptionService:
             return {
                 "status": "unhealthy",
                 "service": "document_encryption",
-                "error": str(e)
+                "error": str(e),
             }
+
 
 # Global encryption service instance
 _encryption_service: Optional[DocumentEncryptionService] = None
+
 
 def get_encryption_service() -> DocumentEncryptionService:
     """Get or initialize the global encryption service"""

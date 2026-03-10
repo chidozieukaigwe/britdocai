@@ -2,19 +2,15 @@
 Utilities for E2E testing
 """
 import asyncio
-import time
 import json
-from datetime import datetime
-from typing import List, Union, Optional, Dict, Any
 import re
+import time
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Union
 
 
 async def wait_for_job_completion_async(
-
-        client,
-        job_id: str,
-        timeout_seconds: int = 180,
-        poll_interval: int = 5
+    client, job_id: str, timeout_seconds: int = 180, poll_interval: int = 5
 ) -> bool:
     """Wait for job completion with detailed logging."""
     import time
@@ -41,7 +37,9 @@ async def wait_for_job_completion_async(
                     print(f"   ✓ Job completed successfully")
                     return True
                 elif current_status == "failed":
-                    print(f"   ✗ Job failed: {status_data.get('error', 'Unknown error')}")
+                    print(
+                        f"   ✗ Job failed: {status_data.get('error', 'Unknown error')}"
+                    )
                     return True  # Failed is also a terminal state
 
             else:
@@ -55,11 +53,12 @@ async def wait_for_job_completion_async(
     print(f"   ✗ Timeout waiting for job {job_id}")
     return False
 
+
 async def wait_for_job_completion(
-        client,
-        job_id: Union[str, List[str]],
-        timeout_seconds: int = 120,
-        poll_interval: int = 5
+    client,
+    job_id: Union[str, List[str]],
+    timeout_seconds: int = 120,
+    poll_interval: int = 5,
 ) -> bool:
     """
     Wait for job(s) to complete
@@ -98,21 +97,27 @@ async def wait_for_job_completion(
     return False
 
 
-def validate_invoice_result(result_data: dict, expected_fields: List[str] = None) -> dict:
+def validate_invoice_result(
+    result_data: dict, expected_fields: List[str] = None
+) -> dict:
     """
     Validate invoice extraction result
     """
     if expected_fields is None:
         expected_fields = [
-            "supplier_name", "invoice_number", "invoice_date",
-            "total_amount", "vat_amount", "net_amount"
+            "supplier_name",
+            "invoice_number",
+            "invoice_date",
+            "total_amount",
+            "vat_amount",
+            "net_amount",
         ]
 
     validation_result = {
         "valid": True,
         "missing_fields": [],
         "invalid_fields": [],
-        "warnings": []
+        "warnings": [],
     }
 
     if "status" not in result_data or result_data["status"] != "complete":
@@ -140,7 +145,7 @@ def validate_invoice_result(result_data: dict, expected_fields: List[str] = None
         total = extracted_data["total_amount"]
         try:
             # Clean and parse
-            cleaned = str(total).replace('£', '').replace(',', '').strip()
+            cleaned = str(total).replace("£", "").replace(",", "").strip()
             float(cleaned)
         except (ValueError, TypeError):
             validation_result["invalid_fields"].append("total_amount")
@@ -150,9 +155,9 @@ def validate_invoice_result(result_data: dict, expected_fields: List[str] = None
         date_str = extracted_data["invoice_date"]
         # Simple date format check
         date_patterns = [
-            r'\d{4}-\d{2}-\d{2}',  # YYYY-MM-DD
-            r'\d{2}/\d{2}/\d{4}',  # DD/MM/YYYY
-            r'\d{2}-\d{2}-\d{4}',  # DD-MM-YYYY
+            r"\d{4}-\d{2}-\d{2}",  # YYYY-MM-DD
+            r"\d{2}/\d{2}/\d{4}",  # DD/MM/YYYY
+            r"\d{2}-\d{2}-\d{4}",  # DD-MM-YYYY
         ]
 
         if not any(re.match(pattern, str(date_str)) for pattern in date_patterns):
@@ -170,12 +175,12 @@ def validate_uk_vat_number(vat_number: str) -> bool:
 
     # UK VAT number patterns
     patterns = [
-        r'^GB\d{9}$',  # Standard 9-digit
-        r'^GB\d{12}$',  # 12-digit
-        r'^GBGD\d{3}$',  # Government departments
-        r'^GBHA\d{3}$',  # Health authorities
-        r'^GB\d{3} \d{3} \d{3}$',  # With spaces
-        r'^\d{9}$',  # Just digits (might be extracted without GB)
+        r"^GB\d{9}$",  # Standard 9-digit
+        r"^GB\d{12}$",  # 12-digit
+        r"^GBGD\d{3}$",  # Government departments
+        r"^GBHA\d{3}$",  # Health authorities
+        r"^GB\d{3} \d{3} \d{3}$",  # With spaces
+        r"^\d{9}$",  # Just digits (might be extracted without GB)
     ]
 
     return any(re.match(pattern, vat_str) for pattern in patterns)
@@ -229,8 +234,9 @@ def assert_job_progresses(client, job_id: str, timeout: int = 60):
         time.sleep(2)
 
     # Should have seen at least "processing" state
-    assert "processing" in states_seen or "complete" in states_seen, \
-        f"Job didn't progress through expected states. States seen: {states_seen}"
+    assert (
+        "processing" in states_seen or "complete" in states_seen
+    ), f"Job didn't progress through expected states. States seen: {states_seen}"
 
     return states_seen
 
@@ -238,6 +244,7 @@ def assert_job_progresses(client, job_id: str, timeout: int = 60):
 def cleanup_test_files(file_paths: List[str]):
     """Clean up test files"""
     import os
+
     for path in file_paths:
         try:
             if os.path.exists(path):
@@ -246,7 +253,9 @@ def cleanup_test_files(file_paths: List[str]):
             pass
 
 
-def validate_consolidated_response_structure(response_data: Dict[str, Any]) -> Dict[str, Any]:
+def validate_consolidated_response_structure(
+    response_data: Dict[str, Any]
+) -> Dict[str, Any]:
     """
     Validate the structure of a consolidated UK invoice response.
 
@@ -257,14 +266,18 @@ def validate_consolidated_response_structure(response_data: Dict[str, Any]) -> D
         "errors": [],
         "warnings": [],
         "sections_present": {},
-        "uk_specific_checks": {}
+        "uk_specific_checks": {},
     }
 
     try:
         # Check top-level structure
         required_sections = [
-            "metadata", "invoice", "validation",
-            "business_intelligence", "processing_insights", "transformed"
+            "metadata",
+            "invoice",
+            "validation",
+            "business_intelligence",
+            "processing_insights",
+            "transformed",
         ]
 
         for section in required_sections:
@@ -272,7 +285,9 @@ def validate_consolidated_response_structure(response_data: Dict[str, Any]) -> D
                 validation_results["sections_present"][section] = True
             else:
                 validation_results["sections_present"][section] = False
-                validation_results["errors"].append(f"Missing required section: {section}")
+                validation_results["errors"].append(
+                    f"Missing required section: {section}"
+                )
                 validation_results["passed"] = False
 
         # If basic structure is wrong, skip detailed validation
@@ -294,7 +309,9 @@ def validate_consolidated_response_structure(response_data: Dict[str, Any]) -> D
 
         for section in required_invoice_sections:
             if section not in invoice:
-                validation_results["errors"].append(f"Missing invoice section: {section}")
+                validation_results["errors"].append(
+                    f"Missing invoice section: {section}"
+                )
                 validation_results["passed"] = False
 
         # Validate UK-specific fields if present
@@ -304,13 +321,17 @@ def validate_consolidated_response_structure(response_data: Dict[str, Any]) -> D
             # Check for UK VAT number format
             vat_number = vat_info.get("vat_number")
             if vat_number and not vat_number.upper().startswith("GB"):
-                validation_results["warnings"].append(f"VAT number may not be UK format: {vat_number}")
+                validation_results["warnings"].append(
+                    f"VAT number may not be UK format: {vat_number}"
+                )
 
             # Check currency
             if "monetary" in invoice["legal"]:
                 currency = invoice["legal"]["monetary"].get("currency")
                 if currency and currency.upper() != "GBP":
-                    validation_results["warnings"].append(f"Currency is not GBP: {currency}")
+                    validation_results["warnings"].append(
+                        f"Currency is not GBP: {currency}"
+                    )
 
         # Validate validation section
         validation_section = response_data["validation"]
@@ -323,21 +344,32 @@ def validate_consolidated_response_structure(response_data: Dict[str, Any]) -> D
 
         # Validate business intelligence
         business_intel = response_data["business_intelligence"]
-        required_bi_parts = ["accounting", "cash_flow", "supplier_insights", "vat_optimization"]
+        required_bi_parts = [
+            "accounting",
+            "cash_flow",
+            "supplier_insights",
+            "vat_optimization",
+        ]
 
         for part in required_bi_parts:
             if part not in business_intel:
-                validation_results["warnings"].append(f"Missing business intelligence part: {part}")
+                validation_results["warnings"].append(
+                    f"Missing business intelligence part: {part}"
+                )
 
         # Validate processing insights
         processing = response_data["processing_insights"]
         if "extraction_summary" not in processing:
-            validation_results["errors"].append("Missing extraction_summary in processing_insights")
+            validation_results["errors"].append(
+                "Missing extraction_summary in processing_insights"
+            )
             validation_results["passed"] = False
 
         # Check for UK specialization flag
-        if (metadata.get("processing", {}).get("uk_specialized") is not True and
-                response_data.get("response_format") != "consolidated"):
+        if (
+            metadata.get("processing", {}).get("uk_specialized") is not True
+            and response_data.get("response_format") != "consolidated"
+        ):
             validation_results["warnings"].append("Response may not be UK-specialized")
 
     except Exception as e:
@@ -348,9 +380,7 @@ def validate_consolidated_response_structure(response_data: Dict[str, Any]) -> D
 
 
 async def validate_consolidated_response(
-        async_client,
-        job_id: str,
-        expected_format: str = "consolidated"
+    async_client, job_id: str, expected_format: str = "consolidated"
 ) -> Dict[str, Any]:
     """
     Get and validate a consolidated response for a job.
@@ -359,8 +389,7 @@ async def validate_consolidated_response(
     """
     # Get response in consolidated format
     response = await async_client.get(
-        f"/api/v1/pipeline/jobs/{job_id}/result",
-        params={"format": expected_format}
+        f"/api/v1/pipeline/jobs/{job_id}/result", params={"format": expected_format}
     )
 
     if response.status_code != 200:
@@ -368,7 +397,7 @@ async def validate_consolidated_response(
             "valid": False,
             "error": f"Failed to get response: HTTP {response.status_code}",
             "response_data": None,
-            "validation_results": None
+            "validation_results": None,
         }
 
     response_data = response.json()
@@ -379,5 +408,5 @@ async def validate_consolidated_response(
     return {
         "valid": validation_results["passed"],
         "response_data": response_data,
-        "validation_results": validation_results
+        "validation_results": validation_results,
     }

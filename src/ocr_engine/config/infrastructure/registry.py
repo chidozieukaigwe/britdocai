@@ -2,8 +2,8 @@
 """
 Infrastructure Registry - Single source of truth for infrastructure clients
 """
-from typing import Dict, Any, Optional
 import threading
+from typing import Any, Dict, Optional
 
 
 class InfrastructureRegistry:

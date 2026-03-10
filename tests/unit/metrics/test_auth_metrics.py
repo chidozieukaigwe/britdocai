@@ -18,19 +18,25 @@ def test_auth_metrics_counters_and_histogram():
     assert after == before + 1.0
 
     # auth_token_creations_total
-    tchild = auth_metrics.auth_token_creations_total.labels(token_type="access", outcome="success")
+    tchild = auth_metrics.auth_token_creations_total.labels(
+        token_type="access", outcome="success"
+    )
     before_t = _value_of(tchild)
     tchild.inc()
     after_t = _value_of(tchild)
     assert after_t == before_t + 1.0
 
     # Histogram: check count by scraping the generated metrics (more reliable)
-    from prometheus_client import generate_latest
     import re
+
+    from prometheus_client import generate_latest
 
     def _get_hist_count():
         txt = generate_latest().decode("utf-8")
-        m = re.search(r'auth_token_creation_seconds_count\{token_type="access"\}\s+([0-9]+(?:\.[0-9]+)?)', txt)
+        m = re.search(
+            r'auth_token_creation_seconds_count\{token_type="access"\}\s+([0-9]+(?:\.[0-9]+)?)',
+            txt,
+        )
         return float(m.group(1)) if m else 0.0
 
     before_count = _get_hist_count()

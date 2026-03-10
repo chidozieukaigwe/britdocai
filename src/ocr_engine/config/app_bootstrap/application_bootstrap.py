@@ -1,16 +1,20 @@
 # bootstrap/__init__.py
-import logging
-from typing import Dict, Any, List, Tuple
 import asyncio
+import logging
 from datetime import datetime
+from typing import Any, Dict, List, Tuple
+
+from ocr_engine.config.app_bootstrap.initializers.cache import CacheInitializer
+from ocr_engine.config.app_bootstrap.initializers.database import \
+    DatabaseInitializer
+from ocr_engine.config.app_bootstrap.initializers.monitoring import \
+    MonitoringInitializer
+from ocr_engine.config.app_bootstrap.initializers.ocr import OCRInitializer
+from ocr_engine.config.app_bootstrap.initializers.storage import \
+    StorageInitializer
+from ocr_engine.config.infrastructure.registry import infrastructure_registry
 
 from .base import ComponentInitializer
-from ocr_engine.config.app_bootstrap.initializers.database import DatabaseInitializer
-from ocr_engine.config.app_bootstrap.initializers.cache import CacheInitializer
-from ocr_engine.config.app_bootstrap.initializers.storage import StorageInitializer
-from ocr_engine.config.app_bootstrap.initializers.ocr import OCRInitializer
-from ocr_engine.config.app_bootstrap.initializers.monitoring import MonitoringInitializer
-from ocr_engine.config.infrastructure.registry import infrastructure_registry
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +34,7 @@ class ApplicationBootstrap:
             "components": {},
             "errors": [],
             "warnings": [],
-            "startup_time_ms": 0
+            "startup_time_ms": 0,
         }
 
         # Clear registry before starting
@@ -53,7 +57,9 @@ class ApplicationBootstrap:
     async def initialize(self) -> Dict[str, Any]:
         """Initialize ALL INFRASTRUCTURE components ONLY"""
         self.start_time = datetime.now()
-        logger.info(f"Starting INFRASTRUCTURE bootstrap for {self.config.environment.value}")
+        logger.info(
+            f"Starting INFRASTRUCTURE bootstrap for {self.config.environment.value}"
+        )
 
         try:
             initialization_tasks = []
@@ -64,7 +70,9 @@ class ApplicationBootstrap:
                 initialization_tasks.append(task)
 
             # Wait for all initializations
-            component_results = await asyncio.gather(*initialization_tasks, return_exceptions=True)
+            component_results = await asyncio.gather(
+                *initialization_tasks, return_exceptions=True
+            )
 
             # Process results
             for (name, _), result in zip(self.initializers, component_results):
@@ -72,19 +80,23 @@ class ApplicationBootstrap:
                     self.results["errors"].append(f"{name}: {str(result)}")
                     self.results["components"][name] = {
                         "success": False,
-                        "error": str(result)
+                        "error": str(result),
                     }
                 else:
                     self.results["components"][name] = result
 
                     if not result.get("success"):
-                        self.results["errors"].append(f"{name} initialization failed: {result.get('message')}")
+                        self.results["errors"].append(
+                            f"{name} initialization failed: {result.get('message')}"
+                        )
                     elif result.get("warnings"):
                         self.results["warnings"].extend(result.get("warnings", []))
 
             # Determine overall success
             has_critical_errors = any(
-                "database" in error.lower() or "storage" in error.lower() or "ocr" in error.lower()
+                "database" in error.lower()
+                or "storage" in error.lower()
+                or "ocr" in error.lower()
                 for error in self.results["errors"]
             )
 
@@ -106,19 +118,29 @@ class ApplicationBootstrap:
             self.results["timestamp"] = end_time.isoformat()
 
             if self.initialized:
-                logger.info(f"INFRASTRUCTURE bootstrap completed in {startup_time:.2f}ms")
-                logger.info(f"Infrastructure ready: {list(self.results['components'].keys())}")
+                logger.info(
+                    f"INFRASTRUCTURE bootstrap completed in {startup_time:.2f}ms"
+                )
+                logger.info(
+                    f"Infrastructure ready: {list(self.results['components'].keys())}"
+                )
             else:
-                logger.error(f"INFRASTRUCTURE bootstrap failed: {self.results['errors']}")
+                logger.error(
+                    f"INFRASTRUCTURE bootstrap failed: {self.results['errors']}"
+                )
 
         except Exception as e:
-            logger.critical(f"INFRASTRUCTURE bootstrap process failed: {str(e)}", exc_info=True)
+            logger.critical(
+                f"INFRASTRUCTURE bootstrap process failed: {str(e)}", exc_info=True
+            )
             self.results["errors"].append(f"Bootstrap process error: {str(e)}")
             self.results["success"] = False
 
         return self.results
 
-    async def _initialize_component(self, name: str, initializer: ComponentInitializer) -> Dict[str, Any]:
+    async def _initialize_component(
+        self, name: str, initializer: ComponentInitializer
+    ) -> Dict[str, Any]:
         """Initialize a single INFRASTRUCTURE component"""
         try:
             logger.info(f"Initializing infrastructure: {name}...")
@@ -132,11 +154,14 @@ class ApplicationBootstrap:
             return result
 
         except Exception as e:
-            logger.error(f"Unexpected error initializing infrastructure {name}: {str(e)}", exc_info=True)
+            logger.error(
+                f"Unexpected error initializing infrastructure {name}: {str(e)}",
+                exc_info=True,
+            )
             return {
                 "success": False,
                 "message": f"Unexpected error: {str(e)}",
-                "error": str(e)
+                "error": str(e),
             }
 
     async def shutdown(self):
@@ -163,7 +188,7 @@ class ApplicationBootstrap:
             "overall": "healthy",
             "timestamp": datetime.now().isoformat(),
             "infrastructure": {},
-            "errors": []
+            "errors": [],
         }
 
         for name, initializer in self.initializers:
@@ -172,17 +197,22 @@ class ApplicationBootstrap:
                 health_results["infrastructure"][name] = component_health
 
                 if not component_health.get("healthy", False):
-                    health_results["errors"].append(f"{name}: {component_health.get('message')}")
+                    health_results["errors"].append(
+                        f"{name}: {component_health.get('message')}"
+                    )
 
             except Exception as e:
                 health_results["infrastructure"][name] = {
                     "healthy": False,
-                    "message": f"Health check failed: {str(e)}"
+                    "message": f"Health check failed: {str(e)}",
                 }
                 health_results["errors"].append(f"{name}: Health check error")
 
         # Determine overall health
-        if any(not comp.get("healthy", False) for comp in health_results["infrastructure"].values()):
+        if any(
+            not comp.get("healthy", False)
+            for comp in health_results["infrastructure"].values()
+        ):
             health_results["overall"] = "degraded"
 
         if health_results["errors"]:

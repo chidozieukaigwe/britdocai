@@ -1,11 +1,13 @@
 # bootstrap/initializers/ocr.py
-from typing import Dict, Any, Optional
 import logging
-import subprocess
-import platform
 import os
+import platform
+import subprocess
 from pathlib import Path
+from typing import Any, Dict, Optional
+
 import requests
+
 from ocr_engine.config.app_bootstrap.base import ComponentInitializer
 
 logger = logging.getLogger(__name__)
@@ -29,7 +31,7 @@ class OCRInitializer(ComponentInitializer):
                     return {
                         "success": False,
                         "message": "Tesseract installation required",
-                        "error": "Tesseract not installed"
+                        "error": "Tesseract not installed",
                     }
 
             # Get Tesseract version
@@ -40,7 +42,7 @@ class OCRInitializer(ComponentInitializer):
 
             # Set environment variable
             if tessdata_dir:
-                os.environ['TESSDATA_PREFIX'] = str(tessdata_dir)
+                os.environ["TESSDATA_PREFIX"] = str(tessdata_dir)
 
             self.initialized = True
             logger.info(f"OCR system initialized with Tesseract {version}")
@@ -51,7 +53,7 @@ class OCRInitializer(ComponentInitializer):
                 "tesseract_version": version,
                 "tessdata_dir": str(tessdata_dir) if tessdata_dir else "N/A",
                 "languages": self.config.tesseract_languages,
-                "timeout": self.config.tesseract_timeout
+                "timeout": self.config.tesseract_timeout,
             }
 
         except Exception as e:
@@ -59,17 +61,14 @@ class OCRInitializer(ComponentInitializer):
             return {
                 "success": False,
                 "message": f"OCR initialization failed: {str(e)}",
-                "error": str(e)
+                "error": str(e),
             }
 
     async def _check_tesseract_installation(self) -> bool:
         """Check if Tesseract is installed"""
         try:
             result = subprocess.run(
-                ['tesseract', '--version'],
-                capture_output=True,
-                text=True,
-                timeout=5
+                ["tesseract", "--version"], capture_output=True, text=True, timeout=5
             )
             return result.returncode == 0
         except (subprocess.SubprocessError, FileNotFoundError):
@@ -79,14 +78,11 @@ class OCRInitializer(ComponentInitializer):
         """Get Tesseract version"""
         try:
             result = subprocess.run(
-                ['tesseract', '--version'],
-                capture_output=True,
-                text=True,
-                timeout=5
+                ["tesseract", "--version"], capture_output=True, text=True, timeout=5
             )
             # Extract version from output
-            for line in result.stdout.split('\n'):
-                if line.startswith('tesseract'):
+            for line in result.stdout.split("\n"):
+                if line.startswith("tesseract"):
                     return line.split()[1]
             return "Unknown"
         except Exception:
@@ -96,17 +92,23 @@ class OCRInitializer(ComponentInitializer):
         """Attempt to install Tesseract"""
         system = platform.system()
         try:
-            if system == 'Darwin':  # macOS
-                subprocess.run(['brew', 'install', 'tesseract'], check=True)
-            elif system == 'Linux':
-                subprocess.run(['apt-get', 'update'], check=True)
-                subprocess.run(['apt-get', 'install', '-y', 'tesseract-ocr'], check=True)
+            if system == "Darwin":  # macOS
+                subprocess.run(["brew", "install", "tesseract"], check=True)
+            elif system == "Linux":
+                subprocess.run(["apt-get", "update"], check=True)
+                subprocess.run(
+                    ["apt-get", "install", "-y", "tesseract-ocr"], check=True
+                )
                 # Install language packs
                 for lang in self.config.tesseract_languages:
-                    subprocess.run(['apt-get', 'install', '-y', f'tesseract-ocr-{lang}'],
-                                   check=False)  # Don't fail if language pack not available
+                    subprocess.run(
+                        ["apt-get", "install", "-y", f"tesseract-ocr-{lang}"],
+                        check=False,
+                    )  # Don't fail if language pack not available
             else:
-                logger.warning(f"Automatic Tesseract installation not supported on {system}")
+                logger.warning(
+                    f"Automatic Tesseract installation not supported on {system}"
+                )
                 return False
             return True
         except subprocess.CalledProcessError as e:
@@ -118,24 +120,24 @@ class OCRInitializer(ComponentInitializer):
         try:
             # First, let's find where Tesseract is actually looking
             result = subprocess.run(
-                ['tesseract', '--print-parameters'],
+                ["tesseract", "--print-parameters"],
                 capture_output=True,
                 text=True,
-                timeout=5
+                timeout=5,
             )
 
             # Search for tessdata in the output
-            for line in result.stdout.split('\n'):
-                if 'tessdata' in line.lower():
+            for line in result.stdout.split("\n"):
+                if "tessdata" in line.lower():
                     logger.info(f"Found tessdata reference: {line}")
 
             # Search common locations
             search_paths = [
-                '/usr/share/tesseract-ocr/5/tessdata',
-                '/usr/share/tesseract-ocr/tessdata',
-                '/usr/share/tessdata',
-                '/usr/local/share/tessdata',
-                '/app/tessdata',
+                "/usr/share/tesseract-ocr/5/tessdata",
+                "/usr/share/tesseract-ocr/tessdata",
+                "/usr/share/tessdata",
+                "/usr/local/share/tessdata",
+                "/app/tessdata",
             ]
 
             for search_path in search_paths:
@@ -144,19 +146,21 @@ class OCRInitializer(ComponentInitializer):
                 if path.exists():
                     logger.info(f"✓ Found tessdata directory: {path}")
                     # List all files
-                    for file in path.glob('*'):
+                    for file in path.glob("*"):
                         logger.info(f"  - {file.name}")
 
             # Use system tessdata directory
-            tessdata_dir = Path('/usr/share/tesseract-ocr/5/tessdata')  # Note: added /tessdata
+            tessdata_dir = Path(
+                "/usr/share/tesseract-ocr/5/tessdata"
+            )  # Note: added /tessdata
 
             if not tessdata_dir.exists():
                 # Fallback to other possible locations
                 possible_paths = [
-                    Path('/usr/share/tesseract-ocr/5/tessdata'),  # Added /tessdata
-                    Path('/usr/share/tesseract-ocr/5'),
-                    Path('/usr/share/tesseract-ocr/tessdata'),  # Common location
-                    Path('/usr/share/tesseract-ocr/4.00/tessdata'),
+                    Path("/usr/share/tesseract-ocr/5/tessdata"),  # Added /tessdata
+                    Path("/usr/share/tesseract-ocr/5"),
+                    Path("/usr/share/tesseract-ocr/tessdata"),  # Common location
+                    Path("/usr/share/tesseract-ocr/4.00/tessdata"),
                 ]
 
                 for path in possible_paths:
@@ -168,7 +172,7 @@ class OCRInitializer(ComponentInitializer):
             if tessdata_dir.exists():
                 # Check which languages are available
                 available_langs = []
-                for lang_file in tessdata_dir.glob('*.traineddata'):
+                for lang_file in tessdata_dir.glob("*.traineddata"):
                     available_langs.append(lang_file.stem)
                     logger.info(f"Found language file: {lang_file.name}")
 
@@ -176,14 +180,17 @@ class OCRInitializer(ComponentInitializer):
                 logger.info(f"Available languages: {available_langs}")
 
                 # Check if required languages are available
-                missing = [lang for lang in self.config.tesseract_languages
-                           if lang not in available_langs]
+                missing = [
+                    lang
+                    for lang in self.config.tesseract_languages
+                    if lang not in available_langs
+                ]
                 if missing:
                     logger.warning(f"Missing language files: {missing}")
                     # Try to find them in parent directory
                     parent_dir = tessdata_dir.parent
                     for lang in missing:
-                        possible_files = list(parent_dir.glob(f'*{lang}*'))
+                        possible_files = list(parent_dir.glob(f"*{lang}*"))
                         if possible_files:
                             logger.info(f"Found {lang} in parent dir: {possible_files}")
 
@@ -209,32 +216,35 @@ class OCRInitializer(ComponentInitializer):
 
             # Check Tesseract availability
             is_installed = await self._check_tesseract_installation()
-            version = await self._get_tesseract_version() if is_installed else "Not installed"
+            version = (
+                await self._get_tesseract_version() if is_installed else "Not installed"
+            )
 
             # Check language files
-            tessdata_dir = Path(os.environ.get('TESSDATA_PREFIX', ''))
+            tessdata_dir = Path(os.environ.get("TESSDATA_PREFIX", ""))
             languages_available = []
 
             if tessdata_dir.exists():
                 for lang in self.config.tesseract_languages:
                     lang_file = tessdata_dir / f"{lang}.traineddata"
-                    languages_available.append({
-                        "language": lang,
-                        "available": lang_file.exists()
-                    })
+                    languages_available.append(
+                        {"language": lang, "available": lang_file.exists()}
+                    )
 
             return {
                 "healthy": is_installed,
-                "message": "OCR system is healthy" if is_installed else "Tesseract not available",
+                "message": "OCR system is healthy"
+                if is_installed
+                else "Tesseract not available",
                 "tesseract_installed": is_installed,
                 "tesseract_version": version,
                 "languages": languages_available,
-                "tessdata_dir": str(tessdata_dir) if tessdata_dir.exists() else "N/A"
+                "tessdata_dir": str(tessdata_dir) if tessdata_dir.exists() else "N/A",
             }
 
         except Exception as e:
             return {
                 "healthy": False,
                 "message": f"OCR health check failed: {str(e)}",
-                "error": str(e)
+                "error": str(e),
             }

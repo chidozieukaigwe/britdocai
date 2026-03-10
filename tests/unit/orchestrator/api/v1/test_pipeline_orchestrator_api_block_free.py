@@ -1,10 +1,12 @@
+from unittest.mock import AsyncMock, Mock, patch
+
 import pytest
-from unittest.mock import patch, AsyncMock, Mock
-from fastapi.testclient import TestClient
 from fastapi import status
+from fastapi.testclient import TestClient
 
 # Avoid importing `app` at module import time to allow tests to patch infrastructure dependencies first
 # `app` will be imported inside the fixture after we patch get_database_service
+
 
 @pytest.fixture
 def client():
@@ -12,17 +14,24 @@ def client():
     class _FakeCollection:
         async def find_one(self, *args, **kwargs):
             return None
+
         async def insert_one(self, *args, **kwargs):
-            class R: pass
+            class R:
+                pass
+
             return R()
+
         async def update_one(self, *args, **kwargs):
             class R:
                 matched_count = 0
+
             return R()
+
         async def aggregate(self, *args, **kwargs):
             class Cursor:
                 async def to_list(self, length=None):
                     return []
+
             return Cursor()
 
     class _FakeDB:
@@ -52,12 +61,17 @@ def client():
     fake_db_service = Mock()
     fake_db_service.database = _FakeDB()
 
-    patcher = patch('ocr_engine.config.dependencies.get_database_service', return_value=fake_db_service)
+    patcher = patch(
+        "ocr_engine.config.dependencies.get_database_service",
+        return_value=fake_db_service,
+    )
     started = patcher.start()
     from app.main import app  # Import app here, after patching
+
     client = TestClient(app)
     yield client
     patcher.stop()
+
 
 @pytest.mark.unit
 def test_process_invoice_blocks_free_tier(client):
@@ -77,13 +91,17 @@ def test_process_invoice_blocks_free_tier(client):
 
     # Mocks for dependencies used inside handler
     sub = Mock()
-    sub.check_and_reserve = AsyncMock(return_value={"allowed": False, "remaining": 0, "tier": "free"})
+    sub.check_and_reserve = AsyncMock(
+        return_value={"allowed": False, "remaining": 0, "tier": "free"}
+    )
     # Provide an awaitable get_subscription to match application usage (returns None by default)
     sub.get_subscription = AsyncMock(return_value=None)
 
     # Use a lightweight coroutine-based orchestrator so `await orchestrator.process_invoice(...)` works
     class DummyOrchestrator:
-        async def process_invoice(self, pdf_file_path, user_id, original_filename=None, **kwargs):
+        async def process_invoice(
+            self, pdf_file_path, user_id, original_filename=None, **kwargs
+        ):
             return "job123"
 
         async def cleanup_job_file(self, path, job_id):
@@ -96,13 +114,16 @@ def test_process_invoice_blocks_free_tier(client):
     bg.add_task = Mock()
 
     # Prepare a dummy upload file with file-like object supporting seek/tell
-    import io, tempfile, uuid
+    import io
+    import tempfile
+    import uuid
     from pathlib import Path
 
     class DummyUpload:
         def __init__(self, content, filename):
             self.filename = filename
             self.file = io.BytesIO(content)
+
         async def read(self):
             self.file.seek(0)
             return self.file.read()
@@ -110,27 +131,47 @@ def test_process_invoice_blocks_free_tier(client):
     upload = DummyUpload(pdf_content, "test.pdf")
 
     # Patch FilePathSanitizer and virus scanner used in module
-    with patch('orchestrator.api.v1.pipeline_orchestrator_api.FilePathSanitizer.sanitize_filename', return_value='test.pdf'):
-        with patch('orchestrator.api.v1.pipeline_orchestrator_api.FilePathSanitizer.create_secure_temp_path') as mock_temp_path:
+    with patch(
+        "orchestrator.api.v1.pipeline_orchestrator_api.FilePathSanitizer.sanitize_filename",
+        return_value="test.pdf",
+    ):
+        with patch(
+            "orchestrator.api.v1.pipeline_orchestrator_api.FilePathSanitizer.create_secure_temp_path"
+        ) as mock_temp_path:
             # Create a temporary path for the upload
             tmp = Path(tempfile.gettempdir()) / f"test_upload_{uuid.uuid4().hex}.pdf"
             mock_temp_path.return_value = tmp
 
-            with patch('orchestrator.api.v1.pipeline_orchestrator_api.virus_scanner') as mock_vs:
+            with patch(
+                "orchestrator.api.v1.pipeline_orchestrator_api.virus_scanner"
+            ) as mock_vs:
                 # Ensure virus_scanner.scan_file is awaitable
-                mock_vs.scan_file = AsyncMock(return_value={"scanned": True, "infected": False})
+                mock_vs.scan_file = AsyncMock(
+                    return_value={"scanned": True, "infected": False}
+                )
 
                 # Stub PDF page counting to avoid PyPDF2 parsing of minimal test bytes
-                with patch('orchestrator.api.v1.pipeline_orchestrator_api.count_pdf_pages', return_value=1):
-
+                with patch(
+                    "orchestrator.api.v1.pipeline_orchestrator_api.count_pdf_pages",
+                    return_value=1,
+                ):
                     # Now call the handler directly (avoid TestClient to prevent other middleware DB calls)
-                    from orchestrator.api.v1.pipeline_orchestrator_api import process_invoice
                     import asyncio
+
                     from fastapi import HTTPException
+
+                    from orchestrator.api.v1.pipeline_orchestrator_api import \
+                        process_invoice
 
                     async def run():
                         try:
-                            return await process_invoice(bg, upload, current_user=fake_user, orchestrator=orchestrator, subscription_service=sub)
+                            return await process_invoice(
+                                bg,
+                                upload,
+                                current_user=fake_user,
+                                orchestrator=orchestrator,
+                                subscription_service=sub,
+                            )
                         except HTTPException as e:
                             raise e
 

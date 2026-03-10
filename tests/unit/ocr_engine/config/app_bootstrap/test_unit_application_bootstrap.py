@@ -3,17 +3,20 @@ Production-grade test suite for ApplicationBootstrap.
 Tests infrastructure initialization, error handling, and shutdown procedures.
 """
 import asyncio
-import pytest
 import logging
-from unittest.mock import AsyncMock, Mock, patch, MagicMock
 from datetime import datetime
-from typing import Dict, Any
+from typing import Any, Dict
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
-from ocr_engine.config.app_bootstrap.application_bootstrap import ApplicationBootstrap
+import pytest
+
+from ocr_engine.config.app_bootstrap.application_bootstrap import \
+    ApplicationBootstrap
 from ocr_engine.config.factory import AppConfig, Environment
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
 
 pytestmark = pytest.mark.unit
+
 
 class TestApplicationBootstrap:
     """Unit tests for ApplicationBootstrap class"""
@@ -21,7 +24,9 @@ class TestApplicationBootstrap:
     @pytest.fixture(autouse=True)
     def reset_registry(self):
         """Reset infrastructure registry before each test."""
-        from ocr_engine.config.infrastructure.registry import infrastructure_registry
+        from ocr_engine.config.infrastructure.registry import \
+            infrastructure_registry
+
         infrastructure_registry.clear()
         yield
         infrastructure_registry.clear()
@@ -46,17 +51,20 @@ class TestApplicationBootstrap:
             "database": AsyncMock(),
             "cache": AsyncMock(),
             "storage": AsyncMock(),
-            "ocr": AsyncMock()
+            "ocr": AsyncMock(),
         }
 
         # Configure success responses
         for name, mock in mocks.items():
             mock.initialize.return_value = {
                 "success": True,
-                "message": f"{name} initialized successfully"
+                "message": f"{name} initialized successfully",
             }
             mock.shutdown.return_value = None
-            mock.health_check.return_value = {"healthy": True, "message": f"{name} healthy"}
+            mock.health_check.return_value = {
+                "healthy": True,
+                "message": f"{name} healthy",
+            }
             mock.config = Mock()
             mock.initialized = True
 
@@ -66,12 +74,12 @@ class TestApplicationBootstrap:
     def bootstrap(self, mock_config, mock_initializers):
         """Create ApplicationBootstrap instance with mocked dependencies"""
         with patch.multiple(
-                'ocr_engine.config.app_bootstrap.application_bootstrap',
-                MonitoringInitializer=Mock(return_value=mock_initializers["monitoring"]),
-                DatabaseInitializer=Mock(return_value=mock_initializers["database"]),
-                CacheInitializer=Mock(return_value=mock_initializers["cache"]),
-                StorageInitializer=Mock(return_value=mock_initializers["storage"]),
-                OCRInitializer=Mock(return_value=mock_initializers["ocr"])
+            "ocr_engine.config.app_bootstrap.application_bootstrap",
+            MonitoringInitializer=Mock(return_value=mock_initializers["monitoring"]),
+            DatabaseInitializer=Mock(return_value=mock_initializers["database"]),
+            CacheInitializer=Mock(return_value=mock_initializers["cache"]),
+            StorageInitializer=Mock(return_value=mock_initializers["storage"]),
+            OCRInitializer=Mock(return_value=mock_initializers["ocr"]),
         ):
             bootstrap = ApplicationBootstrap(mock_config)
             bootstrap.initializers = [
@@ -79,7 +87,7 @@ class TestApplicationBootstrap:
                 ("database", mock_initializers["database"]),
                 ("cache", mock_initializers["cache"]),
                 ("storage", mock_initializers["storage"]),
-                ("ocr", mock_initializers["ocr"])
+                ("ocr", mock_initializers["ocr"]),
             ]
             return bootstrap
 
@@ -89,7 +97,10 @@ class TestApplicationBootstrap:
         registry_mock = Mock()
         registry_mock.clear = Mock()
 
-        with patch('ocr_engine.config.app_bootstrap.application_bootstrap.infrastructure_registry', registry_mock):
+        with patch(
+            "ocr_engine.config.app_bootstrap.application_bootstrap.infrastructure_registry",
+            registry_mock,
+        ):
             bootstrap = ApplicationBootstrap(mock_config)
 
             # Assert
@@ -103,7 +114,13 @@ class TestApplicationBootstrap:
         initializer_names = [name for name, _ in bootstrap.initializers]
 
         # Assert order: monitoring first, dependencies in order
-        assert initializer_names == ["monitoring", "database", "cache", "storage", "ocr"]
+        assert initializer_names == [
+            "monitoring",
+            "database",
+            "cache",
+            "storage",
+            "ocr",
+        ]
 
     @pytest.mark.asyncio
     async def test_successful_initialization(self, bootstrap, mock_initializers):
@@ -125,13 +142,15 @@ class TestApplicationBootstrap:
         assert bootstrap.initialized is True
 
     @pytest.mark.asyncio
-    async def test_initialization_with_failed_component(self, bootstrap, mock_initializers):
+    async def test_initialization_with_failed_component(
+        self, bootstrap, mock_initializers
+    ):
         """Test initialization when a component fails"""
         # Setup failure for database
         mock_initializers["database"].initialize.return_value = {
             "success": False,
             "message": "Database connection failed",
-            "error": "Connection timeout"
+            "error": "Connection timeout",
         }
 
         # Execute
@@ -146,7 +165,9 @@ class TestApplicationBootstrap:
     async def test_initialization_with_exception(self, bootstrap, mock_initializers):
         """Test initialization when a component raises an exception"""
         # Setup exception for storage
-        mock_initializers["storage"].initialize.side_effect = Exception("Storage service unavailable")
+        mock_initializers["storage"].initialize.side_effect = Exception(
+            "Storage service unavailable"
+        )
 
         # Execute
         result = await bootstrap.initialize()
@@ -165,16 +186,16 @@ class TestApplicationBootstrap:
         # Setup critical failure (database)
         mock_initializers["database"].initialize.return_value = {
             "success": False,
-            "message": "Database connection failed"
+            "message": "Database connection failed",
         }
 
         with patch.multiple(
-                'ocr_engine.config.app_bootstrap.application_bootstrap',
-                MonitoringInitializer=Mock(return_value=mock_initializers["monitoring"]),
-                DatabaseInitializer=Mock(return_value=mock_initializers["database"]),
-                CacheInitializer=Mock(return_value=mock_initializers["cache"]),
-                StorageInitializer=Mock(return_value=mock_initializers["storage"]),
-                OCRInitializer=Mock(return_value=mock_initializers["ocr"])
+            "ocr_engine.config.app_bootstrap.application_bootstrap",
+            MonitoringInitializer=Mock(return_value=mock_initializers["monitoring"]),
+            DatabaseInitializer=Mock(return_value=mock_initializers["database"]),
+            CacheInitializer=Mock(return_value=mock_initializers["cache"]),
+            StorageInitializer=Mock(return_value=mock_initializers["storage"]),
+            OCRInitializer=Mock(return_value=mock_initializers["ocr"]),
         ):
             bootstrap = ApplicationBootstrap(mock_config)
             result = await bootstrap.initialize()
@@ -184,21 +205,23 @@ class TestApplicationBootstrap:
             assert "database" in str(result["errors"]).lower()
 
     @pytest.mark.asyncio
-    async def test_non_critical_error_causes_failure(self, mock_config, mock_initializers):
+    async def test_non_critical_error_causes_failure(
+        self, mock_config, mock_initializers
+    ):
         """Test that non-critical errors still fail initialization"""
         # Setup non-critical failure (ocr)
         mock_initializers["ocr"].initialize.return_value = {
             "success": False,
-            "message": "OCR initialization failed"
+            "message": "OCR initialization failed",
         }
 
         with patch.multiple(
-                'ocr_engine.config.app_bootstrap.application_bootstrap',
-                MonitoringInitializer=Mock(return_value=mock_initializers["monitoring"]),
-                DatabaseInitializer=Mock(return_value=mock_initializers["database"]),
-                CacheInitializer=Mock(return_value=mock_initializers["cache"]),
-                StorageInitializer=Mock(return_value=mock_initializers["storage"]),
-                OCRInitializer=Mock(return_value=mock_initializers["ocr"])
+            "ocr_engine.config.app_bootstrap.application_bootstrap",
+            MonitoringInitializer=Mock(return_value=mock_initializers["monitoring"]),
+            DatabaseInitializer=Mock(return_value=mock_initializers["database"]),
+            CacheInitializer=Mock(return_value=mock_initializers["cache"]),
+            StorageInitializer=Mock(return_value=mock_initializers["storage"]),
+            OCRInitializer=Mock(return_value=mock_initializers["ocr"]),
         ):
             bootstrap = ApplicationBootstrap(mock_config)
             result = await bootstrap.initialize()
@@ -237,13 +260,17 @@ class TestApplicationBootstrap:
         # Shutdown should happen in REVERSE order
         expected_order = ["ocr", "storage", "cache", "database", "monitoring"]
 
-        assert actual_call_order == expected_order, f"Shutdown order incorrect. Got: {actual_call_order}, Expected: {expected_order}"
+        assert (
+            actual_call_order == expected_order
+        ), f"Shutdown order incorrect. Got: {actual_call_order}, Expected: {expected_order}"
 
     @pytest.mark.asyncio
     async def test_shutdown_with_exception(self, bootstrap, mock_initializers):
         """Test shutdown handles exceptions gracefully"""
         # Setup exception during shutdown
-        mock_initializers["database"].shutdown.side_effect = Exception("Failed to close connection")
+        mock_initializers["database"].shutdown.side_effect = Exception(
+            "Failed to close connection"
+        )
 
         # Execute shutdown
         await bootstrap.shutdown()
@@ -272,12 +299,14 @@ class TestApplicationBootstrap:
             assert health["infrastructure"][name]["healthy"] is True
 
     @pytest.mark.asyncio
-    async def test_health_check_with_unhealthy_component(self, bootstrap, mock_initializers):
+    async def test_health_check_with_unhealthy_component(
+        self, bootstrap, mock_initializers
+    ):
         """Test health check when a component is unhealthy"""
         # Setup unhealthy database
         mock_initializers["database"].health_check.return_value = {
             "healthy": False,
-            "message": "Database connection lost"
+            "message": "Database connection lost",
         }
 
         # Initialize first
@@ -295,7 +324,9 @@ class TestApplicationBootstrap:
     async def test_health_check_with_exception(self, bootstrap, mock_initializers):
         """Test health check handles exceptions"""
         # Setup exception for storage health check
-        mock_initializers["storage"].health_check.side_effect = Exception("Health check failed")
+        mock_initializers["storage"].health_check.side_effect = Exception(
+            "Health check failed"
+        )
 
         # Initialize first
         await bootstrap.initialize()
@@ -311,7 +342,9 @@ class TestApplicationBootstrap:
     async def test_concurrent_initialization(self, mock_config):
         """Test that initialization handles concurrency correctly"""
         # Mock the infrastructure registry to avoid singleton issues
-        with patch('ocr_engine.config.app_bootstrap.application_bootstrap.infrastructure_registry') as mock_registry:
+        with patch(
+            "ocr_engine.config.app_bootstrap.application_bootstrap.infrastructure_registry"
+        ) as mock_registry:
             mock_registry.clear = Mock()
             mock_registry.set_initialized = Mock()
             mock_registry.is_initialized = Mock(return_value=False)
@@ -324,7 +357,7 @@ class TestApplicationBootstrap:
                 mock = AsyncMock()
                 mock.initialize.return_value = {
                     "success": True,
-                    "message": f"{name} initialized"
+                    "message": f"{name} initialized",
                 }
                 mock.shutdown.return_value = None
                 mock.health_check.return_value = {"healthy": True}
@@ -333,10 +366,16 @@ class TestApplicationBootstrap:
             # Patch all initializer classes
             patches = {}
             for name in initializer_names:
-                class_name = f"{name.upper()}Initializer" if name == "ocr" else f"{name.title()}Initializer"
+                class_name = (
+                    f"{name.upper()}Initializer"
+                    if name == "ocr"
+                    else f"{name.title()}Initializer"
+                )
                 patches[class_name] = Mock(return_value=mock_initializers[name])
 
-            with patch.multiple('ocr_engine.config.app_bootstrap.application_bootstrap', **patches):
+            with patch.multiple(
+                "ocr_engine.config.app_bootstrap.application_bootstrap", **patches
+            ):
                 # Create bootstrap instances
                 bootstrap1 = ApplicationBootstrap(mock_config)
                 bootstrap2 = ApplicationBootstrap(mock_config)
@@ -345,48 +384,66 @@ class TestApplicationBootstrap:
                 results = await asyncio.gather(
                     bootstrap1.initialize(),
                     bootstrap2.initialize(),
-                    return_exceptions=True
+                    return_exceptions=True,
                 )
 
                 # Both should complete (not raise exceptions)
-                assert all(not isinstance(r, Exception) for r in results), \
-                    f"One or more initializations raised an exception: {results}"
+                assert all(
+                    not isinstance(r, Exception) for r in results
+                ), f"One or more initializations raised an exception: {results}"
 
                 # Both should return dictionaries
-                assert all(isinstance(r, dict) for r in results), \
-                    f"Expected dictionaries, got: {results}"
+                assert all(
+                    isinstance(r, dict) for r in results
+                ), f"Expected dictionaries, got: {results}"
 
     def test_results_structure(self, bootstrap):
         """Test that results structure is correct"""
         assert isinstance(bootstrap.results, dict)
-        required_keys = ["success", "timestamp", "environment", "components", "errors", "warnings", "startup_time_ms"]
+        required_keys = [
+            "success",
+            "timestamp",
+            "environment",
+            "components",
+            "errors",
+            "warnings",
+            "startup_time_ms",
+        ]
         assert all(key in bootstrap.results for key in required_keys)
 
     @pytest.mark.asyncio
-    async def test_initialize_component_logging(self, bootstrap, mock_initializers, caplog):
+    async def test_initialize_component_logging(
+        self, bootstrap, mock_initializers, caplog
+    ):
         """Test that component initialization logs appropriately"""
         caplog.set_level(logging.INFO)
 
         # Execute
-        await bootstrap._initialize_component("test_component", mock_initializers["monitoring"])
+        await bootstrap._initialize_component(
+            "test_component", mock_initializers["monitoring"]
+        )
 
         # Assert logs
         assert "Initializing infrastructure: test_component..." in caplog.text
         assert "Infrastructure test_component initialized" in caplog.text
 
     @pytest.mark.asyncio
-    async def test_initialize_component_with_error(self, bootstrap, mock_initializers, caplog):
+    async def test_initialize_component_with_error(
+        self, bootstrap, mock_initializers, caplog
+    ):
         """Test that component initialization errors are logged"""
         caplog.set_level(logging.ERROR)
 
         # Setup failure
         mock_initializers["monitoring"].initialize.return_value = {
             "success": False,
-            "message": "Monitoring failed"
+            "message": "Monitoring failed",
         }
 
         # Execute
-        await bootstrap._initialize_component("test_component", mock_initializers["monitoring"])
+        await bootstrap._initialize_component(
+            "test_component", mock_initializers["monitoring"]
+        )
 
         # Assert error log
         assert "Infrastructure test_component failed" in caplog.text

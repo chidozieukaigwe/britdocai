@@ -4,17 +4,17 @@ Production-grade tests for UK Invoice Processing Pipeline Job Manager.
 Follows industry best practices: proper mocking, async testing, parameterization,
 and comprehensive edge case coverage.
 """
+import asyncio
 import logging
+from datetime import datetime
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
-import asyncio
-from datetime import datetime
-from unittest.mock import AsyncMock, Mock, patch, MagicMock
 from bson import ObjectId
 from pymongo.errors import PyMongoError
 
-from orchestrator.models.job_models import JobStatus
 from orchestrator.job_manager import JobManager
+from orchestrator.models.job_models import JobStatus
 
 pytestmark = pytest.mark.unit
 
@@ -48,7 +48,7 @@ def sample_job_data():
         "updated_at": datetime.now(),
         "steps": {},
         "result": None,
-        "error": None
+        "error": None,
     }
 
 
@@ -101,7 +101,7 @@ class TestCreateJob:
 
     @pytest.mark.asyncio
     async def test_create_job_success(
-            self, job_manager, mock_collection, sample_user_id, sample_filename
+        self, job_manager, mock_collection, sample_user_id, sample_filename
     ):
         """Should create job successfully with all required fields."""
         # Execute
@@ -166,7 +166,7 @@ class TestCreateJob:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("user_id", [None, "", "   ", "user_123"])
     async def test_create_job_with_various_user_ids(
-            self, job_manager, mock_collection, user_id
+        self, job_manager, mock_collection, user_id
     ):
         """Should handle various user ID formats."""
         job_id = await job_manager.create_job(user_id)
@@ -193,15 +193,40 @@ class TestUpdateStatus:
     @pytest.mark.parametrize(
         "status,current_step,result,error,expected_fields",
         [
-            (JobStatus.PROCESSING.value, "extraction", None, None, ["status", "current_step"]),
-            (JobStatus.COMPLETE.value, "finalizing", {"invoice_id": "123"}, None, ["status", "current_step", "result"]),
+            (
+                JobStatus.PROCESSING.value,
+                "extraction",
+                None,
+                None,
+                ["status", "current_step"],
+            ),
+            (
+                JobStatus.COMPLETE.value,
+                "finalizing",
+                {"invoice_id": "123"},
+                None,
+                ["status", "current_step", "result"],
+            ),
             (JobStatus.FAILED.value, None, None, "OCR failed", ["status", "error"]),
-            (JobStatus.COMPLETE.value, None, None, None, ["status", "result"]),  # Should add empty result
-        ]
+            (
+                JobStatus.COMPLETE.value,
+                None,
+                None,
+                None,
+                ["status", "result"],
+            ),  # Should add empty result
+        ],
     )
     async def test_update_status_various_scenarios(
-            self, job_manager, mock_collection, sample_job_id,
-            status, current_step, result, error, expected_fields
+        self,
+        job_manager,
+        mock_collection,
+        sample_job_id,
+        status,
+        current_step,
+        result,
+        error,
+        expected_fields,
     ):
         """Should update status with various scenarios."""
         # Execute
@@ -224,7 +249,9 @@ class TestUpdateStatus:
             assert field in update_data
 
     @pytest.mark.asyncio
-    async def test_update_status_complete_without_result(self, job_manager, mock_collection, sample_job_id):
+    async def test_update_status_complete_without_result(
+        self, job_manager, mock_collection, sample_job_id
+    ):
         """Should add empty result dict when job completes without result."""
         await job_manager.update_status(
             sample_job_id, JobStatus.COMPLETE.value, "finalizing"
@@ -246,7 +273,9 @@ class TestUpdateStatus:
             )
 
     @pytest.mark.asyncio
-    async def test_update_status_database_error(self, mock_collection, sample_job_id, caplog):
+    async def test_update_status_database_error(
+        self, mock_collection, sample_job_id, caplog
+    ):
         """Should handle database update errors gracefully."""
         mock_collection.update_one.side_effect = PyMongoError("Update failed")
         manager = JobManager(mock_collection)
@@ -269,10 +298,10 @@ class TestUpdateStatus:
             (None, JobStatus.PROCESSING.value),
             ("", JobStatus.PROCESSING.value),
             ("invalid_id", "invalid_status"),
-        ]
+        ],
     )
     async def test_update_status_edge_cases(
-            self, job_manager, mock_collection, job_id, status
+        self, job_manager, mock_collection, job_id, status
     ):
         """Should handle edge cases for job_id and status."""
         await job_manager.update_status(job_id, status)
@@ -287,7 +316,9 @@ class TestGetJob:
     """Tests for get_job method."""
 
     @pytest.mark.asyncio
-    async def test_get_job_success(self, job_manager, mock_collection, sample_job_data, sample_job_id):
+    async def test_get_job_success(
+        self, job_manager, mock_collection, sample_job_data, sample_job_id
+    ):
         """Should retrieve job successfully."""
         # Setup mock response with ObjectId
         mock_doc = sample_job_data.copy()
@@ -350,7 +381,9 @@ class TestGetJob:
         # Should not crash, but let MongoDB handle the query
 
     @pytest.mark.asyncio
-    async def test_get_job_preserves_all_fields(self, job_manager, mock_collection, sample_job_data):
+    async def test_get_job_preserves_all_fields(
+        self, job_manager, mock_collection, sample_job_data
+    ):
         """Should preserve all job fields including None values."""
         mock_doc = sample_job_data.copy()
         mock_doc["_id"] = ObjectId()
@@ -372,7 +405,7 @@ class TestJobManagerIntegration:
 
     @pytest.mark.asyncio
     async def test_full_job_lifecycle(
-            self, job_manager, mock_collection, sample_user_id, sample_filename
+        self, job_manager, mock_collection, sample_user_id, sample_filename
     ):
         """Test complete job lifecycle from creation to completion."""
         # 1. Create job
@@ -394,7 +427,7 @@ class TestJobManagerIntegration:
             "invoice_number": "INV-2023-001",
             "total_amount": 1250.50,
             "vendor": "Test Vendor Ltd",
-            "date": "2023-12-15"
+            "date": "2023-12-15",
         }
         await job_manager.update_status(
             job_id, JobStatus.COMPLETE.value, "finalizing", result_data
@@ -412,7 +445,7 @@ class TestJobManagerIntegration:
             "updated_at": datetime.now(),
             "steps": {},
             "result": result_data,
-            "error": None
+            "error": None,
         }
         mock_collection.find_one.return_value = mock_response
 
@@ -423,16 +456,15 @@ class TestJobManagerIntegration:
         assert retrieved_job["result"] == result_data
 
     @pytest.mark.asyncio
-    async def test_failed_job_workflow(self, job_manager, mock_collection, sample_user_id):
+    async def test_failed_job_workflow(
+        self, job_manager, mock_collection, sample_user_id
+    ):
         """Test job failure workflow."""
         job_id = await job_manager.create_job(sample_user_id)
 
         # Simulate processing failure
         await job_manager.update_status(
-            job_id,
-            JobStatus.FAILED.value,
-            "ocr_processing",
-            error="OCR engine timeout"
+            job_id, JobStatus.FAILED.value, "ocr_processing", error="OCR engine timeout"
         )
 
         update_data = mock_collection.update_one.call_args[0][1]["$set"]
@@ -451,8 +483,7 @@ class TestConcurrentOperations:
         # Create multiple jobs concurrently
         num_jobs = 5
         tasks = [
-            manager.create_job(f"user_{i}", f"invoice_{i}.pdf")
-            for i in range(num_jobs)
+            manager.create_job(f"user_{i}", f"invoice_{i}.pdf") for i in range(num_jobs)
         ]
 
         job_ids = await asyncio.gather(*tasks)
@@ -462,7 +493,9 @@ class TestConcurrentOperations:
         assert mock_collection.insert_one.call_count == num_jobs
 
     @pytest.mark.asyncio
-    async def test_concurrent_status_updates(self, job_manager, mock_collection, sample_job_id):
+    async def test_concurrent_status_updates(
+        self, job_manager, mock_collection, sample_job_id
+    ):
         """Should handle concurrent status updates for same job."""
         # Simulate concurrent updates from different pipeline steps
         updates = [
@@ -486,7 +519,9 @@ class TestLoggingAndMonitoring:
     """Tests for logging and monitoring behavior."""
 
     @pytest.mark.asyncio
-    async def test_create_job_logs_at_info_level(self, job_manager, sample_user_id, caplog):
+    async def test_create_job_logs_at_info_level(
+        self, job_manager, sample_user_id, caplog
+    ):
         """Should log job creation at INFO level."""
         with caplog.at_level("INFO"):
             await job_manager.create_job(sample_user_id)
@@ -495,7 +530,9 @@ class TestLoggingAndMonitoring:
         assert "for user" in caplog.text
 
     @pytest.mark.asyncio
-    async def test_update_status_logs_at_debug_level(self, job_manager, sample_job_id, caplog):
+    async def test_update_status_logs_at_debug_level(
+        self, job_manager, sample_job_id, caplog
+    ):
         """Should log status updates at DEBUG level."""
         with caplog.at_level("DEBUG"):
             await job_manager.update_status(sample_job_id, JobStatus.PROCESSING.value)
@@ -504,10 +541,12 @@ class TestLoggingAndMonitoring:
 
     @pytest.mark.asyncio
     async def test_error_logging_on_database_failure(
-            self, mock_collection, sample_user_id, caplog
+        self, mock_collection, sample_user_id, caplog
     ):
         """Should log exceptions on database failures."""
-        mock_collection.insert_one.side_effect = PyMongoError("Database connection lost")
+        mock_collection.insert_one.side_effect = PyMongoError(
+            "Database connection lost"
+        )
         manager = JobManager(mock_collection)
 
         with caplog.at_level("ERROR"):

@@ -1,6 +1,7 @@
 from fastapi import Request
 from fastapi.responses import Response
 
+
 async def security_headers_middleware(request: Request, call_next):
     """Add security headers to all responses"""
 

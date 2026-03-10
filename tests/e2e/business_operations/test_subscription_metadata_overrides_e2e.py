@@ -8,7 +8,12 @@ pytestmark = pytest.mark.e2e
 
 
 @pytest.mark.asyncio
-async def test_subscription_metadata_override_e2e(initialize_infrastructure, authenticated_async_client, test_user_data, test_mongodb_client):
+async def test_subscription_metadata_override_e2e(
+    initialize_infrastructure,
+    authenticated_async_client,
+    test_user_data,
+    test_mongodb_client,
+):
     """E2E test: create a subscription with metadata override and verify the API enforces it.
 
     Workflow:
@@ -25,13 +30,19 @@ async def test_subscription_metadata_override_e2e(initialize_infrastructure, aut
     # Direct DB update: use the test_mongodb_client fixture to update the subscription document
     db = test_mongodb_client
     # Ensure subscription exists for the user
-    await db.subscriptions.update_one({"user_id": user_id}, {"$set": {"user_id": user_id, "tier": "free", "monthly_quota_documents": 100}}, upsert=True)
+    await db.subscriptions.update_one(
+        {"user_id": user_id},
+        {"$set": {"user_id": user_id, "tier": "free", "monthly_quota_documents": 100}},
+        upsert=True,
+    )
     # Apply metadata override
-    await db.subscriptions.update_one({"user_id": user_id}, {"$set": {"metadata.max_pages_per_document": "2"}})
+    await db.subscriptions.update_one(
+        {"user_id": user_id}, {"$set": {"metadata.max_pages_per_document": "2"}}
+    )
 
     # 2) Create a simple 3-page PDF in memory
-    from reportlab.pdfgen import canvas
     from reportlab.lib.pagesizes import letter
+    from reportlab.pdfgen import canvas
 
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=letter)

@@ -3,14 +3,14 @@ Reuse the good parts of PDF/OCR processors - simplified for MVP.
 """
 import asyncio
 import logging
-import tempfile
 import shutil
+import tempfile
 from pathlib import Path
-from typing import List, Dict, Any, Optional
-import pdf2image
+from typing import Any, Dict, List, Optional
 
 import cv2
 import pandas as pd
+import pdf2image
 
 from ocr_engine.ocr.ocr_cleaner import OCRCleaner
 
@@ -32,7 +32,9 @@ class PDFExtractor:
         self.ocr_cleaner = ocr_cleaner
         logger.info("SimplePDFExtractor initialized")
 
-    async def extract_text_from_pdf(self, pdf_path: Path, output_dir: Optional[Path] = None) -> List[pd.DataFrame]:
+    async def extract_text_from_pdf(
+        self, pdf_path: Path, output_dir: Optional[Path] = None
+    ) -> List[pd.DataFrame]:
         """
         Extract text from PDF using existing OCR cleaner.
 
@@ -86,23 +88,27 @@ class PDFExtractor:
                         image_path=image_path,
                     )
 
-                    if result['status'] == 'success':
-                        df = result['data']
+                    if result["status"] == "success":
+                        df = result["data"]
                         if not df.empty:
                             # Add minimal metadata
-                            df['page_number'] = i + 1
+                            df["page_number"] = i + 1
                             ocr_dataframes.append(df)
                             logger.debug(f"Page {i + 1}: {len(df)} text elements")
                         else:
                             logger.warning(f"No text on page {i + 1}")
                     else:
-                        logger.warning(f"OCR failed for page {i + 1}: {result.get('error')}")
+                        logger.warning(
+                            f"OCR failed for page {i + 1}: {result.get('error')}"
+                        )
 
                 except Exception as e:
                     logger.error(f"Error processing page {i + 1}: {e}", exc_info=True)
                     # Continue with other pages
 
-            logger.info(f"PDF extraction complete: {len(ocr_dataframes)} pages from {len(images)} images")
+            logger.info(
+                f"PDF extraction complete: {len(ocr_dataframes)} pages from {len(images)} images"
+            )
             return ocr_dataframes
 
         except Exception as e:
@@ -133,20 +139,24 @@ class PDFExtractor:
 
         try:
             # Try to use existing PDF service if available
-            from src.ocr_engine.pdf_processor.services.pdf_processor import PDFProcessor
-            from src.ocr_engine.pdf_processor.services.pdf_processing_service import PDFProcessingService
+            from src.ocr_engine.pdf_processor.services.pdf_processing_service import \
+                PDFProcessingService
+            from src.ocr_engine.pdf_processor.services.pdf_processor import \
+                PDFProcessor
 
             pdf_service = PDFProcessingService(mvp_mode=True)
-            pdf_service_process_result = await pdf_service.process_pdf(pdf_path=pdf_path)
+            pdf_service_process_result = await pdf_service.process_pdf(
+                pdf_path=pdf_path
+            )
 
             # Extract images from result - need to save them for downstream processing
-            images_data = pdf_service_process_result.get('images_data', [])
+            images_data = pdf_service_process_result.get("images_data", [])
 
             logger.debug(f"PDF service extracted {len(images_data)} images")
 
             for img_data in images_data:
-                page_num = img_data['page_num']
-                cv_image = img_data['image']
+                page_num = img_data["page_num"]
+                cv_image = img_data["image"]
 
                 # Save image to output directory for OCR
                 image_path = output_dir / f"page_{page_num:04d}.jpg"
@@ -174,7 +184,9 @@ class PDFExtractor:
 
         return images
 
-    async def _pdf_to_images_fallback(self, pdf_path: Path, output_dir: Path) -> List[str]:
+    async def _pdf_to_images_fallback(
+        self, pdf_path: Path, output_dir: Path
+    ) -> List[str]:
         """
         Fallback PDF to image conversion using pdf2image.
 
@@ -200,7 +212,7 @@ class PDFExtractor:
             for i, pil_image in enumerate(pil_images):
                 # Save each page as JPEG
                 image_path = output_dir / f"page_{i+1:04d}.jpg"
-                pil_image.save(str(image_path), 'JPEG', quality=95)
+                pil_image.save(str(image_path), "JPEG", quality=95)
                 images.append(str(image_path))
 
                 logger.debug(f"Saved fallback image for page {i+1}: {image_path}")

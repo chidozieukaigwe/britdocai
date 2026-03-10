@@ -1,7 +1,8 @@
-import pytest
 import os
+
 import cv2
 import numpy as np
+import pytest
 
 pytestmark = pytest.mark.integration
 
@@ -14,8 +15,8 @@ class TestPDFProcessorIntegration:
     @pytest.fixture
     def real_pdf_sample(self, tmp_path):
         try:
-            from reportlab.pdfgen import canvas
             from reportlab.lib.pagesizes import letter
+            from reportlab.pdfgen import canvas
 
             pdf_path = tmp_path / "sample.pdf"
             c = canvas.Canvas(str(pdf_path), pagesize=letter)
@@ -39,7 +40,7 @@ class TestPDFProcessorIntegration:
             output_folder=temp_output_dir,
             dpi=150,
             file_format="jpg",
-            quality=85
+            quality=85,
         )
 
         results = list(processor.process_to_images())
@@ -58,13 +59,12 @@ class TestPDFProcessorIntegration:
         os.makedirs(temp_output_dir, exist_ok=True)
 
         processor = PDFProcessor(
-            pdf_path=real_pdf_sample,
-            output_folder=temp_output_dir,
-            dpi=150
+            pdf_path=real_pdf_sample, output_folder=temp_output_dir, dpi=150
         )
 
         # Use a minimal cache mock
         from unittest.mock import AsyncMock
+
         mock_cache = AsyncMock()
         mock_cache.get_cached_images.return_value = None
         mock_cache.cache_images.return_value = None
@@ -72,7 +72,5 @@ class TestPDFProcessorIntegration:
 
         result = await processor.execute_processing_pipeline()
         assert len(result) == 2
-        assert all(path.endswith('.jpg') for path in result)
+        assert all(path.endswith(".jpg") for path in result)
         assert all(os.path.exists(path) for path in result)
-
-

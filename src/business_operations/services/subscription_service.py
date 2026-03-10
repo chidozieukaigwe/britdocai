@@ -1,12 +1,14 @@
+import asyncio
 import logging
 import os
-import asyncio
 from datetime import datetime
-from typing import Optional, Dict, Any
+from typing import Any, Dict, Optional
 
-from business_operations.models.subscription_models import Subscription, OverageRecord
-from business_operations.models.usage_models import UsageType
 from pymongo import ReturnDocument
+
+from business_operations.models.subscription_models import (OverageRecord,
+                                                            Subscription)
+from business_operations.models.usage_models import UsageType
 
 logger = logging.getLogger("business.operations.subscription")
 
@@ -19,7 +21,8 @@ def get_database_service():
     It performs a lazy import of the real provider from
     `ocr_engine.config.dependencies` to avoid import-time dependency cycles.
     """
-    from ocr_engine.config.dependencies import get_database_service as _get_db_service
+    from ocr_engine.config.dependencies import \
+        get_database_service as _get_db_service
 
     return _get_db_service()
 
@@ -65,7 +68,15 @@ class SubscriptionService:
             pass
         return Subscription(**doc)
 
-    async def _ensure_quota_limits_for_billing_cycle(self, db, user_id: str, billing_cycle: str, monthly_quota: int, monthly_api_credits: int, subscription_updated_at: Optional[datetime] = None):
+    async def _ensure_quota_limits_for_billing_cycle(
+        self,
+        db,
+        user_id: str,
+        billing_cycle: str,
+        monthly_quota: int,
+        monthly_api_credits: int,
+        subscription_updated_at: Optional[datetime] = None,
+    ):
         """Ensure both DOCUMENT_PROCESSING and API_CALL quota_limits exist and reflect subscription values for the billing_cycle.
 
         This centralizes the seeding/updating logic used by create/update subscription.
@@ -73,6 +84,7 @@ class SubscriptionService:
         where `quota_limits` may be missing right after a subscription change.
         If a MongoDB transaction/session is supplied by the caller, the caller should pass it via the db's client session.
         """
+
         # Helper that prefers update_one(upsert=True) when available on mocks (tests)
         async def _seed_quota(filter_doc, set_fields, set_on_insert_doc):
             # Compose an update document compatible with update_one
@@ -81,11 +93,13 @@ class SubscriptionService:
             try:
                 upd = getattr(db.quota_limits, "update_one", None)
                 if callable(upd):
-                    result = await db.quota_limits.update_one(filter_doc, update_doc, upsert=True)
+                    result = await db.quota_limits.update_one(
+                        filter_doc, update_doc, upsert=True
+                    )
                     # Some test fakes may implement a no-op update_one for non-$inc updates.
                     # Only treat as successful if the result indicates a matched/modified/upserted document.
-                    matched = getattr(result, 'matched_count', None)
-                    upserted = getattr(result, 'upserted_id', None)
+                    matched = getattr(result, "matched_count", None)
+                    upserted = getattr(result, "upserted_id", None)
                     if (matched is not None and matched > 0) or (upserted is not None):
                         return
                     # Otherwise fall through to find_one_and_update to ensure the quota doc is created for tests
@@ -104,7 +118,9 @@ class SubscriptionService:
             except Exception:
                 # If the fallback fails (e.g., test fakes don't implement find_one_and_update),
                 # swallow and return so the caller can continue trying other quota types.
-                logger.debug("_seed_quota: fallback find_one_and_update failed; continuing without raising")
+                logger.debug(
+                    "_seed_quota: fallback find_one_and_update failed; continuing without raising"
+                )
                 return
 
         # Document processing quota
@@ -115,7 +131,7 @@ class SubscriptionService:
             "current_usage": 0,
             "billing_cycle": billing_cycle,
             "reset_date": self._billing_cycle_reset_date(billing_cycle),
-            "is_hard_limit": True
+            "is_hard_limit": True,
         }
         if subscription_updated_at is not None:
             quota_doc["subscription_updated_at"] = subscription_updated_at
@@ -123,8 +139,16 @@ class SubscriptionService:
             # Single upsert that both sets persistent fields and seeds on insert
             # Use update_one when possible so unit tests that mock update_one are exercised
             await _seed_quota(
-                {"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle},
-                {"limit_value": monthly_quota, "reset_date": self._billing_cycle_reset_date(billing_cycle), "is_hard_limit": True},
+                {
+                    "user_id": user_id,
+                    "usage_type": UsageType.DOCUMENT_PROCESSING,
+                    "billing_cycle": billing_cycle,
+                },
+                {
+                    "limit_value": monthly_quota,
+                    "reset_date": self._billing_cycle_reset_date(billing_cycle),
+                    "is_hard_limit": True,
+                },
                 quota_doc,
             )
 
@@ -137,19 +161,29 @@ class SubscriptionService:
                 "current_usage": 0,
                 "billing_cycle": billing_cycle,
                 "reset_date": self._billing_cycle_reset_date(billing_cycle),
-                "is_hard_limit": True
+                "is_hard_limit": True,
             }
             if subscription_updated_at is not None:
                 api_quota_doc["subscription_updated_at"] = subscription_updated_at
 
             await _seed_quota(
-                {"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle},
-                {"limit_value": api_limit, "reset_date": self._billing_cycle_reset_date(billing_cycle), "is_hard_limit": True},
+                {
+                    "user_id": user_id,
+                    "usage_type": UsageType.API_CALL,
+                    "billing_cycle": billing_cycle,
+                },
+                {
+                    "limit_value": api_limit,
+                    "reset_date": self._billing_cycle_reset_date(billing_cycle),
+                    "is_hard_limit": True,
+                },
                 api_quota_doc,
             )
 
         except Exception:
-            logger.warning(f"Failed to seed or sync quota_limits for user {user_id} at subscription change")
+            logger.warning(
+                f"Failed to seed or sync quota_limits for user {user_id} at subscription change"
+            )
         # Final verification pass: if for any reason the quota documents are still missing (some
         # integration fixtures or DB drivers may behave differently under transactions), attempt a
         # conservative insert as a last-resort. This keeps the short-term fix robust while keeping
@@ -157,7 +191,13 @@ class SubscriptionService:
         try:
             # DOCUMENT_PROCESSING
             try:
-                existing = await db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle})
+                existing = await db.quota_limits.find_one(
+                    {
+                        "user_id": user_id,
+                        "usage_type": UsageType.DOCUMENT_PROCESSING,
+                        "billing_cycle": billing_cycle,
+                    }
+                )
             except Exception:
                 existing = None
             if existing is None:
@@ -180,7 +220,13 @@ class SubscriptionService:
 
             # API_CALL
             try:
-                existing_api = await db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle})
+                existing_api = await db.quota_limits.find_one(
+                    {
+                        "user_id": user_id,
+                        "usage_type": UsageType.API_CALL,
+                        "billing_cycle": billing_cycle,
+                    }
+                )
             except Exception:
                 existing_api = None
             if existing_api is None:
@@ -201,15 +247,24 @@ class SubscriptionService:
                     pass
         except Exception:
             # Best-effort only; do not raise from quota seeding verification
-            logger.debug("Final verification pass for quota seeding encountered an error; continuing")
+            logger.debug(
+                "Final verification pass for quota seeding encountered an error; continuing"
+            )
 
-    async def create_subscription(self, user_id: str, tier: str, monthly_quota: int = 100, monthly_api_credits: int = 100, metadata: Optional[Dict[str, Any]] = None) -> Subscription:
+    async def create_subscription(
+        self,
+        user_id: str,
+        tier: str,
+        monthly_quota: int = 100,
+        monthly_api_credits: int = 100,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> Subscription:
         sub = Subscription(
             user_id=user_id,
             tier=tier,
             monthly_quota_documents=monthly_quota,
             monthly_api_credits=monthly_api_credits,
-            metadata=metadata or {}
+            metadata=metadata or {},
         )
         db = self._get_db()
         if db is None:
@@ -219,16 +274,17 @@ class SubscriptionService:
         now = datetime.utcnow()
         # Upsert subscription and attempt to seed quota_limits in a transaction if available
         try:
-            client = getattr(db, 'client', None)
+            client = getattr(db, "client", None)
             session = None
             session_ctx = None
             if client is not None:
                 try:
                     # start_session may be a coroutine or return an async context manager directly.
-                    start_fn = getattr(client, 'start_session', None)
+                    start_fn = getattr(client, "start_session", None)
                     if start_fn is not None:
                         raw = start_fn()
                         import inspect as _inspect
+
                         # If start_session returned an awaitable, await it to get the context manager
                         if _inspect.isawaitable(raw):
                             try:
@@ -241,43 +297,101 @@ class SubscriptionService:
                     session_ctx = None
 
             # Use the session if it behaves as an async context manager, otherwise fall back
-            if session_ctx is not None and hasattr(session_ctx, '__aenter__'):
+            if session_ctx is not None and hasattr(session_ctx, "__aenter__"):
                 try:
                     async with session_ctx as session:
                         async with session.start_transaction():
-                            await db.subscriptions.update_one({"user_id": user_id}, {"$set": {**sub.model_dump(by_alias=True), "subscription_updated_at": now}}, upsert=True, session=session)
-                            await self._ensure_quota_limits_for_billing_cycle(db, user_id, self._get_current_billing_cycle(), monthly_quota, monthly_api_credits, subscription_updated_at=now)
+                            await db.subscriptions.update_one(
+                                {"user_id": user_id},
+                                {
+                                    "$set": {
+                                        **sub.model_dump(by_alias=True),
+                                        "subscription_updated_at": now,
+                                    }
+                                },
+                                upsert=True,
+                                session=session,
+                            )
+                            await self._ensure_quota_limits_for_billing_cycle(
+                                db,
+                                user_id,
+                                self._get_current_billing_cycle(),
+                                monthly_quota,
+                                monthly_api_credits,
+                                subscription_updated_at=now,
+                            )
                 except Exception:
                     # If sessions aren't supported as async context managers, fall back to sequential path below
                     try:
-                        await db.subscriptions.update_one({"user_id": user_id}, {"$set": sub.model_dump(by_alias=True)}, upsert=True)
+                        await db.subscriptions.update_one(
+                            {"user_id": user_id},
+                            {"$set": sub.model_dump(by_alias=True)},
+                            upsert=True,
+                        )
                         billing_cycle = self._get_current_billing_cycle()
                         try:
                             if db is not None:
-                                await self._ensure_quota_limits_for_billing_cycle(db, user_id, billing_cycle, monthly_quota, monthly_api_credits, subscription_updated_at=now)
+                                await self._ensure_quota_limits_for_billing_cycle(
+                                    db,
+                                    user_id,
+                                    billing_cycle,
+                                    monthly_quota,
+                                    monthly_api_credits,
+                                    subscription_updated_at=now,
+                                )
                         except Exception:
-                            logger.warning(f"Failed to seed quota_limits for user {user_id} at subscription creation (fallback)")
+                            logger.warning(
+                                f"Failed to seed quota_limits for user {user_id} at subscription creation (fallback)"
+                            )
                     except Exception:
-                        logger.warning(f"create_subscription: sequential fallback also failed for user {user_id}")
+                        logger.warning(
+                            f"create_subscription: sequential fallback also failed for user {user_id}"
+                        )
             else:
                 # Fallback: sequential writes
-                await db.subscriptions.update_one({"user_id": user_id}, {"$set": sub.model_dump(by_alias=True)}, upsert=True)
+                await db.subscriptions.update_one(
+                    {"user_id": user_id},
+                    {"$set": sub.model_dump(by_alias=True)},
+                    upsert=True,
+                )
                 # Seed quota_limits for current billing cycle so reservations can occur immediately
                 billing_cycle = self._get_current_billing_cycle()
                 try:
                     if db is not None:
-                        await self._ensure_quota_limits_for_billing_cycle(db, user_id, billing_cycle, monthly_quota, monthly_api_credits, subscription_updated_at=now)
+                        await self._ensure_quota_limits_for_billing_cycle(
+                            db,
+                            user_id,
+                            billing_cycle,
+                            monthly_quota,
+                            monthly_api_credits,
+                            subscription_updated_at=now,
+                        )
                 except Exception:
                     # Non-critical if seeding fails
-                    logger.warning(f"Failed to seed quota_limits for user {user_id} at subscription creation")
+                    logger.warning(
+                        f"Failed to seed quota_limits for user {user_id} at subscription creation"
+                    )
 
         except Exception:
-            logger.warning(f"create_subscription: transaction attempt failed for user {user_id}; falling back to sequential upsert")
-            await db.subscriptions.update_one({"user_id": user_id}, {"$set": sub.model_dump(by_alias=True)}, upsert=True)
+            logger.warning(
+                f"create_subscription: transaction attempt failed for user {user_id}; falling back to sequential upsert"
+            )
+            await db.subscriptions.update_one(
+                {"user_id": user_id},
+                {"$set": sub.model_dump(by_alias=True)},
+                upsert=True,
+            )
 
         return sub
 
-    async def update_subscription(self, user_id: str, tier: str, monthly_quota: int = 100, monthly_api_credits: int = 100, metadata: Optional[Dict[str, Any]] = None) -> Subscription:
+    async def update_subscription(
+        self,
+        user_id: str,
+        tier: str,
+        monthly_quota: int = 100,
+        monthly_api_credits: int = 100,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> Subscription:
         """Create or update a subscription record and ensure quota_limits are seeded for current billing cycle.
 
         This is a small, surgical helper used by the API layer to ensure quota_limits are present after subscription changes.
@@ -287,7 +401,7 @@ class SubscriptionService:
             tier=tier,
             monthly_quota_documents=monthly_quota,
             monthly_api_credits=monthly_api_credits,
-            metadata=metadata or {}
+            metadata=metadata or {},
         )
         db = self._get_db()
         if db is None:
@@ -296,15 +410,16 @@ class SubscriptionService:
         now = datetime.utcnow()
         # Try to perform subscription upsert and quota seeding in a transaction if the driver supports it.
         try:
-            client = getattr(db, 'client', None)
+            client = getattr(db, "client", None)
             session = None
             session_ctx = None
             if client is not None:
                 try:
-                    start_fn = getattr(client, 'start_session', None)
+                    start_fn = getattr(client, "start_session", None)
                     if start_fn is not None:
                         raw = start_fn()
                         import inspect as _inspect
+
                         if _inspect.isawaitable(raw):
                             try:
                                 session_ctx = await raw
@@ -315,39 +430,92 @@ class SubscriptionService:
                 except Exception:
                     session_ctx = None
 
-            if session_ctx is not None and hasattr(session_ctx, '__aenter__'):
+            if session_ctx is not None and hasattr(session_ctx, "__aenter__"):
                 try:
                     async with session_ctx as session:
                         async with session.start_transaction():
-                            await db.subscriptions.update_one({"user_id": user_id}, {"$set": {**sub.model_dump(by_alias=True), "subscription_updated_at": now}}, upsert=True, session=session)
-                            await self._ensure_quota_limits_for_billing_cycle(db, user_id, self._get_current_billing_cycle(), monthly_quota, monthly_api_credits, subscription_updated_at=now)
+                            await db.subscriptions.update_one(
+                                {"user_id": user_id},
+                                {
+                                    "$set": {
+                                        **sub.model_dump(by_alias=True),
+                                        "subscription_updated_at": now,
+                                    }
+                                },
+                                upsert=True,
+                                session=session,
+                            )
+                            await self._ensure_quota_limits_for_billing_cycle(
+                                db,
+                                user_id,
+                                self._get_current_billing_cycle(),
+                                monthly_quota,
+                                monthly_api_credits,
+                                subscription_updated_at=now,
+                            )
                 except Exception:
                     # Fall back to sequential behavior below
                     try:
-                        await db.subscriptions.update_one({"user_id": user_id}, {"$set": sub.model_dump(by_alias=True)}, upsert=True)
+                        await db.subscriptions.update_one(
+                            {"user_id": user_id},
+                            {"$set": sub.model_dump(by_alias=True)},
+                            upsert=True,
+                        )
                         billing_cycle = self._get_current_billing_cycle()
                         try:
-                            await self._ensure_quota_limits_for_billing_cycle(db, user_id, billing_cycle, monthly_quota, monthly_api_credits, subscription_updated_at=now)
+                            await self._ensure_quota_limits_for_billing_cycle(
+                                db,
+                                user_id,
+                                billing_cycle,
+                                monthly_quota,
+                                monthly_api_credits,
+                                subscription_updated_at=now,
+                            )
                         except Exception:
-                            logger.warning(f"Failed to seed quota_limits for user {user_id} at subscription update (fallback)")
+                            logger.warning(
+                                f"Failed to seed quota_limits for user {user_id} at subscription update (fallback)"
+                            )
                     except Exception:
-                        logger.warning(f"update_subscription: sequential fallback also failed for user {user_id}")
+                        logger.warning(
+                            f"update_subscription: sequential fallback also failed for user {user_id}"
+                        )
             else:
                 # Fallback sequential behavior
-                await db.subscriptions.update_one({"user_id": user_id}, {"$set": sub.model_dump(by_alias=True)}, upsert=True)
+                await db.subscriptions.update_one(
+                    {"user_id": user_id},
+                    {"$set": sub.model_dump(by_alias=True)},
+                    upsert=True,
+                )
                 billing_cycle = self._get_current_billing_cycle()
                 try:
-                    await self._ensure_quota_limits_for_billing_cycle(db, user_id, billing_cycle, monthly_quota, monthly_api_credits, subscription_updated_at=now)
+                    await self._ensure_quota_limits_for_billing_cycle(
+                        db,
+                        user_id,
+                        billing_cycle,
+                        monthly_quota,
+                        monthly_api_credits,
+                        subscription_updated_at=now,
+                    )
                 except Exception:
-                    logger.warning(f"Failed to seed quota_limits for user {user_id} at subscription update")
+                    logger.warning(
+                        f"Failed to seed quota_limits for user {user_id} at subscription update"
+                    )
 
         except Exception:
-            logger.warning(f"update_subscription: transaction attempt failed for user {user_id}; falling back to sequential upsert")
-            await db.subscriptions.update_one({"user_id": user_id}, {"$set": sub.model_dump(by_alias=True)}, upsert=True)
+            logger.warning(
+                f"update_subscription: transaction attempt failed for user {user_id}; falling back to sequential upsert"
+            )
+            await db.subscriptions.update_one(
+                {"user_id": user_id},
+                {"$set": sub.model_dump(by_alias=True)},
+                upsert=True,
+            )
 
         return sub
 
-    async def check_and_reserve(self, user_id: str, documents: int = 1) -> Dict[str, Any]:
+    async def check_and_reserve(
+        self, user_id: str, documents: int = 1
+    ) -> Dict[str, Any]:
         """Atomically check quota and reserve document units for current billing cycle.
 
         Returns: {allowed: bool, remaining: int, tier: str}
@@ -383,7 +551,7 @@ class SubscriptionService:
                 "user_id": user_id,
                 "usage_type": UsageType.DOCUMENT_PROCESSING,
                 "billing_cycle": billing_cycle,
-                "current_usage": {"$lte": limit - documents}
+                "current_usage": {"$lte": limit - documents},
             }
             update_inc = {"$inc": {"current_usage": documents}}
 
@@ -399,7 +567,9 @@ class SubscriptionService:
                 updated = None
 
             if updated is not None:
-                remaining = int(updated.get("limit_value", limit) - updated.get("current_usage", 0))
+                remaining = int(
+                    updated.get("limit_value", limit) - updated.get("current_usage", 0)
+                )
                 allowed = remaining >= 0
                 if not allowed and tier == "free":
                     return {"allowed": False, "remaining": 0, "tier": tier}
@@ -421,7 +591,7 @@ class SubscriptionService:
                     "reset_date": self._billing_cycle_reset_date(billing_cycle),
                     "is_hard_limit": True,
                 },
-                "$inc": {"current_usage": documents}
+                "$inc": {"current_usage": documents},
             }
 
             try:
@@ -435,7 +605,10 @@ class SubscriptionService:
                 upserted = None
 
             if upserted is not None:
-                remaining = int(upserted.get("limit_value", limit) - upserted.get("current_usage", 0))
+                remaining = int(
+                    upserted.get("limit_value", limit)
+                    - upserted.get("current_usage", 0)
+                )
                 allowed = remaining >= 0
                 if not allowed and tier == "free":
                     return {"allowed": False, "remaining": 0, "tier": tier}
@@ -443,7 +616,9 @@ class SubscriptionService:
 
         except Exception:
             # If any driver doesn't support the above atomic paths, fall back to the previous robust path
-            logger.debug("find_one_and_update atomic path not available, falling back to update_one flow")
+            logger.debug(
+                "find_one_and_update atomic path not available, falling back to update_one flow"
+            )
 
         # Fallback: Use existing update_one/upsert flow for drivers/mocks without find_one_and_update
         # Attempt atomic reservation on quota_limits using update_one with conditional filter and upsert
@@ -451,7 +626,7 @@ class SubscriptionService:
             "user_id": user_id,
             "usage_type": UsageType.DOCUMENT_PROCESSING,
             "billing_cycle": billing_cycle,
-            "current_usage": {"$lte": limit - documents}
+            "current_usage": {"$lte": limit - documents},
         }
 
         update = {
@@ -460,8 +635,8 @@ class SubscriptionService:
                 "limit_value": limit,
                 "billing_cycle": billing_cycle,
                 "reset_date": self._billing_cycle_reset_date(billing_cycle),
-                "is_hard_limit": True
-            }
+                "is_hard_limit": True,
+            },
         }
 
         # Instead of directly calling update_one with upsert=True (which can create a document with an immediate $inc
@@ -477,7 +652,11 @@ class SubscriptionService:
             created = None
             try:
                 created = await db.quota_limits.find_one_and_update(
-                    {"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle},
+                    {
+                        "user_id": user_id,
+                        "usage_type": UsageType.DOCUMENT_PROCESSING,
+                        "billing_cycle": billing_cycle,
+                    },
                     {"$setOnInsert": update.get("$setOnInsert", {})},
                     upsert=True,
                     return_document=ReturnDocument.AFTER,
@@ -487,7 +666,13 @@ class SubscriptionService:
 
             if created is not None and created.get("_id") is not None:
                 # Attempt conditional increment by _id to ensure atomicity
-                result = await db.quota_limits.update_one({"_id": created.get("_id"), "current_usage": {"$lte": limit - documents}}, {"$inc": {"current_usage": documents}})
+                result = await db.quota_limits.update_one(
+                    {
+                        "_id": created.get("_id"),
+                        "current_usage": {"$lte": limit - documents},
+                    },
+                    {"$inc": {"current_usage": documents}},
+                )
             else:
                 # Fallback: some drivers/mocks may not support find_one_and_update; use update_one upsert as last resort
                 result = await db.quota_limits.update_one(query, update, upsert=True)
@@ -500,11 +685,11 @@ class SubscriptionService:
         if result is None:
             matched_count = 0
         else:
-            matched_count = getattr(result, 'matched_count', 0)
+            matched_count = getattr(result, "matched_count", 0)
 
         if matched_count == 0:
             # If an upsert occurred (Motor returns upserted_id), treat it as created with the $setOnInsert values
-            upserted = getattr(result, 'upserted_id', None)
+            upserted = getattr(result, "upserted_id", None)
             if upserted is not None:
                 # The quota doc was created with current_usage incremented by `documents` in update ($inc applied)
                 remaining = int(limit - documents)
@@ -514,22 +699,39 @@ class SubscriptionService:
                 return {"allowed": True, "remaining": max(0, remaining), "tier": tier}
 
             # Re-fetch the quota doc
-            quota = await db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle})
+            quota = await db.quota_limits.find_one(
+                {
+                    "user_id": user_id,
+                    "usage_type": UsageType.DOCUMENT_PROCESSING,
+                    "billing_cycle": billing_cycle,
+                }
+            )
             # If a quota doc exists but doesn't have room, deny rather than attempting a fallback insert
             if quota is not None:
-                if quota.get("current_usage", 0) + documents > quota.get("limit_value", limit):
+                if quota.get("current_usage", 0) + documents > quota.get(
+                    "limit_value", limit
+                ):
                     # Over quota
                     return {"allowed": False, "remaining": 0, "tier": tier}
 
-            if quota and quota.get("current_usage", 0) + documents <= quota.get("limit_value", limit):
+            if quota and quota.get("current_usage", 0) + documents <= quota.get(
+                "limit_value", limit
+            ):
                 # Try to increment in a second atomic step
-                res2 = await db.quota_limits.update_one({
-                    "_id": quota["_id"],
-                    "current_usage": {"$lte": quota.get("limit_value", limit) - documents}
-                }, {"$inc": {"current_usage": documents}})
+                res2 = await db.quota_limits.update_one(
+                    {
+                        "_id": quota["_id"],
+                        "current_usage": {
+                            "$lte": quota.get("limit_value", limit) - documents
+                        },
+                    },
+                    {"$inc": {"current_usage": documents}},
+                )
 
                 if res2.matched_count == 1:
-                    remaining = quota.get("limit_value", limit) - (quota.get("current_usage", 0) + documents)
+                    remaining = quota.get("limit_value", limit) - (
+                        quota.get("current_usage", 0) + documents
+                    )
                     return {"allowed": True, "remaining": remaining, "tier": tier}
 
             # If quota doc wasn't found after update (race in some drivers/mocks), attempt to create a quota doc
@@ -543,7 +745,7 @@ class SubscriptionService:
                     "current_usage": documents,
                     "billing_cycle": billing_cycle,
                     "reset_date": self._billing_cycle_reset_date(billing_cycle),
-                    "is_hard_limit": True
+                    "is_hard_limit": True,
                 }
                 await db.quota_limits.insert_one(new_quota)
                 remaining = int(limit - documents)
@@ -553,26 +755,49 @@ class SubscriptionService:
                 return {"allowed": True, "remaining": max(0, remaining), "tier": tier}
             except Exception:
                 # Likely a duplicate key error from a concurrent writer; re-fetch and decide
-                quota = await db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle})
+                quota = await db.quota_limits.find_one(
+                    {
+                        "user_id": user_id,
+                        "usage_type": UsageType.DOCUMENT_PROCESSING,
+                        "billing_cycle": billing_cycle,
+                    }
+                )
                 if quota is None:
                     # As a last resort, fail-open to avoid blocking user due to DB races in short-term fix
-                    logger.warning(f"Quota doc still missing after fallback insert for user {user_id}; allowing operation conservatively")
+                    logger.warning(
+                        f"Quota doc still missing after fallback insert for user {user_id}; allowing operation conservatively"
+                    )
                     return {"allowed": True, "remaining": limit, "tier": tier}
-                if quota.get("current_usage", 0) + documents <= quota.get("limit_value", limit):
+                if quota.get("current_usage", 0) + documents <= quota.get(
+                    "limit_value", limit
+                ):
                     # Try to increment in a second atomic step
-                    res2 = await db.quota_limits.update_one({
-                        "_id": quota["_id"],
-                        "current_usage": {"$lte": quota.get("limit_value", limit) - documents}
-                    }, {"$inc": {"current_usage": documents}})
+                    res2 = await db.quota_limits.update_one(
+                        {
+                            "_id": quota["_id"],
+                            "current_usage": {
+                                "$lte": quota.get("limit_value", limit) - documents
+                            },
+                        },
+                        {"$inc": {"current_usage": documents}},
+                    )
 
                     if res2.matched_count == 1:
-                        remaining = quota.get("limit_value", limit) - (quota.get("current_usage", 0) + documents)
+                        remaining = quota.get("limit_value", limit) - (
+                            quota.get("current_usage", 0) + documents
+                        )
                         return {"allowed": True, "remaining": remaining, "tier": tier}
                 # Not allowed
                 return {"allowed": False, "remaining": 0, "tier": tier}
 
         # Matched existing record or upserted; compute remaining
-        quota = await db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.DOCUMENT_PROCESSING, "billing_cycle": billing_cycle})
+        quota = await db.quota_limits.find_one(
+            {
+                "user_id": user_id,
+                "usage_type": UsageType.DOCUMENT_PROCESSING,
+                "billing_cycle": billing_cycle,
+            }
+        )
 
         # If quota doc is missing (e.g., upsert returned success in a mocked DB), assume current_usage was incremented
         # and compute a conservative remaining value based on the requested documents.
@@ -594,7 +819,9 @@ class SubscriptionService:
 
         return {"allowed": True, "remaining": remaining, "tier": tier}
 
-    async def check_and_reserve_api_calls(self, user_id: str, calls: int = 1) -> Dict[str, Any]:
+    async def check_and_reserve_api_calls(
+        self, user_id: str, calls: int = 1
+    ) -> Dict[str, Any]:
         """Atomically check API credit quota and reserve API call units for current billing cycle.
 
         Returns: {allowed: bool, remaining: int, tier: str}
@@ -619,7 +846,7 @@ class SubscriptionService:
             "user_id": user_id,
             "usage_type": UsageType.API_CALL,
             "billing_cycle": billing_cycle,
-            "current_usage": {"$lte": limit - calls}
+            "current_usage": {"$lte": limit - calls},
         }
 
         update = {
@@ -628,8 +855,8 @@ class SubscriptionService:
                 "limit_value": limit,
                 "billing_cycle": billing_cycle,
                 "reset_date": self._billing_cycle_reset_date(billing_cycle),
-                "is_hard_limit": True
-            }
+                "is_hard_limit": True,
+            },
         }
 
         if db is None:
@@ -639,7 +866,7 @@ class SubscriptionService:
 
         if result.matched_count == 0:
             # If an upsert occurred (Motor returns upserted_id), treat it as created and compute remaining accordingly
-            upserted = getattr(result, 'upserted_id', None)
+            upserted = getattr(result, "upserted_id", None)
             if upserted is not None:
                 remaining = int(limit - calls)
                 allowed = remaining >= 0
@@ -647,21 +874,38 @@ class SubscriptionService:
                     return {"allowed": False, "remaining": 0, "tier": tier}
 
             # Re-fetch the quota doc
-            quota = await db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle})
+            quota = await db.quota_limits.find_one(
+                {
+                    "user_id": user_id,
+                    "usage_type": UsageType.API_CALL,
+                    "billing_cycle": billing_cycle,
+                }
+            )
             # If a quota doc exists but doesn't have room, deny rather than attempting a fallback insert
             if quota is not None:
-                if quota.get("current_usage", 0) + calls > quota.get("limit_value", limit):
+                if quota.get("current_usage", 0) + calls > quota.get(
+                    "limit_value", limit
+                ):
                     return {"allowed": False, "remaining": 0, "tier": tier}
 
-            if quota and quota.get("current_usage", 0) + calls <= quota.get("limit_value", limit):
+            if quota and quota.get("current_usage", 0) + calls <= quota.get(
+                "limit_value", limit
+            ):
                 # Try to increment in a second atomic step
-                res2 = await db.quota_limits.update_one({
-                    "_id": quota["_id"],
-                    "current_usage": {"$lte": quota.get("limit_value", limit) - calls}
-                }, {"$inc": {"current_usage": calls}})
+                res2 = await db.quota_limits.update_one(
+                    {
+                        "_id": quota["_id"],
+                        "current_usage": {
+                            "$lte": quota.get("limit_value", limit) - calls
+                        },
+                    },
+                    {"$inc": {"current_usage": calls}},
+                )
 
                 if res2.matched_count == 1:
-                    remaining = quota.get("limit_value", limit) - (quota.get("current_usage", 0) + calls)
+                    remaining = quota.get("limit_value", limit) - (
+                        quota.get("current_usage", 0) + calls
+                    )
                     return {"allowed": True, "remaining": remaining, "tier": tier}
 
             # If quota doc wasn't found after update (race in some drivers/mocks), attempt to create a quota doc
@@ -675,7 +919,7 @@ class SubscriptionService:
                     "current_usage": calls,
                     "billing_cycle": billing_cycle,
                     "reset_date": self._billing_cycle_reset_date(billing_cycle),
-                    "is_hard_limit": True
+                    "is_hard_limit": True,
                 }
                 await db.quota_limits.insert_one(new_quota)
                 remaining = int(limit - calls)
@@ -685,26 +929,49 @@ class SubscriptionService:
                 return {"allowed": True, "remaining": max(0, remaining), "tier": tier}
             except Exception:
                 # Likely a duplicate key error from a concurrent writer; re-fetch and decide
-                quota = await db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle})
+                quota = await db.quota_limits.find_one(
+                    {
+                        "user_id": user_id,
+                        "usage_type": UsageType.API_CALL,
+                        "billing_cycle": billing_cycle,
+                    }
+                )
                 if quota is None:
                     # As a last resort, fail-open to avoid blocking user due to DB races in short-term fix
-                    logger.warning(f"Quota doc still missing after fallback insert for user {user_id}; allowing operation conservatively")
+                    logger.warning(
+                        f"Quota doc still missing after fallback insert for user {user_id}; allowing operation conservatively"
+                    )
                     return {"allowed": True, "remaining": limit, "tier": tier}
-                if quota.get("current_usage", 0) + calls <= quota.get("limit_value", limit):
+                if quota.get("current_usage", 0) + calls <= quota.get(
+                    "limit_value", limit
+                ):
                     # Try to increment in a second atomic step
-                    res2 = await db.quota_limits.update_one({
-                        "_id": quota["_id"],
-                        "current_usage": {"$lte": quota.get("limit_value", limit) - calls}
-                    }, {"$inc": {"current_usage": calls}})
+                    res2 = await db.quota_limits.update_one(
+                        {
+                            "_id": quota["_id"],
+                            "current_usage": {
+                                "$lte": quota.get("limit_value", limit) - calls
+                            },
+                        },
+                        {"$inc": {"current_usage": calls}},
+                    )
 
                     if res2.matched_count == 1:
-                        remaining = quota.get("limit_value", limit) - (quota.get("current_usage", 0) + calls)
+                        remaining = quota.get("limit_value", limit) - (
+                            quota.get("current_usage", 0) + calls
+                        )
                         return {"allowed": True, "remaining": remaining, "tier": tier}
                 # Not allowed
                 return {"allowed": False, "remaining": 0, "tier": tier}
 
         # Matched existing record or upserted; compute remaining
-        quota = await db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle})
+        quota = await db.quota_limits.find_one(
+            {
+                "user_id": user_id,
+                "usage_type": UsageType.API_CALL,
+                "billing_cycle": billing_cycle,
+            }
+        )
 
         if quota is None:
             remaining = int(limit - calls)
@@ -722,14 +989,24 @@ class SubscriptionService:
 
         return {"allowed": True, "remaining": remaining, "tier": tier}
 
-    async def record_overage(self, user_id: str, billing_cycle: str, units: float, amount: float, usage_type: UsageType, usage_record_id: Optional[str] = None):
+    async def record_overage(
+        self,
+        user_id: str,
+        billing_cycle: str,
+        units: float,
+        amount: float,
+        usage_type: UsageType,
+        usage_record_id: Optional[str] = None,
+    ):
         """Record overage details for billing"""
         overage = OverageRecord(
             user_id=user_id,
             billing_cycle=billing_cycle,
-            usage_type=usage_type.value if hasattr(usage_type, 'value') else str(usage_type),
+            usage_type=usage_type.value
+            if hasattr(usage_type, "value")
+            else str(usage_type),
             units=units,
-            amount=amount
+            amount=amount,
         )
         db = self._get_db()
         # If DB not available, skip persistence steps but continue to billing logic
@@ -741,7 +1018,15 @@ class SubscriptionService:
             await db.overage_records.insert_one(overage.model_dump(by_alias=True))
 
             # Also increment subscription pending_overage_amount for quick access
-            await db.subscriptions.update_one({"user_id": user_id}, {"$inc": {"pending_overage_amount": amount, "pending_overage_units": units}})
+            await db.subscriptions.update_one(
+                {"user_id": user_id},
+                {
+                    "$inc": {
+                        "pending_overage_amount": amount,
+                        "pending_overage_units": units,
+                    }
+                },
+            )
 
         # Choice A: immediate invoice generation/charging for overages
         try:
@@ -750,7 +1035,10 @@ class SubscriptionService:
             billing_enabled = os.getenv("BILLING_ENABLED", "false").lower() == "true"
             if not billing_enabled:
                 return
-            logger.debug("Overage policy enforced as next_invoice; pending amount will be invoiced in regular cycle", extra={"user_id": user_id, "billing_cycle": billing_cycle})
+            logger.debug(
+                "Overage policy enforced as next_invoice; pending amount will be invoiced in regular cycle",
+                extra={"user_id": user_id, "billing_cycle": billing_cycle},
+            )
         except Exception as e:
             logger.warning(f"Failed to enforce deferred overage billing policy: {e}")
 
@@ -782,11 +1070,19 @@ class SubscriptionService:
             sub_doc = await db.subscriptions.find_one({"user_id": user_id})
         if sub_doc:
             tier = sub_doc.get("tier", tier)
-            monthly_api_credits = sub_doc.get("monthly_api_credits", monthly_api_credits)
+            monthly_api_credits = sub_doc.get(
+                "monthly_api_credits", monthly_api_credits
+            )
 
         # Read quota_limits for API_CALL
         if db is not None:
-            quota = await db.quota_limits.find_one({"user_id": user_id, "usage_type": UsageType.API_CALL, "billing_cycle": billing_cycle})
+            quota = await db.quota_limits.find_one(
+                {
+                    "user_id": user_id,
+                    "usage_type": UsageType.API_CALL,
+                    "billing_cycle": billing_cycle,
+                }
+            )
             if quota:
                 current_usage = quota.get("current_usage", 0)
 
@@ -798,5 +1094,5 @@ class SubscriptionService:
             "billing_cycle": billing_cycle,
             "monthly_api_credits": int(monthly_api_credits),
             "current_usage": int(current_usage),
-            "remaining": remaining
+            "remaining": remaining,
         }

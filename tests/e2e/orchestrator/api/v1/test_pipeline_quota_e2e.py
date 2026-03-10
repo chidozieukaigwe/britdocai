@@ -1,7 +1,8 @@
-import pytest
 import os
-from fastapi import status
 from pathlib import Path
+
+import pytest
+from fastapi import status
 from pymongo.errors import DuplicateKeyError
 
 pytestmark = pytest.mark.e2e
@@ -9,7 +10,13 @@ pytestmark = pytest.mark.e2e
 
 @pytest.mark.e2e
 @pytest.mark.asyncio
-async def test_process_invoice_quota_enforcement(authenticated_async_client, test_user_data, test_mongodb_client, sample_invoice_pdf, clean_test_environment):
+async def test_process_invoice_quota_enforcement(
+    authenticated_async_client,
+    test_user_data,
+    test_mongodb_client,
+    sample_invoice_pdf,
+    clean_test_environment,
+):
     user_id = test_user_data["user_id"]
 
     # Ensure clean state
@@ -20,21 +27,36 @@ async def test_process_invoice_quota_enforcement(authenticated_async_client, tes
     # Short-term: ensure the subscription reflects the same generous quotas we seed below
     # so the application (which reads subscription values) allows the API call and document
     # processing for this deterministic E2E test.
-    await test_mongodb_client.subscriptions.insert_one({
-        "user_id": user_id,
-        "tier": "starter",
-        "monthly_quota_documents": 100,
-        "monthly_api_credits": 1000
-    })
+    await test_mongodb_client.subscriptions.insert_one(
+        {
+            "user_id": user_id,
+            "tier": "starter",
+            "monthly_quota_documents": 100,
+            "monthly_api_credits": 1000,
+        }
+    )
 
     # Short-term test-side seeding: ensure a quota_limits doc exists so check_and_reserve
     # does not deny due to a missing quota document caused by transaction/race windows.
     # This preserves the app transactional behavior while keeping the E2E deterministic.
     try:
         await test_mongodb_client.quota_limits.update_one(
-            {"user_id": user_id, "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": "2026-02"},
-            {"$set": {"user_id": user_id, "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": "2026-02", "limit_value": 100, "current_usage": 0, "reset_date": None}},
-            upsert=True
+            {
+                "user_id": user_id,
+                "usage_type": "DOCUMENT_PROCESSING",
+                "billing_cycle": "2026-02",
+            },
+            {
+                "$set": {
+                    "user_id": user_id,
+                    "usage_type": "DOCUMENT_PROCESSING",
+                    "billing_cycle": "2026-02",
+                    "limit_value": 100,
+                    "current_usage": 0,
+                    "reset_date": None,
+                }
+            },
+            upsert=True,
         )
     except DuplicateKeyError:
         # Another concurrent writer created the document; ignore and continue
@@ -47,8 +69,17 @@ async def test_process_invoice_quota_enforcement(authenticated_async_client, tes
     try:
         await test_mongodb_client.quota_limits.update_one(
             {"user_id": user_id, "usage_type": "API_CALL", "billing_cycle": "2026-02"},
-            {"$set": {"user_id": user_id, "usage_type": "API_CALL", "billing_cycle": "2026-02", "limit_value": 1000, "current_usage": 0, "reset_date": None}},
-            upsert=True
+            {
+                "$set": {
+                    "user_id": user_id,
+                    "usage_type": "API_CALL",
+                    "billing_cycle": "2026-02",
+                    "limit_value": 1000,
+                    "current_usage": 0,
+                    "reset_date": None,
+                }
+            },
+            upsert=True,
         )
     except DuplicateKeyError:
         # Ignore concurrent insert races
@@ -67,10 +98,12 @@ async def test_process_invoice_quota_enforcement(authenticated_async_client, tes
             # bytes or str
             file_data = sample_invoice_pdf
 
-    files = {'file': ('invoice.pdf', file_data, 'application/pdf')}
+    files = {"file": ("invoice.pdf", file_data, "application/pdf")}
 
-    response = await authenticated_async_client.post('/api/v1/pipeline/process-invoice', files=files)
+    response = await authenticated_async_client.post(
+        "/api/v1/pipeline/process-invoice", files=files
+    )
 
     assert response.status_code == status.HTTP_200_OK
     data = response.json()
-    assert 'job_id' in data
+    assert "job_id" in data

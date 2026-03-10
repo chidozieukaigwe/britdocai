@@ -5,7 +5,9 @@ pytestmark = pytest.mark.e2e
 
 @pytest.mark.e2e
 @pytest.mark.asyncio
-async def test_stripe_webhook_processor_invoked(test_mongodb_client, initialize_infrastructure):
+async def test_stripe_webhook_processor_invoked(
+    test_mongodb_client, initialize_infrastructure
+):
     """Verify the stripe webhook route delegates to the configured processor."""
     from business_operations.api.v1 import business_operations as bo
 
@@ -30,13 +32,14 @@ async def test_stripe_webhook_processor_invoked(test_mongodb_client, initialize_
 
         async def body(self):
             import json
-            return json.dumps(self._payload).encode('utf-8')
+
+            return json.dumps(self._payload).encode("utf-8")
 
     payload = {"type": "test.event", "data": {"foo": "bar"}}
     req = DummyRequest(payload)
 
     # Call route function directly
     resp = await bo.stripe_webhook(req)
-    assert resp.get('status') == 'ok'
+    assert resp.get("status") == "ok"
     assert len(calls) == 1
     assert calls[0][1] == payload

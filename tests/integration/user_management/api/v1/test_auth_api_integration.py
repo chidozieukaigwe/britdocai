@@ -4,12 +4,13 @@ Integration tests for Authentication API with real services.
 These tests require MongoDB, Redis, and other services to be running.
 Marked with @pytest.mark.integration
 """
-import pytest
-import time
-import requests
 import json
 import os
+import time
 from datetime import datetime
+
+import pytest
+import requests
 
 # Mark all tests in this file as integration tests
 pytestmark = pytest.mark.integration
@@ -31,7 +32,9 @@ class TestAuthAPIIntegration:
     def test_health_check(self):
         """Basic health check - verify API is accessible"""
         try:
-            response = requests.get(f"{self.BASE_URL.replace('/api/auth', '')}/docs", timeout=5)
+            response = requests.get(
+                f"{self.BASE_URL.replace('/api/auth', '')}/docs", timeout=5
+            )
             assert response.status_code == 200
             print("✓ API is accessible")
         except requests.exceptions.ConnectionError:
@@ -45,13 +48,11 @@ class TestAuthAPIIntegration:
             "password": "TestPass123!",
             "full_name": "Integration Test User",
             "company": "Test Company",
-            "role": "end_user"
+            "role": "end_user",
         }
 
         response = requests.post(
-            f"{self.BASE_URL}/register",
-            json=register_data,
-            timeout=10
+            f"{self.BASE_URL}/register", json=register_data, timeout=10
         )
 
         assert response.status_code == 201, f"Registration failed: {response.text}"
@@ -67,7 +68,7 @@ class TestAuthAPIIntegration:
     @pytest.mark.integration
     @pytest.mark.skipif(
         os.getenv("EMAIL_VERIFICATION_ENABLED", "false").lower() == "true",
-        reason="Email verification is enabled - requires MailDev"
+        reason="Email verification is enabled - requires MailDev",
     )
     def test_login_without_verification(self, unique_email):
         """Test login when email verification is disabled"""
@@ -76,7 +77,7 @@ class TestAuthAPIIntegration:
             "email": unique_email,
             "password": "TestPass123!",
             "full_name": "Login Test User",
-            "role": "end_user"
+            "role": "end_user",
         }
 
         requests.post(f"{self.BASE_URL}/register", json=register_data, timeout=10)
@@ -84,11 +85,8 @@ class TestAuthAPIIntegration:
         # Login
         login_response = requests.post(
             f"{self.BASE_URL}/login",
-            json={
-                "email": unique_email,
-                "password": "TestPass123!"
-            },
-            timeout=10
+            json={"email": unique_email, "password": "TestPass123!"},
+            timeout=10,
         )
 
         # With EMAIL_VERIFICATION_ENABLED=false, login should work
@@ -111,9 +109,7 @@ class TestAuthAPIIntegration:
         if access_token:
             headers = {"Authorization": f"Bearer {access_token}"}
             profile_response = requests.get(
-                f"{self.BASE_URL}/me",
-                headers=headers,
-                timeout=10
+                f"{self.BASE_URL}/me", headers=headers, timeout=10
             )
 
             assert profile_response.status_code == 200
@@ -131,9 +127,7 @@ class TestAuthAPIIntegration:
 
             # Logout
             logout_response = requests.post(
-                f"{self.BASE_URL}/logout",
-                headers=headers,
-                timeout=10
+                f"{self.BASE_URL}/logout", headers=headers, timeout=10
             )
 
             assert logout_response.status_code == 200
@@ -145,11 +139,8 @@ class TestAuthAPIIntegration:
         # Login to get tokens
         login_response = requests.post(
             f"{self.BASE_URL}/login",
-            json={
-                "email": unique_email,
-                "password": "TestPass123!"
-            },
-            timeout=10
+            json={"email": unique_email, "password": "TestPass123!"},
+            timeout=10,
         )
 
         if login_response.status_code == 200:
@@ -160,7 +151,7 @@ class TestAuthAPIIntegration:
             refresh_response = requests.post(
                 f"{self.BASE_URL}/refresh",
                 json={"refresh_token": refresh_token},
-                timeout=10
+                timeout=10,
             )
 
             if refresh_response.status_code == 200:
@@ -182,10 +173,12 @@ class TestAuthAPIIntegration:
                 "email": email,
                 "password": f"TestPass{i}!",
                 "full_name": f"User {i}",
-                "role": "end_user"
+                "role": "end_user",
             }
             try:
-                response = requests.post(f"{self.BASE_URL}/register", json=data, timeout=10)
+                response = requests.post(
+                    f"{self.BASE_URL}/register", json=data, timeout=10
+                )
                 return response.status_code == 201
             except:
                 return False
@@ -193,7 +186,9 @@ class TestAuthAPIIntegration:
         # Run 5 concurrent registrations
         with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
             futures = [executor.submit(register_user, i) for i in range(5)]
-            results = [future.result() for future in concurrent.futures.as_completed(futures)]
+            results = [
+                future.result() for future in concurrent.futures.as_completed(futures)
+            ]
 
         success_count = sum(1 for r in results if r)
         print(f"✓ Concurrent registrations: {success_count}/5 successful")
@@ -204,11 +199,8 @@ class TestAuthAPIIntegration:
         # Test invalid login
         response = requests.post(
             f"{self.BASE_URL}/login",
-            json={
-                "email": "nonexistent@example.com",
-                "password": "wrongpassword"
-            },
-            timeout=10
+            json={"email": "nonexistent@example.com", "password": "wrongpassword"},
+            timeout=10,
         )
 
         # Should return 401 for invalid credentials
@@ -218,11 +210,8 @@ class TestAuthAPIIntegration:
         # Test malformed registration
         response = requests.post(
             f"{self.BASE_URL}/register",
-            json={
-                "email": "not-an-email",
-                "password": "short"
-            },
-            timeout=10
+            json={"email": "not-an-email", "password": "short"},
+            timeout=10,
         )
 
         # Should return 422 for validation error
@@ -242,7 +231,7 @@ def check_integration_env():
         # Check MongoDB via API health endpoint
         response = requests.get(
             f"{TestAuthAPIIntegration.BASE_URL.replace('/api/auth', '')}/health",
-            timeout=5
+            timeout=5,
         )
         if response.status_code != 200:
             pytest.skip("Services not healthy")

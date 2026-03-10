@@ -2,31 +2,29 @@
 Production-grade test suite for UK Invoice Validators.
 Tests cover HMRC compliance validation and UK address parsing.
 """
-import pytest
-from datetime import datetime, timedelta
-from decimal import Decimal
-from unittest.mock import Mock, patch, MagicMock
-import sys
 import os
 import re
+import sys
+from datetime import datetime, timedelta
+from decimal import Decimal
+from unittest.mock import MagicMock, Mock, patch
+
+import pytest
 
 # Add project root to path for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from uk_invoice_processing.models.models import (
-    UKInvoiceData,
-    UKBusinessEntity,
-    UKAddress,
-    ContactInfo,
-    InvoiceLineItem,
-    VATRate,
-    VATRateType,
-    HMRCComplianceResult
-)
-from uk_invoice_processing.validators.validators import HMRCValidator, UKAddressParser
-
+from uk_invoice_processing.models.models import (ContactInfo,
+                                                 HMRCComplianceResult,
+                                                 InvoiceLineItem, UKAddress,
+                                                 UKBusinessEntity,
+                                                 UKInvoiceData, VATRate,
+                                                 VATRateType)
+from uk_invoice_processing.validators.validators import (HMRCValidator,
+                                                         UKAddressParser)
 
 pytestmark = pytest.mark.unit
+
 
 class TestHMRCValidator:
     """Test suite for HMRC compliance validation."""
@@ -45,7 +43,7 @@ class TestHMRCValidator:
             street="Main Street",
             town_city="London",
             postcode="SW1A 1AA",
-            country="United Kingdom"
+            country="United Kingdom",
         )
 
         customer_address = UKAddress(
@@ -53,7 +51,7 @@ class TestHMRCValidator:
             street="Innovation Road",
             town_city="Manchester",
             postcode="M1 1AA",
-            country="United Kingdom"
+            country="United Kingdom",
         )
 
         # Use test VAT numbers (GB999...) which skip checksum validation
@@ -61,27 +59,27 @@ class TestHMRCValidator:
             name="ABC Supplies Ltd",
             vat_number="GB999999973",  # Test VAT number that skips checksum
             address=supplier_address,
-            contact=ContactInfo(email="info@abcsupplies.com", phone="02071234567")
+            contact=ContactInfo(email="info@abcsupplies.com", phone="02071234567"),
         )
 
         customer = UKBusinessEntity(
             name="XYZ Corporation",
             vat_number="GB999999981",  # Another test VAT number
             address=customer_address,
-            contact=ContactInfo(email="accounts@xyzcorp.com", phone="01611234567")
+            contact=ContactInfo(email="accounts@xyzcorp.com", phone="01611234567"),
         )
 
         # Create VAT rates
         vat_rate_standard = VATRate(
             rate_type=VATRateType.STANDARD,
-            percentage=Decimal('20.0'),
-            description="Standard Rate VAT"
+            percentage=Decimal("20.0"),
+            description="Standard Rate VAT",
         )
 
         vat_rate_zero = VATRate(
             rate_type=VATRateType.ZERO,
-            percentage=Decimal('0.0'),
-            description="Zero Rate VAT"
+            percentage=Decimal("0.0"),
+            description="Zero Rate VAT",
         )
 
         # Create line items
@@ -89,25 +87,25 @@ class TestHMRCValidator:
             InvoiceLineItem(
                 line_number=1,
                 description="Office Supplies",
-                quantity=Decimal('10'),
-                unit_price=Decimal('25.00'),
-                net_amount=Decimal('250.00'),
+                quantity=Decimal("10"),
+                unit_price=Decimal("25.00"),
+                net_amount=Decimal("250.00"),
                 vat_rate=vat_rate_standard,
-                vat_amount=Decimal('50.00'),
-                line_total=Decimal('300.00'),
-                unit_of_measure="each"
+                vat_amount=Decimal("50.00"),
+                line_total=Decimal("300.00"),
+                unit_of_measure="each",
             ),
             InvoiceLineItem(
                 line_number=2,
                 description="Books (Zero Rated)",
-                quantity=Decimal('5'),
-                unit_price=Decimal('15.00'),
-                net_amount=Decimal('75.00'),
+                quantity=Decimal("5"),
+                unit_price=Decimal("15.00"),
+                net_amount=Decimal("75.00"),
                 vat_rate=vat_rate_zero,
-                vat_amount=Decimal('0.00'),
-                line_total=Decimal('75.00'),
-                unit_of_measure="each"
-            )
+                vat_amount=Decimal("0.00"),
+                line_total=Decimal("75.00"),
+                unit_of_measure="each",
+            ),
         ]
 
         # Create invoice
@@ -121,21 +119,19 @@ class TestHMRCValidator:
             vat_number="GB999999973",  # Use test VAT number
             supplier=supplier,
             customer=customer,
-            net_amount=Decimal('325.00'),
-            vat_amount=Decimal('50.00'),
-            total_amount=Decimal('375.00'),
+            net_amount=Decimal("325.00"),
+            vat_amount=Decimal("50.00"),
+            total_amount=Decimal("375.00"),
             currency="GBP",
             line_items=line_items,
-            vat_rates_present=[vat_rate_standard, vat_rate_zero]
+            vat_rates_present=[vat_rate_standard, vat_rate_zero],
         )
 
     @pytest.fixture
     def minimal_invoice_data(self):
         """Create minimal invoice data for edge cases."""
         return UKInvoiceData(
-            invoice_number="MIN-001",
-            invoice_date=datetime.now(),
-            currency="GBP"
+            invoice_number="MIN-001", invoice_date=datetime.now(), currency="GBP"
         )
 
     # Test HMRC compliance validation
@@ -144,14 +140,18 @@ class TestHMRCValidator:
         """Test validation of a fully compliant invoice using test VAT numbers."""
         result = validator.validate_invoice(valid_invoice_data)
 
-        assert result.passed is True, f"Validation failed. Errors: {result.validation_errors}, Warnings: {result.warnings}"
+        assert (
+            result.passed is True
+        ), f"Validation failed. Errors: {result.validation_errors}, Warnings: {result.warnings}"
         assert len(result.missing_required_fields) == 0
         assert len(result.validation_errors) == 0
         assert result.tax_point_valid is True
         assert result.vat_number_valid is True
         assert result.currency_valid is True
 
-    def test_validate_invoice_missing_required_fields(self, validator, minimal_invoice_data):
+    def test_validate_invoice_missing_required_fields(
+        self, validator, minimal_invoice_data
+    ):
         """Test validation with missing required fields."""
         result = validator.validate_invoice(minimal_invoice_data)
 
@@ -165,32 +165,33 @@ class TestHMRCValidator:
         """Test various valid VAT number formats."""
         # These should all pass format validation
         valid_vat_numbers = [
-            "GB999999973",      # Test number that skips checksum
-            "GB999999981",      # Another test number
-            "GB999 999 973",    # Test number with spaces
-            " gb999999973 ",    # Test number with spaces and lowercase
+            "GB999999973",  # Test number that skips checksum
+            "GB999999981",  # Another test number
+            "GB999 999 973",  # Test number with spaces
+            " gb999999973 ",  # Test number with spaces and lowercase
         ]
 
         for vat_number in valid_vat_numbers:
             is_valid = validator._validate_vat_number(vat_number)
-            assert is_valid is True, \
-                f"Failed for VAT number: {vat_number}, result: {is_valid}"
+            assert (
+                is_valid is True
+            ), f"Failed for VAT number: {vat_number}, result: {is_valid}"
 
     def test_validate_vat_number_invalid_formats(self, validator):
         """Test various invalid VAT number formats."""
         invalid_vat_numbers = [
-            None,               # None
-            "",                 # Empty string
-            "123456789",        # Missing GB prefix
-            "GB12345",          # Too short
-            "GB12345678901",    # 11 digits (invalid length)
-            "GBABCDEFGHI",      # Letters instead of digits
-            "US123456789",      # Wrong country code
-            "GB123 456 78",     # Wrong format with spaces
-            "GB100000034",      # Fails checksum (mod97) - not a test number
-            "GB123456789",      # Fails checksum
-            "GBGD123",          # Government department - fails checksum
-            "GBHA456",          # Health authority - fails checksum
+            None,  # None
+            "",  # Empty string
+            "123456789",  # Missing GB prefix
+            "GB12345",  # Too short
+            "GB12345678901",  # 11 digits (invalid length)
+            "GBABCDEFGHI",  # Letters instead of digits
+            "US123456789",  # Wrong country code
+            "GB123 456 78",  # Wrong format with spaces
+            "GB100000034",  # Fails checksum (mod97) - not a test number
+            "GB123456789",  # Fails checksum
+            "GBGD123",  # Government department - fails checksum
+            "GBHA456",  # Health authority - fails checksum
         ]
 
         for vat_number in invalid_vat_numbers:
@@ -199,7 +200,7 @@ class TestHMRCValidator:
 
     def test_vat_number_format_regex_directly(self, validator):
         """Test the VAT number regex pattern directly to understand what formats are allowed."""
-        pattern = validator.VAT_NUMBER_RULES['format']
+        pattern = validator.VAT_NUMBER_RULES["format"]
 
         test_cases = [
             # (vat_number, should_match_format, description)
@@ -215,11 +216,13 @@ class TestHMRCValidator:
 
         for vat, expected_match, description in test_cases:
             # Clean the VAT number as the validator would
-            cleaned = vat.replace(' ', '').upper()
+            cleaned = vat.replace(" ", "").upper()
             matches = bool(re.match(pattern, cleaned))
 
             if matches != expected_match:
-                print(f"  WARNING: {description}: '{vat}' -> '{cleaned}' matches: {matches} (expected: {expected_match})")
+                print(
+                    f"  WARNING: {description}: '{vat}' -> '{cleaned}' matches: {matches} (expected: {expected_match})"
+                )
 
     def test_validate_tax_point_valid(self, validator):
         """Test tax point date validation."""
@@ -234,8 +237,7 @@ class TestHMRCValidator:
 
         for tax_point in valid_tax_points:
             is_valid = validator._validate_tax_point(tax_point, invoice_date)
-            assert is_valid is True, \
-                f"Tax point validation failed for: {tax_point}"
+            assert is_valid is True, f"Tax point validation failed for: {tax_point}"
 
     def test_validate_tax_point_invalid(self, validator):
         """Test invalid tax point dates."""
@@ -243,15 +245,16 @@ class TestHMRCValidator:
 
         # Invalid tax point dates
         invalid_tax_points = [
-            None,                    # None - tax point is required
+            None,  # None - tax point is required
             datetime(2024, 1, 16),  # Day after
-            datetime(2024, 2, 1),   # Far in future
+            datetime(2024, 2, 1),  # Far in future
         ]
 
         for tax_point in invalid_tax_points:
             is_valid = validator._validate_tax_point(tax_point, invoice_date)
-            assert is_valid is False, \
-                f"Tax point validation should have failed for: {tax_point}"
+            assert (
+                is_valid is False
+            ), f"Tax point validation should have failed for: {tax_point}"
 
     def test_validate_tax_point_edge_cases(self, validator):
         """Test edge cases for tax point validation."""
@@ -263,8 +266,12 @@ class TestHMRCValidator:
 
         # All should be valid (<= check includes same date)
         assert validator._validate_tax_point(same_date_earlier, invoice_date) is True
-        assert validator._validate_tax_point(invoice_date, invoice_date) is True  # Same exact time
-        assert validator._validate_tax_point(same_date_later, invoice_date) is True  # Same date, later time
+        assert (
+            validator._validate_tax_point(invoice_date, invoice_date) is True
+        )  # Same exact time
+        assert (
+            validator._validate_tax_point(same_date_later, invoice_date) is True
+        )  # Same date, later time
 
     def test_validate_tax_point_with_none_invoice_date(self, validator):
         """Test tax point validation when invoice date is None."""
@@ -273,7 +280,9 @@ class TestHMRCValidator:
         invoice_date = None
 
         is_valid = validator._validate_tax_point(tax_point, invoice_date)
-        assert is_valid is False, "Tax point should be invalid when invoice date is None"
+        assert (
+            is_valid is False
+        ), "Tax point should be invalid when invoice date is None"
 
     def test_validate_currency(self, validator):
         """Test currency validation."""
@@ -290,9 +299,9 @@ class TestHMRCValidator:
     def test_validate_amounts_consistent(self, validator):
         """Test amount consistency validation."""
         invoice_data = Mock()
-        invoice_data.net_amount = Decimal('100.00')
-        invoice_data.vat_amount = Decimal('20.00')
-        invoice_data.total_amount = Decimal('120.00')
+        invoice_data.net_amount = Decimal("100.00")
+        invoice_data.vat_amount = Decimal("20.00")
+        invoice_data.total_amount = Decimal("120.00")
         invoice_data.line_items = []
 
         warnings = validator._validate_amounts(invoice_data)
@@ -301,30 +310,30 @@ class TestHMRCValidator:
     def test_validate_amounts_inconsistent(self, validator):
         """Test amount inconsistency detection."""
         invoice_data = Mock()
-        invoice_data.net_amount = Decimal('100.00')
-        invoice_data.vat_amount = Decimal('20.00')
-        invoice_data.total_amount = Decimal('125.00')  # Should be 120.00
+        invoice_data.net_amount = Decimal("100.00")
+        invoice_data.vat_amount = Decimal("20.00")
+        invoice_data.total_amount = Decimal("125.00")  # Should be 120.00
         invoice_data.line_items = []
 
         warnings = validator._validate_amounts(invoice_data)
         assert len(warnings) == 1
-        assert "Amounts don't add up" in warnings[0]['warning']
+        assert "Amounts don't add up" in warnings[0]["warning"]
 
     def test_validate_amounts_with_line_items(self, validator):
         """Test amount validation with line items."""
         # Create mock line items
         line_item1 = Mock()
-        line_item1.net_amount = Decimal('60.00')
-        line_item1.vat_amount = Decimal('12.00')
+        line_item1.net_amount = Decimal("60.00")
+        line_item1.vat_amount = Decimal("12.00")
 
         line_item2 = Mock()
-        line_item2.net_amount = Decimal('40.00')
-        line_item2.vat_amount = Decimal('8.00')
+        line_item2.net_amount = Decimal("40.00")
+        line_item2.vat_amount = Decimal("8.00")
 
         invoice_data = Mock()
-        invoice_data.net_amount = Decimal('100.00')  # Matches sum
-        invoice_data.vat_amount = Decimal('20.00')   # Matches sum
-        invoice_data.total_amount = Decimal('120.00')
+        invoice_data.net_amount = Decimal("100.00")  # Matches sum
+        invoice_data.vat_amount = Decimal("20.00")  # Matches sum
+        invoice_data.total_amount = Decimal("120.00")
         invoice_data.line_items = [line_item1, line_item2]
 
         warnings = validator._validate_amounts(invoice_data)
@@ -333,13 +342,13 @@ class TestHMRCValidator:
     def test_validate_amounts_line_item_mismatch(self, validator):
         """Test detection of line item total mismatch."""
         line_item = Mock()
-        line_item.net_amount = Decimal('100.00')
-        line_item.vat_amount = Decimal('20.00')
+        line_item.net_amount = Decimal("100.00")
+        line_item.vat_amount = Decimal("20.00")
 
         invoice_data = Mock()
-        invoice_data.net_amount = Decimal('90.00')  # Doesn't match
-        invoice_data.vat_amount = Decimal('25.00')  # Doesn't match
-        invoice_data.total_amount = Decimal('120.00')
+        invoice_data.net_amount = Decimal("90.00")  # Doesn't match
+        invoice_data.vat_amount = Decimal("25.00")  # Doesn't match
+        invoice_data.total_amount = Decimal("120.00")
         invoice_data.line_items = [line_item]
 
         warnings = validator._validate_amounts(invoice_data)
@@ -349,9 +358,9 @@ class TestHMRCValidator:
     def test_validate_amounts_with_tolerance(self, validator):
         """Test that small rounding differences are tolerated."""
         invoice_data = Mock()
-        invoice_data.net_amount = Decimal('100.00')
-        invoice_data.vat_amount = Decimal('20.00')
-        invoice_data.total_amount = Decimal('120.005')  # Slight rounding
+        invoice_data.net_amount = Decimal("100.00")
+        invoice_data.vat_amount = Decimal("20.00")
+        invoice_data.total_amount = Decimal("120.005")  # Slight rounding
         invoice_data.line_items = []
 
         warnings = validator._validate_amounts(invoice_data)
@@ -372,56 +381,72 @@ class TestHMRCValidator:
 
         missing = validator._check_required_fields(invoice_data)
         assert len(missing) > 0
-        assert all(field in missing for field in [
-            'supplier_name',
-            'customer_name',
-            'total_excluding_vat'
-        ])
+        assert all(
+            field in missing
+            for field in ["supplier_name", "customer_name", "total_excluding_vat"]
+        )
 
-    @pytest.mark.parametrize("vat_number,expected", [
-        (None, False),
-        ("", False),
-        ("GB999999973", True),  # Test number
-        ("GB999999981", True),  # Test number
-        ("gb999999973", True),  # Case insensitive
-        ("GB999 999 973", True),  # With spaces
-        ("GB100000034", False),  # Not a test number and fails checksum
-        ("GB123456789", False),  # Invalid checksum
-        ("GBGD123", False),      # Fails checksum
-        ("GBHA456", False),      # Fails checksum
-        ("USD123456789", False),  # Wrong country
-    ])
+    @pytest.mark.parametrize(
+        "vat_number,expected",
+        [
+            (None, False),
+            ("", False),
+            ("GB999999973", True),  # Test number
+            ("GB999999981", True),  # Test number
+            ("gb999999973", True),  # Case insensitive
+            ("GB999 999 973", True),  # With spaces
+            ("GB100000034", False),  # Not a test number and fails checksum
+            ("GB123456789", False),  # Invalid checksum
+            ("GBGD123", False),  # Fails checksum
+            ("GBHA456", False),  # Fails checksum
+            ("USD123456789", False),  # Wrong country
+        ],
+    )
     def test_validate_vat_number_parametrized(self, validator, vat_number, expected):
         """Parametrized test for VAT number validation."""
         result = validator._validate_vat_number(vat_number)
-        assert result == expected, f"VAT {vat_number}: expected {expected}, got {result}"
+        assert (
+            result == expected
+        ), f"VAT {vat_number}: expected {expected}, got {result}"
 
-    @pytest.mark.parametrize("tax_point_date, invoice_date, expected", [
-        # Valid cases
-        (datetime(2024, 1, 14), datetime(2024, 1, 15), True),  # Day before
-        (datetime(2024, 1, 15), datetime(2024, 1, 15), True),  # Same day
-        (datetime(2024, 1, 15, 9, 0), datetime(2024, 1, 15, 17, 0), True),  # Same day, earlier time
-
-        # Invalid cases
-        (None, datetime(2024, 1, 15), False),  # None tax point
-        (datetime(2024, 1, 14), None, False),  # None invoice date
-        (None, None, False),  # Both None
-        (datetime(2024, 1, 16), datetime(2024, 1, 15), False),  # Day after
-    ])
-    def test_validate_tax_point_parametrized(self, validator, tax_point_date, invoice_date, expected):
+    @pytest.mark.parametrize(
+        "tax_point_date, invoice_date, expected",
+        [
+            # Valid cases
+            (datetime(2024, 1, 14), datetime(2024, 1, 15), True),  # Day before
+            (datetime(2024, 1, 15), datetime(2024, 1, 15), True),  # Same day
+            (
+                datetime(2024, 1, 15, 9, 0),
+                datetime(2024, 1, 15, 17, 0),
+                True,
+            ),  # Same day, earlier time
+            # Invalid cases
+            (None, datetime(2024, 1, 15), False),  # None tax point
+            (datetime(2024, 1, 14), None, False),  # None invoice date
+            (None, None, False),  # Both None
+            (datetime(2024, 1, 16), datetime(2024, 1, 15), False),  # Day after
+        ],
+    )
+    def test_validate_tax_point_parametrized(
+        self, validator, tax_point_date, invoice_date, expected
+    ):
         """Parametrized test for tax point validation."""
         result = validator._validate_tax_point(tax_point_date, invoice_date)
-        assert result == expected, \
-            f"Tax point {tax_point_date}, invoice {invoice_date}: expected {expected}, got {result}"
+        assert (
+            result == expected
+        ), f"Tax point {tax_point_date}, invoice {invoice_date}: expected {expected}, got {result}"
 
-    @pytest.mark.parametrize("currency,expected", [
-        ("GBP", True),
-        ("gbp", True),
-        ("USD", False),
-        ("EUR", False),
-        ("", False),
-        (None, False),
-    ])
+    @pytest.mark.parametrize(
+        "currency,expected",
+        [
+            ("GBP", True),
+            ("gbp", True),
+            ("USD", False),
+            ("EUR", False),
+            ("", False),
+            (None, False),
+        ],
+    )
     def test_validate_currency_parametrized(self, validator, currency, expected):
         """Parametrized test for currency validation."""
         assert validator._validate_currency(currency) == expected
@@ -435,16 +460,16 @@ class TestHMRCValidator:
             warnings=[{"field": "test", "warning": "test warning"}],
             tax_point_valid=True,
             vat_number_valid=True,
-            currency_valid=True
+            currency_valid=True,
         )
 
         result_dict = result.to_dict()
 
         assert isinstance(result_dict, dict)
-        assert result_dict['passed'] is True
-        assert result_dict['overall_score'] > 0
-        assert 'validation_errors' in result_dict
-        assert 'warnings' in result_dict
+        assert result_dict["passed"] is True
+        assert result_dict["overall_score"] > 0
+        assert "validation_errors" in result_dict
+        assert "warnings" in result_dict
 
     def test_validator_behavior_with_none_vat_number(self, validator):
         """Test how validator handles None vat_number."""
@@ -461,6 +486,7 @@ class TestHMRCValidator:
 
 
 # Integration tests
+
 
 class TestIntegration:
     """Integration tests combining validators and models."""
@@ -484,32 +510,32 @@ class TestIntegration:
         supplier = UKBusinessEntity(
             name="Test Supplier Ltd",
             vat_number="GB999999973",  # Test VAT number
-            address=supplier_address
+            address=supplier_address,
         )
 
         customer = UKBusinessEntity(
             name="Test Customer Ltd",
             vat_number="GB999999981",  # Test VAT number
-            address=customer_address
+            address=customer_address,
         )
 
         # Create VAT rate
         vat_rate = VATRate(
             rate_type=VATRateType.STANDARD,
-            percentage=Decimal('20.0'),
-            description="Standard VAT"
+            percentage=Decimal("20.0"),
+            description="Standard VAT",
         )
 
         # Create line item
         line_item = InvoiceLineItem(
             line_number=1,
             description="Test Item",
-            quantity=Decimal('1'),
-            unit_price=Decimal('100.00'),
-            net_amount=Decimal('100.00'),
+            quantity=Decimal("1"),
+            unit_price=Decimal("100.00"),
+            net_amount=Decimal("100.00"),
             vat_rate=vat_rate,
-            vat_amount=Decimal('20.00'),
-            line_total=Decimal('120.00')
+            vat_amount=Decimal("20.00"),
+            line_total=Decimal("120.00"),
         )
 
         # Create invoice with valid tax point
@@ -523,11 +549,11 @@ class TestIntegration:
             vat_number="GB999999973",  # Must match supplier VAT
             supplier=supplier,
             customer=customer,
-            net_amount=Decimal('100.00'),
-            vat_amount=Decimal('20.00'),
-            total_amount=Decimal('120.00'),
+            net_amount=Decimal("100.00"),
+            vat_amount=Decimal("20.00"),
+            total_amount=Decimal("120.00"),
             currency="GBP",
-            line_items=[line_item]
+            line_items=[line_item],
         )
 
         # Validate
@@ -568,7 +594,8 @@ class TestIntegration:
         invoice = UKInvoiceData(
             invoice_number="INVALID-001",
             invoice_date=datetime.now(),
-            tax_point_date=datetime.now() + timedelta(days=1),  # Future tax point (invalid)
+            tax_point_date=datetime.now()
+            + timedelta(days=1),  # Future tax point (invalid)
             vat_number="INVALID-VAT",  # Invalid format
             currency="USD",  # Wrong currency
             # Missing required fields
@@ -586,6 +613,7 @@ class TestIntegration:
 
 # Tests for the actual validator rules configuration
 
+
 class TestValidatorConfiguration:
     """Tests to understand and verify validator configuration."""
 
@@ -597,39 +625,50 @@ class TestValidatorConfiguration:
     def test_tax_point_rules_configuration(self, validator):
         """Verify tax point rules configuration."""
         # Tax point should be required according to the rules
-        assert validator.TAX_POINT_RULES['required'] is True
-        assert validator.TAX_POINT_RULES['must_be_before_or_equal_to_invoice_date'] is True
+        assert validator.TAX_POINT_RULES["required"] is True
+        assert (
+            validator.TAX_POINT_RULES["must_be_before_or_equal_to_invoice_date"] is True
+        )
 
         # This means:
         # 1. tax_point_date cannot be None
         # 2. tax_point_date must be <= invoice_date
         print("\nTax Point Rules Configuration:")
         print(f"  Required: {validator.TAX_POINT_RULES['required']}")
-        print(f"  Must be before or equal to invoice date: {validator.TAX_POINT_RULES['must_be_before_or_equal_to_invoice_date']}")
+        print(
+            f"  Must be before or equal to invoice date: {validator.TAX_POINT_RULES['must_be_before_or_equal_to_invoice_date']}"
+        )
 
     def test_vat_number_rules_configuration(self, validator):
         """Verify VAT number rules configuration."""
         print("\nVAT Number Rules Configuration:")
         print(f"  Format regex: {validator.VAT_NUMBER_RULES['format']}")
-        print(f"  Checksum validation: {validator.VAT_NUMBER_RULES['checksum_validation']}")
-        print(f"  Allow test numbers: {validator.VAT_NUMBER_RULES['allow_test_numbers']}")
+        print(
+            f"  Checksum validation: {validator.VAT_NUMBER_RULES['checksum_validation']}"
+        )
+        print(
+            f"  Allow test numbers: {validator.VAT_NUMBER_RULES['allow_test_numbers']}"
+        )
 
         # Test numbers should be allowed
-        assert validator.VAT_NUMBER_RULES['allow_test_numbers'] is True
+        assert validator.VAT_NUMBER_RULES["allow_test_numbers"] is True
 
     def test_currency_rules_configuration(self, validator):
         """Verify currency rules configuration."""
         print("\nCurrency Rules Configuration:")
         print(f"  Allowed currencies: {validator.CURRENCY_RULES['allowed_currencies']}")
-        print(f"  Foreign currency allowed: {validator.CURRENCY_RULES['foreign_currency_allowed']}")
+        print(
+            f"  Foreign currency allowed: {validator.CURRENCY_RULES['foreign_currency_allowed']}"
+        )
 
         # Only GBP should be allowed
-        assert validator.CURRENCY_RULES['allowed_currencies'] == ['GBP']
-        assert validator.CURRENCY_RULES['foreign_currency_allowed'] is False
+        assert validator.CURRENCY_RULES["allowed_currencies"] == ["GBP"]
+        assert validator.CURRENCY_RULES["foreign_currency_allowed"] is False
 
 
 # Now let me create a test to verify the actual checksum algorithm is correct
 # by looking at what the validator actually does
+
 
 class TestVATChecksumAlgorithm:
     """Tests specifically for the VAT checksum algorithm."""
@@ -647,10 +686,12 @@ class TestVATChecksumAlgorithm:
         for vat, expected_to_pass in test_cases:
             print(f"\nTesting {vat}:")
             print(f"  Starts with GB999? {vat.startswith('GB999')}")
-            print(f"  allow_test_numbers? {validator.VAT_NUMBER_RULES['allow_test_numbers']}")
+            print(
+                f"  allow_test_numbers? {validator.VAT_NUMBER_RULES['allow_test_numbers']}"
+            )
 
             # Check format
-            format_match = re.match(validator.VAT_NUMBER_RULES['format'], vat)
+            format_match = re.match(validator.VAT_NUMBER_RULES["format"], vat)
             print(f"  Format matches? {bool(format_match)}")
 
             # Call the actual method
@@ -658,7 +699,7 @@ class TestVATChecksumAlgorithm:
             print(f"  _validate_vat_number result: {result}")
 
             # If it's not a test number, check checksum directly
-            if not vat.startswith('GB999'):
+            if not vat.startswith("GB999"):
                 checksum_result = validator._validate_vat_checksum(vat)
                 print(f"  _validate_vat_checksum result: {checksum_result}")
 
@@ -671,7 +712,7 @@ class TestVATChecksumAlgorithm:
         print(f"  Number part: {number_part}")
 
         # Convert (should just keep digits)
-        converted = ''
+        converted = ""
         for char in number_part:
             if char.isdigit():
                 converted += char
@@ -718,7 +759,9 @@ class TestUKAddressParser:
 
     def test_parse_address_with_commas(self, parser):
         """Test parsing address with comma-separated format."""
-        address_text = "123 Main Street, London, Greater London, SW1A 1AA, United Kingdom"
+        address_text = (
+            "123 Main Street, London, Greater London, SW1A 1AA, United Kingdom"
+        )
 
         address = parser.parse_address(address_text)
 
@@ -855,14 +898,17 @@ EC1A 1BB"""
             assert is_valid == expected_valid, f"Validation failed for: {postcode}"
             assert region == expected_region, f"Region failed for: {postcode}"
 
-    @pytest.mark.parametrize("postcode,expected", [
-        ("SW1A 1AA", "SW1A 1AA"),
-        ("sw1a1aa", "SW1A 1AA"),
-        ("M1 1AA", "M1 1AA"),
-        ("EC1A1BB", "EC1A 1BB"),
-        ("", ""),
-        (None, None),
-    ])
+    @pytest.mark.parametrize(
+        "postcode,expected",
+        [
+            ("SW1A 1AA", "SW1A 1AA"),
+            ("sw1a1aa", "SW1A 1AA"),
+            ("M1 1AA", "M1 1AA"),
+            ("EC1A1BB", "EC1A 1BB"),
+            ("", ""),
+            (None, None),
+        ],
+    )
     def test_format_postcode_parametrized(self, parser, postcode, expected):
         """Parametrized test for postcode formatting."""
         if postcode is None:
@@ -876,8 +922,14 @@ EC1A 1BB"""
         test_cases = [
             ("123 Main Street", {"building_number": "123", "street": "Main Street"}),
             ("45A Park Lane", {"building_number": "45A", "street": "Park Lane"}),
-            ("The White House", {"building_name": "The White House"}),  # House name, not street
-            ("10 Downing Street", {"building_number": "10", "street": "Downing Street"}),
+            (
+                "The White House",
+                {"building_name": "The White House"},
+            ),  # House name, not street
+            (
+                "10 Downing Street",
+                {"building_number": "10", "street": "Downing Street"},
+            ),
         ]
 
         for text, expected in test_cases:
@@ -888,10 +940,16 @@ EC1A 1BB"""
     def test_parse_town_county(self, parser):
         """Test town and county parsing."""
         test_cases = [
-            ("London, Greater London", {"town_city": "London", "county": "Greater London"}),
+            (
+                "London, Greater London",
+                {"town_city": "London", "county": "Greater London"},
+            ),
             ("Manchester", {"town_city": "Manchester"}),  # Single part
             ("Bristol, Avon", {"town_city": "Bristol", "county": "Avon"}),
-            ("Village Name", {"town_city": "Village Name"}),  # Parser treats as town_city
+            (
+                "Village Name",
+                {"town_city": "Village Name"},
+            ),  # Parser treats as town_city
         ]
 
         for text, expected in test_cases:
@@ -917,32 +975,32 @@ class TestIntegration:
         supplier = UKBusinessEntity(
             name="Test Supplier Ltd",
             vat_number="GB999999973",  # Test VAT number
-            address=supplier_address
+            address=supplier_address,
         )
 
         customer = UKBusinessEntity(
             name="Test Customer Ltd",
             vat_number="GB999999981",  # Test VAT number
-            address=customer_address
+            address=customer_address,
         )
 
         # Create VAT rate
         vat_rate = VATRate(
             rate_type=VATRateType.STANDARD,
-            percentage=Decimal('20.0'),
-            description="Standard VAT"
+            percentage=Decimal("20.0"),
+            description="Standard VAT",
         )
 
         # Create line item
         line_item = InvoiceLineItem(
             line_number=1,
             description="Test Item",
-            quantity=Decimal('1'),
-            unit_price=Decimal('100.00'),
-            net_amount=Decimal('100.00'),
+            quantity=Decimal("1"),
+            unit_price=Decimal("100.00"),
+            net_amount=Decimal("100.00"),
             vat_rate=vat_rate,
-            vat_amount=Decimal('20.00'),
-            line_total=Decimal('120.00')
+            vat_amount=Decimal("20.00"),
+            line_total=Decimal("120.00"),
         )
 
         # Create invoice
@@ -953,11 +1011,11 @@ class TestIntegration:
             vat_number="GB999999973",  # Must match supplier VAT
             supplier=supplier,
             customer=customer,
-            net_amount=Decimal('100.00'),
-            vat_amount=Decimal('20.00'),
-            total_amount=Decimal('120.00'),
+            net_amount=Decimal("100.00"),
+            vat_amount=Decimal("20.00"),
+            total_amount=Decimal("120.00"),
             currency="GBP",
-            line_items=[line_item]
+            line_items=[line_item],
         )
 
         # Validate
@@ -971,6 +1029,7 @@ class TestIntegration:
 
 
 # Test to understand the actual behavior vs expected behavior
+
 
 def test_analyze_vat_validation_requirements():
     """Analyze what the VAT validation should actually do."""
@@ -1021,6 +1080,7 @@ def test_analyze_vat_validation_requirements():
 
 # Edge case and boundary tests
 
+
 class TestEdgeCases:
     """Tests for edge cases and boundary conditions."""
 
@@ -1029,7 +1089,9 @@ class TestEdgeCases:
         validator = HMRCValidator()
 
         # Test with special characters
-        assert validator._validate_vat_number("GB 123 456 789") is False  # With spaces, but fails checksum
+        assert (
+            validator._validate_vat_number("GB 123 456 789") is False
+        )  # With spaces, but fails checksum
         assert validator._validate_vat_number("GB-123-456-789") is False  # With hyphens
         assert validator._validate_vat_number("GB123.456.789") is False  # With dots
 
@@ -1072,26 +1134,26 @@ class TestEdgeCases:
 
         # Test with very large amounts
         invoice_data = Mock()
-        invoice_data.net_amount = Decimal('999999999.99')
-        invoice_data.vat_amount = Decimal('199999999.99')
-        invoice_data.total_amount = Decimal('1199999999.98')
+        invoice_data.net_amount = Decimal("999999999.99")
+        invoice_data.vat_amount = Decimal("199999999.99")
+        invoice_data.total_amount = Decimal("1199999999.98")
         invoice_data.line_items = []
 
         warnings = validator._validate_amounts(invoice_data)
         assert len(warnings) == 0
 
         # Test with zero amounts
-        invoice_data.net_amount = Decimal('0.00')
-        invoice_data.vat_amount = Decimal('0.00')
-        invoice_data.total_amount = Decimal('0.00')
+        invoice_data.net_amount = Decimal("0.00")
+        invoice_data.vat_amount = Decimal("0.00")
+        invoice_data.total_amount = Decimal("0.00")
 
         warnings = validator._validate_amounts(invoice_data)
         assert len(warnings) == 0
 
         # Test with negative amounts (should still validate mathematically)
-        invoice_data.net_amount = Decimal('-100.00')  # Credit note scenario
-        invoice_data.vat_amount = Decimal('-20.00')
-        invoice_data.total_amount = Decimal('-120.00')
+        invoice_data.net_amount = Decimal("-100.00")  # Credit note scenario
+        invoice_data.vat_amount = Decimal("-20.00")
+        invoice_data.total_amount = Decimal("-120.00")
 
         warnings = validator._validate_amounts(invoice_data)
         # Should not warn about calculation, but might warn about negative amounts
@@ -1099,6 +1161,7 @@ class TestEdgeCases:
 
 
 # Performance tests (if needed for production)
+
 
 @pytest.mark.performance
 class TestPerformance:
@@ -1119,15 +1182,13 @@ class TestPerformance:
         """Benchmark address parsing."""
         parser = UKAddressParser()
         addresses = [
-                        "123 Main Street, London, SW1A 1AA",
-                        "45 Park Lane, Manchester, M1 1AA",
-                        "The Old House, Village Road, Cambridge, CB2 1TN"
-                    ] * 100
+            "123 Main Street, London, SW1A 1AA",
+            "45 Park Lane, Manchester, M1 1AA",
+            "The Old House, Village Road, Cambridge, CB2 1TN",
+        ] * 100
 
         def parse_batch():
             for addr in addresses:
                 parser.parse_address(addr)
 
         benchmark(parse_batch)
-
-

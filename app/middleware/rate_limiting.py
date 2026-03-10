@@ -1,17 +1,17 @@
 # rate_limiting.py
 import logging
 import os
-from fastapi import Request, status
-from typing import Optional, Dict, Any
+from typing import Any, Dict, Optional
 
+from fastapi import Request, status
 from fastapi.responses import JSONResponse
 
-from services.cache import CacheService
-from ocr_engine.config.dependencies import get_cache_service
-
 # New imports
-from business_operations.models.subscription_models import load_tier_map_from_env
+from business_operations.models.subscription_models import \
+    load_tier_map_from_env
 from business_operations.services.tier_resolver import resolve_user_tier
+from ocr_engine.config.dependencies import get_cache_service
+from services.cache import CacheService
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +23,11 @@ class RateLimiter:
         # Tests and many deployments expect the service to remain available
         # even if the cache is unavailable. Use RATE_LIMIT_FAIL_CLOSED=true to
         # opt-in to fail-closed behavior (deny on error).
-        self.fail_closed = os.getenv("RATE_LIMIT_FAIL_CLOSED", "false").lower() in ("1", "true", "yes")
+        self.fail_closed = os.getenv("RATE_LIMIT_FAIL_CLOSED", "false").lower() in (
+            "1",
+            "true",
+            "yes",
+        )
 
         # Use centralized loader for tier-map
         self.tier_map: Dict[str, int] = load_tier_map_from_env()
@@ -91,7 +95,7 @@ async def _derive_user_tier_from_state(request: Request) -> Optional[str]:
     needed (and tests may inject a mock service by providing user.load_subscription
     or by patching resolve_user_tier).
     """
-    user = getattr(request.state, 'user', None)
+    user = getattr(request.state, "user", None)
     # If user is None, still call resolver with None and let it handle gracefully
     try:
         return await resolve_user_tier(user)
@@ -117,7 +121,9 @@ async def rate_limit_middleware(request: Request, call_next):
     # request.state.user. Fall back to explicit header if not present.
     user_tier = await _derive_user_tier_from_state(request)
     if not user_tier:
-        user_tier = request.headers.get("X-User-Tier") if hasattr(request, 'headers') else None
+        user_tier = (
+            request.headers.get("X-User-Tier") if hasattr(request, "headers") else None
+        )
 
     if endpoint.endswith("/login"):
         limit, window = 5, 900  # 5 attempts per 15 minutes for login
@@ -126,10 +132,16 @@ async def rate_limit_middleware(request: Request, call_next):
     elif "/api/" in endpoint:
         # If the request contains an explicit tier header and we have a mapping,
         # use that tier's API limit. Window remains 1 hour (3600s).
-        if user_tier and user_tier.lower() in (k.lower() for k in rate_limiter.tier_map.keys()):
+        if user_tier and user_tier.lower() in (
+            k.lower() for k in rate_limiter.tier_map.keys()
+        ):
             # Use case-insensitive match
             # Find the correct key
-            tier_key = next(k for k in rate_limiter.tier_map.keys() if k.lower() == user_tier.lower())
+            tier_key = next(
+                k
+                for k in rate_limiter.tier_map.keys()
+                if k.lower() == user_tier.lower()
+            )
             limit = int(rate_limiter.tier_map.get(tier_key, 100))
         else:
             # Default per-hour limit for anonymous/API users
@@ -139,14 +151,18 @@ async def rate_limit_middleware(request: Request, call_next):
         limit, window = 200, 3600  # 200 requests per hour for other endpoints
 
     try:
-        is_limited = await rate_limiter.is_rate_limited(f"{client_ip}:{endpoint}", limit, window)
+        is_limited = await rate_limiter.is_rate_limited(
+            f"{client_ip}:{endpoint}", limit, window
+        )
 
         if is_limited:
             logger.warning(f"Rate limit exceeded for {client_ip} on {endpoint}")
             # Return JSONResponse instead of raising HTTPException
             return JSONResponse(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                content={"detail": f"Rate limit exceeded. Try again in {window} seconds."}
+                content={
+                    "detail": f"Rate limit exceeded. Try again in {window} seconds."
+                },
             )
 
         # Not rate limited - proceed
@@ -160,7 +176,9 @@ async def rate_limit_middleware(request: Request, call_next):
             logger.warning("Rate limiter failing closed: denying request")
             return JSONResponse(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                content={"detail": "Rate limiting temporarily unavailable. Requests are denied."}
+                content={
+                    "detail": "Rate limiting temporarily unavailable. Requests are denied."
+                },
             )
         # Otherwise allow through (fail-open)
         response = await call_next(request)

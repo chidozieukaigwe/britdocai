@@ -1,9 +1,10 @@
-import os
-from typing import List, Dict, Any, Optional
-import pandas as pd
-from pathlib import Path
 import logging
+import os
 from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import pandas as pd
 
 from ocr_engine.ocr.ocr_engine import OCREngine, TesseractOCREngine
 
@@ -11,13 +12,14 @@ logger = logging.getLogger(__name__)
 
 
 class OCRCleaner:
-    def __init__(self,
-                 default_lang: str = 'eng',
-                 enable_admin_monitoring: bool = True,
-                 ocr_engine: Optional[OCREngine] = None,
-                 preserve_offsets: bool = True,
-                 validate_offset_continuity: bool = True
-                 ):
+    def __init__(
+        self,
+        default_lang: str = "eng",
+        enable_admin_monitoring: bool = True,
+        ocr_engine: Optional[OCREngine] = None,
+        preserve_offsets: bool = True,
+        validate_offset_continuity: bool = True,
+    ):
         """
         Initialize base OCR cleaner for SaaS MVP
 
@@ -59,58 +61,140 @@ class OCRCleaner:
 
         # 1. VAT-SPECIFIC TERMS (HMRC Requirements)
         vat_terms = [
-            'vat', 'value added tax', 'vat number', 'vat reg', 'vat registration',
-            'vat no', 'vat invoice', 'tax invoice', 'hmrc', 'hm revenue',
-            'vat amount', 'vat due', 'output tax', 'reverse charge', 'vat rate',
-            'standard rated', 'zero rated', 'exempt', 'vat exclusive', 'vat inclusive',
-            'gross', 'net of vat', 'vat @'
+            "vat",
+            "value added tax",
+            "vat number",
+            "vat reg",
+            "vat registration",
+            "vat no",
+            "vat invoice",
+            "tax invoice",
+            "hmrc",
+            "hm revenue",
+            "vat amount",
+            "vat due",
+            "output tax",
+            "reverse charge",
+            "vat rate",
+            "standard rated",
+            "zero rated",
+            "exempt",
+            "vat exclusive",
+            "vat inclusive",
+            "gross",
+            "net of vat",
+            "vat @",
         ]
         keywords.extend(vat_terms)
 
         # 2. UK BUSINESS ENTITY SUFFIXES
         business_suffixes = [
-            'ltd', 'limited', 'plc', 'llp', 'llc', 'limited liability partnership',
-            'company', 'co', 'co.', 'co ltd', 'co. ltd', 'group', 'holdings',
-            'uk', 'united kingdom', 'england', 'scotland', 'wales', 'northern ireland',
-            'gb', 'great britain'
+            "ltd",
+            "limited",
+            "plc",
+            "llp",
+            "llc",
+            "limited liability partnership",
+            "company",
+            "co",
+            "co.",
+            "co ltd",
+            "co. ltd",
+            "group",
+            "holdings",
+            "uk",
+            "united kingdom",
+            "england",
+            "scotland",
+            "wales",
+            "northern ireland",
+            "gb",
+            "great britain",
         ]
         keywords.extend(business_suffixes)
 
         # 3. CURRENCY AND AMOUNT TERMS
         currency_terms = [
-            '£', 'gbp', 'pound', 'pounds', 'sterling',
-            'total', 'amount', 'sum', 'subtotal', 'sub total',
-            'invoice total', 'balance due', 'due amount', 'amount due',
-            'net amount', 'gross amount', 'amount payable'
+            "£",
+            "gbp",
+            "pound",
+            "pounds",
+            "sterling",
+            "total",
+            "amount",
+            "sum",
+            "subtotal",
+            "sub total",
+            "invoice total",
+            "balance due",
+            "due amount",
+            "amount due",
+            "net amount",
+            "gross amount",
+            "amount payable",
         ]
         keywords.extend(currency_terms)
 
         # 4. LEGAL/REGULATORY TERMS
         legal_terms = [
-            'registered office', 'company number', 'registered in england',
-            'companies house', 'company house', 'registration number',
-            'incorporated', 'trading as', 't/a', 'vat registered address',
-            'place of supply', 'supply address', 'billing address'
+            "registered office",
+            "company number",
+            "registered in england",
+            "companies house",
+            "company house",
+            "registration number",
+            "incorporated",
+            "trading as",
+            "t/a",
+            "vat registered address",
+            "place of supply",
+            "supply address",
+            "billing address",
         ]
         keywords.extend(legal_terms)
 
         # 5. COMMON UK INVOICE SECTIONS
         section_terms = [
-            'invoice', 'invoice no', 'invoice number', 'invoice date',
-            'invoice to', 'bill to', 'supplier', 'customer', 'client',
-            'description', 'item', 'quantity', 'qty', 'unit price', 'rate',
-            'line total', 'line amount', 'vat code', 'vat breakdown',
-            'payment details', 'bank details', 'sort code', 'account number',
-            'iban', 'swift', 'bic', 'payment terms', 'due date', 'terms',
-            'reference', 'your reference', 'our reference', 'order number',
-            'po number', 'purchase order'
+            "invoice",
+            "invoice no",
+            "invoice number",
+            "invoice date",
+            "invoice to",
+            "bill to",
+            "supplier",
+            "customer",
+            "client",
+            "description",
+            "item",
+            "quantity",
+            "qty",
+            "unit price",
+            "rate",
+            "line total",
+            "line amount",
+            "vat code",
+            "vat breakdown",
+            "payment details",
+            "bank details",
+            "sort code",
+            "account number",
+            "iban",
+            "swift",
+            "bic",
+            "payment terms",
+            "due date",
+            "terms",
+            "reference",
+            "your reference",
+            "our reference",
+            "order number",
+            "po number",
+            "purchase order",
         ]
         keywords.extend(section_terms)
 
         # 6. VAT NUMBER PATTERNS (Partial matches for OCR variations)
-        vat_patterns = [
-            'gb', 'vat', 'registration', 'reg no', 'reg number'
-        ]
+        vat_patterns = ["gb", "vat", "registration", "reg no", "reg number"]
         keywords.extend(vat_patterns)
 
         # Remove duplicates and ensure lowercase
@@ -126,6 +210,7 @@ class OCRCleaner:
         logger.info(f"Starting OCR extraction: {os.path.basename(image_path)}")
 
         from src.ocr_engine.utils.image_utils import safe_load_image
+
         img = safe_load_image(image_path)
 
         if img is None:
@@ -138,86 +223,94 @@ class OCRCleaner:
 
         try:
             # FIX: Allow language to be overridden from kwargs
-            language = kwargs.pop('language', self.default_lang)
+            language = kwargs.pop("language", self.default_lang)
 
             # Delegate to OCR engine
             result = self.ocr_engine.extract_data(
                 image_path=Path(image_path),
                 language=language,  # Use the language (either from kwargs or default)
                 config=self.ocr_config,
-                **kwargs  # kwargs no longer contains 'language'
+                **kwargs,  # kwargs no longer contains 'language'
             )
 
             # Store extraction metrics
-            self.processing_metrics['extraction'] = {
-                'image': image_path,
-                'timestamp': datetime.now().isoformat(),
-                'offset_source': result['metadata'].get('offset_truth', {}).get('source', 'unknown'),
-                'offset_quality': result['metadata'].get('offset_truth', {}).get('quality_score', 0.0)
+            self.processing_metrics["extraction"] = {
+                "image": image_path,
+                "timestamp": datetime.now().isoformat(),
+                "offset_source": result["metadata"]
+                .get("offset_truth", {})
+                .get("source", "unknown"),
+                "offset_quality": result["metadata"]
+                .get("offset_truth", {})
+                .get("quality_score", 0.0),
             }
 
             return result
 
-
         except Exception as e:
             logger.error(f"Truthful extraction failed: {e}")
             return {
-                'status': 'error',
-                'error': str(e),
-                'data': pd.DataFrame(),
-                'metadata': {
-                    'offset_truth': {
-                        'source': 'error',
-                        'error': str(e)
-                    }
-                }
+                "status": "error",
+                "error": str(e),
+                "data": pd.DataFrame(),
+                "metadata": {"offset_truth": {"source": "error", "error": str(e)}},
             }
 
-    def clean_ocr_data(self, extraction_result: Dict[str, Any], min_confidence: int = 50) -> Dict[str, Any]:
+    def clean_ocr_data(
+        self, extraction_result: Dict[str, Any], min_confidence: int = 50
+    ) -> Dict[str, Any]:
         """
         Basic cleaning of raw OCR data with character offset preservation
         """
-        if extraction_result['status'] != 'success':
+        if extraction_result["status"] != "success":
             return extraction_result
 
-        df = extraction_result['data']
-        original_metadata = extraction_result['metadata']
+        df = extraction_result["data"]
+        original_metadata = extraction_result["metadata"]
 
         if df.empty:
             logger.warning("Empty DataFrame for cleaning")
             return extraction_result
 
         original_row_count = len(df)
-        original_offset_columns = ['start_char', 'end_char'] if 'start_char' in df.columns else []
+        original_offset_columns = (
+            ["start_char", "end_char"] if "start_char" in df.columns else []
+        )
 
         df_clean = df.copy()
 
         # STEP 1: Basic type conversion WITHOUT modifying offsets
         # Convert numeric columns
-        numeric_cols = ['left', 'top', 'width', 'height', 'conf']
+        numeric_cols = ["left", "top", "width", "height", "conf"]
 
         # Convert columns to appropriate types
         for col in numeric_cols:
             if col in df_clean.columns:
-                df_clean[col] = pd.to_numeric(df_clean[col], errors='coerce')
+                df_clean[col] = pd.to_numeric(df_clean[col], errors="coerce")
 
         # STEP 2: Filter by confidence but PRESERVE OFFSETS of filtered rows
 
-        if 'conf' in df_clean.columns and self.preserve_offsets:
+        if "conf" in df_clean.columns and self.preserve_offsets:
             # Store original offsets before filtering
             offset_backup = None
-            if 'start_char' in df_clean.columns and 'end_char' in df_clean.columns:
-                offset_backup = df_clean[['start_char', 'end_char']].copy()
+            if "start_char" in df_clean.columns and "end_char" in df_clean.columns:
+                offset_backup = df_clean[["start_char", "end_char"]].copy()
 
             # Apply confidence filter
-            confidence_mask = df_clean['conf'] >= min_confidence
+            confidence_mask = df_clean["conf"] >= min_confidence
 
             # Also preserve keywords regardless of confidence
-            keywords = self.get_keywords() if hasattr(self, 'get_keywords') else []
+            keywords = self.get_keywords() if hasattr(self, "get_keywords") else []
             if keywords:
                 import re
-                pattern = '|'.join(map(re.escape, keywords))
-                keyword_mask = df_clean['text'].astype(str).str.lower().str.contains(pattern, na=False)
+
+                pattern = "|".join(map(re.escape, keywords))
+                keyword_mask = (
+                    df_clean["text"]
+                    .astype(str)
+                    .str.lower()
+                    .str.contains(pattern, na=False)
+                )
                 confidence_mask = confidence_mask | keyword_mask
 
             df_clean = df_clean[confidence_mask].copy()
@@ -232,57 +325,67 @@ class OCRCleaner:
 
         # STEP 4: Calculate cleaning metrics
         cleaning_metrics = {
-            'original_rows': original_row_count,
-            'cleaned_rows': len(df_clean),
-            'removal_percentage': ((original_row_count - len(
-                df_clean)) / original_row_count * 100) if original_row_count > 0 else 0,
-            'offset_preservation': preservation_validation,
-            'offset_columns_preserved': all(col in df_clean.columns for col in original_offset_columns),
-            'preservation_enforced': self.preserve_offsets
+            "original_rows": original_row_count,
+            "cleaned_rows": len(df_clean),
+            "removal_percentage": (
+                (original_row_count - len(df_clean)) / original_row_count * 100
+            )
+            if original_row_count > 0
+            else 0,
+            "offset_preservation": preservation_validation,
+            "offset_columns_preserved": all(
+                col in df_clean.columns for col in original_offset_columns
+            ),
+            "preservation_enforced": self.preserve_offsets,
         }
 
         # Update metadata
         updated_metadata = original_metadata.copy()
-        updated_metadata['cleaning'] = cleaning_metrics
+        updated_metadata["cleaning"] = cleaning_metrics
 
         # Add preservation warning if needed
-        if not preservation_validation['offsets_fully_preserved']:
+        if not preservation_validation["offsets_fully_preserved"]:
             # FIX: Check if offset_truth exists before trying to add warning
-            if 'offset_truth' not in updated_metadata:
-                updated_metadata['offset_truth'] = {}
-            updated_metadata['offset_truth']['preservation_warning'] = 'Offsets may have been modified during cleaning'
+            if "offset_truth" not in updated_metadata:
+                updated_metadata["offset_truth"] = {}
+            updated_metadata["offset_truth"][
+                "preservation_warning"
+            ] = "Offsets may have been modified during cleaning"
 
         logger.info(
-            f"Truth-preserving cleaning complete: {len(df_clean)} rows, offset preservation: {preservation_validation['offsets_fully_preserved']}")
+            f"Truth-preserving cleaning complete: {len(df_clean)} rows, offset preservation: {preservation_validation['offsets_fully_preserved']}"
+        )
 
         return {
-            'status': 'success',
-            'data': df_clean,
-            'metadata': updated_metadata,
-            'warnings': extraction_result.get('warnings', []) + preservation_validation.get('warnings', [])
+            "status": "success",
+            "data": df_clean,
+            "metadata": updated_metadata,
+            "warnings": extraction_result.get("warnings", [])
+            + preservation_validation.get("warnings", []),
         }
 
-    def _validate_offset_preservation(self, original_df: pd.DataFrame, cleaned_df: pd.DataFrame,
-                                      offset_columns: list) -> Dict[str, Any]:
+    def _validate_offset_preservation(
+        self, original_df: pd.DataFrame, cleaned_df: pd.DataFrame, offset_columns: list
+    ) -> Dict[str, Any]:
         """
         Validate that character offsets were preserved during cleaning.
         """
-        validation = {
-            'offsets_fully_preserved': True,
-            'warnings': [],
-            'metrics': {}
-        }
+        validation = {"offsets_fully_preserved": True, "warnings": [], "metrics": {}}
 
         if not offset_columns:
-            validation['offsets_fully_preserved'] = False
-            validation['warnings'].append('No offset columns in original data')
+            validation["offsets_fully_preserved"] = False
+            validation["warnings"].append("No offset columns in original data")
             return validation
 
         # Check all offset columns are still present
-        missing_columns = [col for col in offset_columns if col not in cleaned_df.columns]
+        missing_columns = [
+            col for col in offset_columns if col not in cleaned_df.columns
+        ]
         if missing_columns:
-            validation['offsets_fully_preserved'] = False
-            validation['warnings'].append(f'Missing offset columns after cleaning: {missing_columns}')
+            validation["offsets_fully_preserved"] = False
+            validation["warnings"].append(
+                f"Missing offset columns after cleaning: {missing_columns}"
+            )
             return validation
 
         # For rows that exist in both DataFrames, check offset values match
@@ -292,31 +395,33 @@ class OCRCleaner:
         for col in offset_columns:
             if col in original_df.columns and col in cleaned_df.columns:
                 original_stats = {
-                    'min': original_df[col].min(),
-                    'max': original_df[col].max(),
-                    'mean': original_df[col].mean(),
-                    'std': original_df[col].std()
+                    "min": original_df[col].min(),
+                    "max": original_df[col].max(),
+                    "mean": original_df[col].mean(),
+                    "std": original_df[col].std(),
                 }
 
                 cleaned_stats = {
-                    'min': cleaned_df[col].min(),
-                    'max': cleaned_df[col].max(),
-                    'mean': cleaned_df[col].mean(),
-                    'std': cleaned_df[col].std()
+                    "min": cleaned_df[col].min(),
+                    "max": cleaned_df[col].max(),
+                    "mean": cleaned_df[col].mean(),
+                    "std": cleaned_df[col].std(),
                 }
 
                 # Check if statistical properties are similar
                 # (This is a heuristic - could be improved)
-                for stat in ['min', 'max', 'mean']:
+                for stat in ["min", "max", "mean"]:
                     if stat in original_stats and stat in cleaned_stats:
                         diff = abs(original_stats[stat] - cleaned_stats[stat])
                         if diff > 10:  # Arbitrary threshold
-                            validation['warnings'].append(f'Significant change in {col} {stat}: {diff:.1f}')
-                            validation['offsets_fully_preserved'] = False
+                            validation["warnings"].append(
+                                f"Significant change in {col} {stat}: {diff:.1f}"
+                            )
+                            validation["offsets_fully_preserved"] = False
 
-                validation['metrics'][f'{col}_stats'] = {
-                    'original': original_stats,
-                    'cleaned': cleaned_stats
+                validation["metrics"][f"{col}_stats"] = {
+                    "original": original_stats,
+                    "cleaned": cleaned_stats,
                 }
 
         return validation
@@ -339,50 +444,57 @@ class OCRCleaner:
         # STEP 1: Truthful extraction
         extraction_result = self.extract_data(image_path, **kwargs)
 
-        if extraction_result['status'] != 'success':
+        if extraction_result["status"] != "success":
             return extraction_result
 
         # STEP 2: Truth-preserving cleaning
         cleaning_result = self.clean_ocr_data(extraction_result)
 
-        if cleaning_result['status'] != 'success':
+        if cleaning_result["status"] != "success":
             return cleaning_result
 
         # STEP 3: Calculate overall metrics
         processing_time = (datetime.now() - start_time).total_seconds()
 
         # Combine metadata
-        final_metadata = cleaning_result['metadata'].copy()
-        final_metadata['overall_processing'] = {
-            'processing_time_seconds': processing_time,
-            'total_rows': len(cleaning_result['data']),
-            'truth_preservation_enforced': self.preserve_offsets
+        final_metadata = cleaning_result["metadata"].copy()
+        final_metadata["overall_processing"] = {
+            "processing_time_seconds": processing_time,
+            "total_rows": len(cleaning_result["data"]),
+            "truth_preservation_enforced": self.preserve_offsets,
         }
 
         # Add truth guarantee
-        offset_source = final_metadata.get('offset_truth', {}).get('source', 'unknown')
-        offset_quality = final_metadata.get('offset_truth', {}).get('quality_score', 0.0)
+        offset_source = final_metadata.get("offset_truth", {}).get("source", "unknown")
+        offset_quality = final_metadata.get("offset_truth", {}).get(
+            "quality_score", 0.0
+        )
 
         truth_guarantee = {
-            'character_offsets_preserved': self.preserve_offsets,
-            'offset_source': offset_source,
-            'offset_quality_score': offset_quality,
-            'no_recalculation_policy': True,
-            'single_source_of_truth': offset_source != 'multiple_sources'
+            "character_offsets_preserved": self.preserve_offsets,
+            "offset_source": offset_source,
+            "offset_quality_score": offset_quality,
+            "no_recalculation_policy": True,
+            "single_source_of_truth": offset_source != "multiple_sources",
         }
 
-        final_metadata['truth_guarantee'] = truth_guarantee
+        final_metadata["truth_guarantee"] = truth_guarantee
 
-        logger.info(f"Truthful processing complete: {offset_source} source, quality: {offset_quality:.2f}")
+        logger.info(
+            f"Truthful processing complete: {offset_source} source, quality: {offset_quality:.2f}"
+        )
 
         return {
-            'status': 'success',
-            'data': cleaning_result['data'],
-            'metadata': final_metadata,
-            'warnings': cleaning_result.get('warnings', []),
-            'truth_guarantee': truth_guarantee
+            "status": "success",
+            "data": cleaning_result["data"],
+            "metadata": final_metadata,
+            "warnings": cleaning_result.get("warnings", []),
+            "truth_guarantee": truth_guarantee,
         }
-    def process_documents(self, image_paths: List[str], verbose: bool = False, **kwargs) -> pd.DataFrame:
+
+    def process_documents(
+        self, image_paths: List[str], verbose: bool = False, **kwargs
+    ) -> pd.DataFrame:
         """
         Batch processing with admin monitoring
 
@@ -399,30 +511,32 @@ class OCRCleaner:
 
         all_results = []
         batch_metrics = {
-            'total_documents': len(image_paths),
-            'successful': 0,
-            'failed': 0,
-            'start_time': datetime.now().isoformat()
+            "total_documents": len(image_paths),
+            "successful": 0,
+            "failed": 0,
+            "start_time": datetime.now().isoformat(),
         }
 
         for idx, image_path in enumerate(image_paths):
             try:
                 if verbose:
-                    logger.info(f"Processing document {idx + 1}/{len(image_paths)}: {os.path.basename(image_path)}")
+                    logger.info(
+                        f"Processing document {idx + 1}/{len(image_paths)}: {os.path.basename(image_path)}"
+                    )
 
                 result = self.process_document(image_path, **kwargs)
 
                 if not result.empty:
                     # Add source file information
-                    result['source_file'] = os.path.basename(image_path)
+                    result["source_file"] = os.path.basename(image_path)
                     all_results.append(result)
-                    batch_metrics['successful'] += 1
+                    batch_metrics["successful"] += 1
                 else:
-                    batch_metrics['failed'] += 1
+                    batch_metrics["failed"] += 1
                     logger.warning(f"No results for: {os.path.basename(image_path)}")
 
             except Exception as e:
-                batch_metrics['failed'] += 1
+                batch_metrics["failed"] += 1
                 error_msg = f"Error processing {os.path.basename(image_path)}: {str(e)}"
                 logger.error(error_msg)
                 continue
@@ -433,19 +547,23 @@ class OCRCleaner:
                 final_df = pd.concat(all_results, ignore_index=True)
 
                 # Log batch summary
-                batch_metrics['processing_time'] = (
-                        datetime.now() - datetime.fromisoformat(batch_metrics['start_time'])
+                batch_metrics["processing_time"] = (
+                    datetime.now() - datetime.fromisoformat(batch_metrics["start_time"])
                 ).total_seconds()
-                batch_metrics['total_rows'] = len(final_df)
+                batch_metrics["total_rows"] = len(final_df)
 
                 logger.info(f"Batch processing complete: {batch_metrics}")
 
                 # Send admin alert for batch failures
-                failure_rate = (batch_metrics['failed'] / batch_metrics['total_documents']) * 100
+                failure_rate = (
+                    batch_metrics["failed"] / batch_metrics["total_documents"]
+                ) * 100
                 if failure_rate > 30:  # Alert if more than 30% failed
-                    self._send_admin_alert("HIGH_BATCH_FAILURE_RATE",
-                                           f"{failure_rate:.1f}% of batch documents failed",
-                                           batch_metrics)
+                    self._send_admin_alert(
+                        "HIGH_BATCH_FAILURE_RATE",
+                        f"{failure_rate:.1f}% of batch documents failed",
+                        batch_metrics,
+                    )
 
                 return final_df
 
@@ -458,80 +576,94 @@ class OCRCleaner:
 
     # ==================== ADMIN MONITORING METHODS ====================
 
-    def _log_extraction_metrics(self, df: pd.DataFrame, extraction_time: float, image_path: str):
+    def _log_extraction_metrics(
+        self, df: pd.DataFrame, extraction_time: float, image_path: str
+    ):
         """Log OCR extraction metrics for admin monitoring"""
         if df.empty:
             return
 
         metrics = {
-            'extraction_time_seconds': round(extraction_time, 2),
-            'total_elements': len(df),
-            'file_name': os.path.basename(image_path)
+            "extraction_time_seconds": round(extraction_time, 2),
+            "total_elements": len(df),
+            "file_name": os.path.basename(image_path),
         }
 
-        if 'conf' in df.columns:
-            conf_series = pd.to_numeric(df['conf'], errors='coerce')
-            metrics.update({
-                'confidence_avg': round(conf_series.mean(), 1),
-                'confidence_min': round(conf_series.min(), 1),
-                'confidence_max': round(conf_series.max(), 1),
-                'low_confidence_count': int((conf_series < 30).sum())
-            })
+        if "conf" in df.columns:
+            conf_series = pd.to_numeric(df["conf"], errors="coerce")
+            metrics.update(
+                {
+                    "confidence_avg": round(conf_series.mean(), 1),
+                    "confidence_min": round(conf_series.min(), 1),
+                    "confidence_max": round(conf_series.max(), 1),
+                    "low_confidence_count": int((conf_series < 30).sum()),
+                }
+            )
 
         logger.info("OCR extraction metrics", extra=metrics)
 
         # Store for later quality checking
-        self.processing_metrics['extraction'] = metrics
+        self.processing_metrics["extraction"] = metrics
 
-    def _calculate_processing_summary(self, raw_df: pd.DataFrame, clean_df: pd.DataFrame, spatial_df: pd.DataFrame):
+    def _calculate_processing_summary(
+        self, raw_df: pd.DataFrame, clean_df: pd.DataFrame, spatial_df: pd.DataFrame
+    ):
         """Calculate and log processing summary"""
         summary = {
-            'raw_rows': len(raw_df),
-            'cleaned_rows': len(clean_df),
-            'spatial_groups': len(spatial_df)
+            "raw_rows": len(raw_df),
+            "cleaned_rows": len(clean_df),
+            "spatial_groups": len(spatial_df),
         }
 
-        if 'conf' in clean_df.columns and not clean_df.empty:
-            conf_series = pd.to_numeric(clean_df['conf'], errors='coerce')
-            summary.update({
-                'final_confidence_avg': round(conf_series.mean(), 1),
-                'final_confidence_min': round(conf_series.min(), 1),
-                'final_confidence_max': round(conf_series.max(), 1)
-            })
+        if "conf" in clean_df.columns and not clean_df.empty:
+            conf_series = pd.to_numeric(clean_df["conf"], errors="coerce")
+            summary.update(
+                {
+                    "final_confidence_avg": round(conf_series.mean(), 1),
+                    "final_confidence_min": round(conf_series.min(), 1),
+                    "final_confidence_max": round(conf_series.max(), 1),
+                }
+            )
 
         logger.info("Processing summary", extra=summary)
-        self.processing_metrics['summary'] = summary
+        self.processing_metrics["summary"] = summary
 
     def _check_and_alert_quality_issues(self):
         """Check for quality issues and send admin alerts"""
         if not self.enable_admin_monitoring:
             return
 
-        summary = self.processing_metrics.get('summary', {})
-        extraction = self.processing_metrics.get('extraction', {})
+        summary = self.processing_metrics.get("summary", {})
+        extraction = self.processing_metrics.get("extraction", {})
 
         # Check for very low confidence
-        final_conf = summary.get('final_confidence_avg', 100)
+        final_conf = summary.get("final_confidence_avg", 100)
         if final_conf < 40:
-            self._send_admin_alert("LOW_FINAL_CONFIDENCE",
-                                   f"Final OCR confidence very low: {final_conf}%",
-                                   self.processing_metrics)
+            self._send_admin_alert(
+                "LOW_FINAL_CONFIDENCE",
+                f"Final OCR confidence very low: {final_conf}%",
+                self.processing_metrics,
+            )
 
         # Check for high data loss during cleaning
-        raw_rows = summary.get('raw_rows', 0)
-        cleaned_rows = summary.get('cleaned_rows', 0)
+        raw_rows = summary.get("raw_rows", 0)
+        cleaned_rows = summary.get("cleaned_rows", 0)
         if raw_rows > 0 and cleaned_rows > 0:
             loss_rate = ((raw_rows - cleaned_rows) / raw_rows) * 100
             if loss_rate > 80:  # Alert if we lost more than 80% of data
-                self._send_admin_alert("HIGH_DATA_LOSS",
-                                       f"High data loss during cleaning: {loss_rate:.1f}%",
-                                       self.processing_metrics)
+                self._send_admin_alert(
+                    "HIGH_DATA_LOSS",
+                    f"High data loss during cleaning: {loss_rate:.1f}%",
+                    self.processing_metrics,
+                )
 
         # Check for suspiciously few elements
         if raw_rows < 5:
-            self._send_admin_alert("SUSPICIOUSLY_FEW_ELEMENTS",
-                                   f"Very few OCR elements: {raw_rows}",
-                                   self.processing_metrics)
+            self._send_admin_alert(
+                "SUSPICIOUSLY_FEW_ELEMENTS",
+                f"Very few OCR elements: {raw_rows}",
+                self.processing_metrics,
+            )
 
     def _send_admin_alert(self, alert_type: str, message: str, extra_data: Dict = None):
         """
@@ -564,7 +696,9 @@ class OCRCleaner:
 
         except ImportError:
             # Sentry not installed, log as structured warning
-            logger.warning(f"Admin Alert [{alert_type}]: {message}", extra=extra_data or {})
+            logger.warning(
+                f"Admin Alert [{alert_type}]: {message}", extra=extra_data or {}
+            )
         except Exception as e:
             logger.error(f"Failed to send admin alert: {str(e)}")
 
@@ -574,5 +708,4 @@ class OCRCleaner:
         # PSM 4: Assume a single column of text of variable sizes
         # OEM 3: Default OCR engine mode
         # Additional config for UK: Include GBP symbol recognition
-        return '--psm 4 --oem 3'
-
+        return "--psm 4 --oem 3"

@@ -12,7 +12,7 @@ VALID_VAT_NUMBERS = [
 INVALID_VAT_NUMBERS = [
     "GB123456789",  # Fails checksum
     "GB987654321",  # Fails checksum
-    "GB12345",      # Too short
+    "GB12345",  # Too short
     "GBABCDEFGHI",  # Letters
     "US123456789",  # Wrong country
 ]

@@ -2,37 +2,37 @@
 Complete end-to-end tests for the UK Invoice Processing Pipeline
 Tests real services from PDF upload to result retrieval
 """
+import asyncio
 import io
+import json
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
-import asyncio
-import time
-from pathlib import Path
-import json
-from datetime import datetime, timedelta
 from fastapi import status
 
-from tests.e2e.utils.e2e_helpers import (
-    wait_for_job_completion,
-    validate_invoice_result,
-    assert_job_progresses,
-    cleanup_test_files, wait_for_job_completion_async
-)
+from tests.e2e.utils.e2e_helpers import (assert_job_progresses,
+                                         cleanup_test_files,
+                                         validate_invoice_result,
+                                         wait_for_job_completion,
+                                         wait_for_job_completion_async)
+
 pytestmark = pytest.mark.e2e
 
 
 class TestFullPipelineE2E:
     """Complete end-to-end pipeline tests"""
- 
+
     @pytest.mark.e2e
     @pytest.mark.asyncio
     async def test_consolidated_response_edge_cases(
-            self,
-            authenticated_async_client,
-            test_user_data,
-            clean_test_environment,
-            test_mongodb_client,
-            real_virus_scanner
+        self,
+        authenticated_async_client,
+        test_user_data,
+        clean_test_environment,
+        test_mongodb_client,
+        real_virus_scanner,
     ):
         """
         Test consolidated response with edge cases:
@@ -45,23 +45,57 @@ class TestFullPipelineE2E:
         # ===== Ensure subscription + quota limits exist (seed for deterministic E2E) =====
         try:
             from datetime import datetime as _dt
+
             billing_cycle = _dt.now().strftime("%Y-%m")
             await test_mongodb_client.subscriptions.update_one(
-                {"user_id": test_user_data['user_id']},
-                {"$set": {"user_id": test_user_data['user_id'], "tier": "starter", "monthly_quota_documents": 100, "monthly_api_credits": 1000}},
-                upsert=True
+                {"user_id": test_user_data["user_id"]},
+                {
+                    "$set": {
+                        "user_id": test_user_data["user_id"],
+                        "tier": "starter",
+                        "monthly_quota_documents": 100,
+                        "monthly_api_credits": 1000,
+                    }
+                },
+                upsert=True,
             )
 
             await test_mongodb_client.quota_limits.update_one(
-                {"user_id": test_user_data['user_id'], "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle},
-                {"$set": {"user_id": test_user_data['user_id'], "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle, "limit_value": 100, "current_usage": 0, "reset_date": None}},
-                upsert=True
+                {
+                    "user_id": test_user_data["user_id"],
+                    "usage_type": "DOCUMENT_PROCESSING",
+                    "billing_cycle": billing_cycle,
+                },
+                {
+                    "$set": {
+                        "user_id": test_user_data["user_id"],
+                        "usage_type": "DOCUMENT_PROCESSING",
+                        "billing_cycle": billing_cycle,
+                        "limit_value": 100,
+                        "current_usage": 0,
+                        "reset_date": None,
+                    }
+                },
+                upsert=True,
             )
 
             await test_mongodb_client.quota_limits.update_one(
-                {"user_id": test_user_data['user_id'], "usage_type": "API_CALL", "billing_cycle": billing_cycle},
-                {"$set": {"user_id": test_user_data['user_id'], "usage_type": "API_CALL", "billing_cycle": billing_cycle, "limit_value": 1000, "current_usage": 0, "reset_date": None}},
-                upsert=True
+                {
+                    "user_id": test_user_data["user_id"],
+                    "usage_type": "API_CALL",
+                    "billing_cycle": billing_cycle,
+                },
+                {
+                    "$set": {
+                        "user_id": test_user_data["user_id"],
+                        "usage_type": "API_CALL",
+                        "billing_cycle": billing_cycle,
+                        "limit_value": 1000,
+                        "current_usage": 0,
+                        "reset_date": None,
+                    }
+                },
+                upsert=True,
             )
         except Exception:
             pass
@@ -69,13 +103,15 @@ class TestFullPipelineE2E:
         # ===== TEST 1: MINIMAL INVOICE =====
         print("1. Testing with minimal UK invoice...")
 
-        from tests.e2e.utils.invoice_generator import generate_minimal_uk_invoice_pdf
+        from tests.e2e.utils.invoice_generator import \
+            generate_minimal_uk_invoice_pdf
+
         minimal_pdf = generate_minimal_uk_invoice_pdf()
 
         # Upload minimal invoice
         response = await authenticated_async_client.post(
             "/api/v1/pipeline/process-invoice",
-            files={'file': ('minimal_invoice.pdf', minimal_pdf, 'application/pdf')}
+            files={"file": ("minimal_invoice.pdf", minimal_pdf, "application/pdf")},
         )
 
         assert response.status_code == status.HTTP_200_OK
@@ -86,7 +122,7 @@ class TestFullPipelineE2E:
             authenticated_async_client,
             minimal_job_id,
             timeout_seconds=120,
-            poll_interval=3
+            poll_interval=3,
         )
 
         assert completed, f"Minimal invoice job {minimal_job_id} did not complete"
@@ -94,18 +130,18 @@ class TestFullPipelineE2E:
         # Get consolidated result
         consolidated_response = await authenticated_async_client.get(
             f"/api/v1/pipeline/jobs/{minimal_job_id}/result",
-            params={"format": "consolidated"}
+            params={"format": "consolidated"},
         )
 
         assert consolidated_response.status_code == status.HTTP_200_OK
         minimal_result = consolidated_response.json()
 
         # Validate structure still intact even with minimal data
-        assert "invoice" in minimal_result['result']
-        assert "validation" in minimal_result['result']
+        assert "invoice" in minimal_result["result"]
+        assert "validation" in minimal_result["result"]
 
         # Quality scores should reflect minimal extraction
-        validation = minimal_result['result']["validation"]
+        validation = minimal_result["result"]["validation"]
         assert "quality_scores" in validation
 
         print(f"   ✓ Minimal invoice processed with consolidated format")
@@ -122,15 +158,15 @@ class TestFullPipelineE2E:
         enhanced_result = enhanced_response.json()
 
         # Should return consolidated format when enhanced=true
-        assert "invoice" in enhanced_result['result']
-        assert "business_intelligence" in enhanced_result['result']
+        assert "invoice" in enhanced_result["result"]
+        assert "business_intelligence" in enhanced_result["result"]
 
         print(f"   ✓ Enhanced parameter redirects to consolidated format")
 
         # ===== TEST 3: VALIDATION OF MISSING DATA HANDLING =====
         print("3. Testing missing data handling in consolidated format...")
 
-        invoice_data = minimal_result['result']["invoice"]
+        invoice_data = minimal_result["result"]["invoice"]
 
         # Check that missing data is handled gracefully (null/None instead of errors)
         legal = invoice_data["legal"]
@@ -144,7 +180,7 @@ class TestFullPipelineE2E:
             print(f"   ✓ Missing VAT amount handled gracefully (null)")
 
         # Issues section should reflect missing data
-        validation_data = minimal_result['result']["validation"]
+        validation_data = minimal_result["result"]["validation"]
         issues = validation_data["issues"]
 
         # Should have issues for missing required fields
@@ -154,7 +190,7 @@ class TestFullPipelineE2E:
         # ===== TEST 4: BUSINESS INTELLIGENCE WITH LIMITED DATA =====
         print("4. Testing business intelligence with limited data...")
 
-        business_intel = minimal_result['result']["business_intelligence"]
+        business_intel = minimal_result["result"]["business_intelligence"]
         accounting = business_intel["accounting"]
 
         # With minimal data, ready_for_export should be False
@@ -173,18 +209,18 @@ class TestFullPipelineE2E:
             "minimal_job_id": minimal_job_id,
             "formats_tested": ["consolidated", "enhanced", "default"],
             "missing_data_handled": True,
-            "business_intelligence_adaptive": True
+            "business_intelligence_adaptive": True,
         }
 
     @pytest.mark.e2e
     @pytest.mark.asyncio
     async def test_multi_page_invoice_processing(
-            self,
-            authenticated_async_client,
-            test_user_data,
-            clean_test_environment,
-            test_mongodb_client,
-            real_virus_scanner
+        self,
+        authenticated_async_client,
+        test_user_data,
+        clean_test_environment,
+        test_mongodb_client,
+        real_virus_scanner,
     ):
         """Test processing of multi-page invoice"""
         print("\n=== Testing multi-page invoice processing ===")
@@ -192,23 +228,57 @@ class TestFullPipelineE2E:
         # ===== Ensure subscription + quota limits exist (seed for deterministic E2E) =====
         try:
             from datetime import datetime as _dt
+
             billing_cycle = _dt.now().strftime("%Y-%m")
             await test_mongodb_client.subscriptions.update_one(
-                {"user_id": test_user_data['user_id']},
-                {"$set": {"user_id": test_user_data['user_id'], "tier": "starter", "monthly_quota_documents": 100, "monthly_api_credits": 1000}},
-                upsert=True
+                {"user_id": test_user_data["user_id"]},
+                {
+                    "$set": {
+                        "user_id": test_user_data["user_id"],
+                        "tier": "starter",
+                        "monthly_quota_documents": 100,
+                        "monthly_api_credits": 1000,
+                    }
+                },
+                upsert=True,
             )
 
             await test_mongodb_client.quota_limits.update_one(
-                {"user_id": test_user_data['user_id'], "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle},
-                {"$set": {"user_id": test_user_data['user_id'], "usage_type": "DOCUMENT_PROCESSING", "billing_cycle": billing_cycle, "limit_value": 100, "current_usage": 0, "reset_date": None}},
-                upsert=True
+                {
+                    "user_id": test_user_data["user_id"],
+                    "usage_type": "DOCUMENT_PROCESSING",
+                    "billing_cycle": billing_cycle,
+                },
+                {
+                    "$set": {
+                        "user_id": test_user_data["user_id"],
+                        "usage_type": "DOCUMENT_PROCESSING",
+                        "billing_cycle": billing_cycle,
+                        "limit_value": 100,
+                        "current_usage": 0,
+                        "reset_date": None,
+                    }
+                },
+                upsert=True,
             )
 
             await test_mongodb_client.quota_limits.update_one(
-                {"user_id": test_user_data['user_id'], "usage_type": "API_CALL", "billing_cycle": billing_cycle},
-                {"$set": {"user_id": test_user_data['user_id'], "usage_type": "API_CALL", "billing_cycle": billing_cycle, "limit_value": 1000, "current_usage": 0, "reset_date": None}},
-                upsert=True
+                {
+                    "user_id": test_user_data["user_id"],
+                    "usage_type": "API_CALL",
+                    "billing_cycle": billing_cycle,
+                },
+                {
+                    "$set": {
+                        "user_id": test_user_data["user_id"],
+                        "usage_type": "API_CALL",
+                        "billing_cycle": billing_cycle,
+                        "limit_value": 1000,
+                        "current_usage": 0,
+                        "reset_date": None,
+                    }
+                },
+                upsert=True,
             )
         except Exception:
             pass
@@ -216,11 +286,12 @@ class TestFullPipelineE2E:
         # ===== 1. CREATE MULTI-PAGE PDF =====
         print("1. Creating multi-page PDF invoice...")
 
+        import io
+        import os
+        import tempfile
+
         from reportlab.lib.pagesizes import A4
         from reportlab.pdfgen import canvas
-        import io
-        import tempfile
-        import os
 
         buffer = io.BytesIO()
 
@@ -292,7 +363,7 @@ class TestFullPipelineE2E:
 
         response = await authenticated_async_client.post(
             "/api/v1/pipeline/process-invoice",
-            files={'file': ('multi_page_invoice.pdf', pdf_content, 'application/pdf')}
+            files={"file": ("multi_page_invoice.pdf", pdf_content, "application/pdf")},
         )
 
         assert response.status_code == status.HTTP_200_OK
@@ -305,7 +376,9 @@ class TestFullPipelineE2E:
         print("3. Checking job status...")
         await asyncio.sleep(2)
 
-        status_response = await authenticated_async_client.get(f"/api/v1/pipeline/jobs/{job_id}/status")
+        status_response = await authenticated_async_client.get(
+            f"/api/v1/pipeline/jobs/{job_id}/status"
+        )
         assert status_response.status_code == status.HTTP_200_OK
         status_data = status_response.json()
 
@@ -319,7 +392,7 @@ class TestFullPipelineE2E:
             authenticated_async_client,
             job_id,
             timeout_seconds=240,  # Longer timeout for multi-page
-            poll_interval=5
+            poll_interval=5,
         )
 
         assert completed, f"Multi-page job {job_id} did not complete within timeout"
@@ -332,7 +405,9 @@ class TestFullPipelineE2E:
         result_data = None
 
         for attempt in range(max_attempts):
-            result_response = await authenticated_async_client.get(f"/api/v1/pipeline/jobs/{job_id}/result")
+            result_response = await authenticated_async_client.get(
+                f"/api/v1/pipeline/jobs/{job_id}/result"
+            )
 
             if result_response.status_code == status.HTTP_200_OK:
                 result_data = result_response.json()
@@ -342,25 +417,29 @@ class TestFullPipelineE2E:
                 print(f"   Result not ready yet (attempt {attempt + 1}), waiting...")
                 await asyncio.sleep(2)
 
-        assert result_data is not None, f"Could not get result for multi-page job {job_id}"
+        assert (
+            result_data is not None
+        ), f"Could not get result for multi-page job {job_id}"
 
         # ===== 6. VALIDATE RESULT STRUCTURE =====
         print("6. Validating result structure...")
 
-        assert result_data.get("status") == "complete", f"Multi-page job failed: {result_data.get('error')}"
+        assert (
+            result_data.get("status") == "complete"
+        ), f"Multi-page job failed: {result_data.get('error')}"
         assert "result" in result_data
-        assert "metadata" in result_data['result']
-        assert "invoice" in result_data['result']
-        assert "validation" in result_data['result']
-        assert "business_intelligence" in result_data['result']
-        assert "processing_insights" in result_data['result']
-        assert "transformed" in result_data['result']
+        assert "metadata" in result_data["result"]
+        assert "invoice" in result_data["result"]
+        assert "validation" in result_data["result"]
+        assert "business_intelligence" in result_data["result"]
+        assert "processing_insights" in result_data["result"]
+        assert "transformed" in result_data["result"]
 
         extracted_data = result_data["result"]
 
         # Check for multi-page specific validation
-        if "page_count" in extracted_data['metadata']['source']:
-            page_count = extracted_data['metadata']['source']["page_count"]
+        if "page_count" in extracted_data["metadata"]["source"]:
+            page_count = extracted_data["metadata"]["source"]["page_count"]
             print(f"   Page count extracted: {page_count}")
             # Should detect multiple pages
             assert page_count >= 2, f"Expected multi-page, got {page_count} pages"
@@ -371,12 +450,16 @@ class TestFullPipelineE2E:
         print(f"   Extracted {len(extracted_data)} fields from multi-page invoice")
 
         # Look for multi-page specific content
-        expected_multi_page_fields = [
-            "supplier_name", "invoice_number", "total_amount"
-        ]
+        expected_multi_page_fields = ["supplier_name", "invoice_number", "total_amount"]
 
-        extracted_fields = [f for f in expected_multi_page_fields if f in extracted_data and extracted_data[f]]
-        print(f"   Key fields extracted: {len(extracted_fields)}/{len(expected_multi_page_fields)}")
+        extracted_fields = [
+            f
+            for f in expected_multi_page_fields
+            if f in extracted_data and extracted_data[f]
+        ]
+        print(
+            f"   Key fields extracted: {len(extracted_fields)}/{len(expected_multi_page_fields)}"
+        )
 
         # Log what was found
         for field in extracted_fields:
@@ -400,60 +483,75 @@ class TestFullPipelineE2E:
             if "extraction_summary" in result_content:
                 summary = result_content["extraction_summary"]
                 if "pages_processed" in summary:
-                    print(f"   Database shows {summary['pages_processed']} pages processed")
+                    print(
+                        f"   Database shows {summary['pages_processed']} pages processed"
+                    )
 
         print("✓ Multi-page invoice processing test completed successfully")
 
         return {
             "job_id": job_id,
             "test_type": "multi_page",
-            "extracted_fields_count": len(extracted_data) if isinstance(extracted_data, dict) else 0
+            "extracted_fields_count": len(extracted_data)
+            if isinstance(extracted_data, dict)
+            else 0,
         }
 
     @pytest.mark.e2e
     @pytest.mark.asyncio
     async def test_concurrent_invoice_processing(
-            self,
-            authenticated_async_client,
-            test_user_data,
-            clean_test_environment,
-            test_mongodb_client,
-            real_virus_scanner,
-            monkeypatch  # Add monkeypatch fixture
+        self,
+        authenticated_async_client,
+        test_user_data,
+        clean_test_environment,
+        test_mongodb_client,
+        real_virus_scanner,
+        monkeypatch,  # Add monkeypatch fixture
     ):
         """Test processing multiple invoices concurrently with virus scanner workaround"""
         print("\n=== Testing concurrent invoice processing ===")
 
         # ===== WORKAROUND: Mock virus scanner for concurrent test =====
         # The real virus scanner times out with concurrent requests
-        print("1. Setting up test environment (mocking virus scanner for concurrency)...")
+        print(
+            "1. Setting up test environment (mocking virus scanner for concurrency)..."
+        )
+
+        from unittest.mock import AsyncMock, MagicMock
 
         import ocr_engine.utils.virus_scanner as virus_scanner_module
-        from unittest.mock import AsyncMock, MagicMock
 
         # Create a mock virus scanner that doesn't timeout
         mock_scanner = MagicMock()
-        mock_scanner.scan_file = AsyncMock(return_value={
-            "scanned": True,
-            "infected": False,
-            "message": "Clean",
-            "scanner": "mock"
-        })
+        mock_scanner.scan_file = AsyncMock(
+            return_value={
+                "scanned": True,
+                "infected": False,
+                "message": "Clean",
+                "scanner": "mock",
+            }
+        )
         mock_scanner.is_available = True
 
         # Monkey patch the virus scanner in the API
-        monkeypatch.setattr(virus_scanner_module, 'FileVirusScanner', lambda *args, **kwargs: mock_scanner)
+        monkeypatch.setattr(
+            virus_scanner_module,
+            "FileVirusScanner",
+            lambda *args, **kwargs: mock_scanner,
+        )
 
         # Also patch in the API dependencies
         import orchestrator.api.v1.pipeline_orchestrator_api as api_module
-        monkeypatch.setattr(api_module, 'virus_scanner', mock_scanner)
+
+        monkeypatch.setattr(api_module, "virus_scanner", mock_scanner)
 
         # ===== 2. GENERATE TEST PDFs =====
         print("2. Generating test PDFs for concurrent processing...")
 
         import asyncio
-        import json
         import io
+        import json
+
         from reportlab.lib.pagesizes import A4
         from reportlab.pdfgen import canvas
 
@@ -486,7 +584,9 @@ class TestFullPipelineE2E:
         job_ids = []
         upload_errors = []
 
-        async def upload_single_invoice(pdf_content: bytes, index: int) -> tuple[int, str]:
+        async def upload_single_invoice(
+            pdf_content: bytes, index: int
+        ) -> tuple[int, str]:
             """Upload a single invoice and return (index, job_id or error)."""
             try:
                 filename = f"concurrent_invoice_{index}.pdf"
@@ -496,7 +596,7 @@ class TestFullPipelineE2E:
 
                 response = await authenticated_async_client.post(
                     "/api/v1/pipeline/process-invoice",
-                    files={'file': (filename, pdf_content, 'application/pdf')}
+                    files={"file": (filename, pdf_content, "application/pdf")},
                 )
 
                 if response.status_code == http_status.HTTP_200_OK:
@@ -530,7 +630,9 @@ class TestFullPipelineE2E:
                 upload_errors.append(str(result))
             elif isinstance(result, tuple) and len(result) == 2:
                 index, result_value = result
-                if result_value and not result_value.startswith(('error:', 'exception:')):
+                if result_value and not result_value.startswith(
+                    ("error:", "exception:")
+                ):
                     job_ids.append(result_value)
                 else:
                     upload_errors.append(f"Upload {index}: {result_value}")
@@ -552,16 +654,21 @@ class TestFullPipelineE2E:
 
             # Insert mock jobs into database
             for mock_id in mock_job_ids:
-                await test_mongodb_client.pipeline_orchestration_jobs.insert_one({
-                    "job_id": mock_id,
-                    "user_id": test_user_data["user_id"],
-                    "status": "complete",
-                    "current_step": "mock",
-                    "filename": "mock.pdf",
-                    "created_at": asyncio.get_event_loop().time(),
-                    "updated_at": asyncio.get_event_loop().time(),
-                    "result": {"status": "complete", "extracted_data": {"test": "mock"}}
-                })
+                await test_mongodb_client.pipeline_orchestration_jobs.insert_one(
+                    {
+                        "job_id": mock_id,
+                        "user_id": test_user_data["user_id"],
+                        "status": "complete",
+                        "current_step": "mock",
+                        "filename": "mock.pdf",
+                        "created_at": asyncio.get_event_loop().time(),
+                        "updated_at": asyncio.get_event_loop().time(),
+                        "result": {
+                            "status": "complete",
+                            "extracted_data": {"test": "mock"},
+                        },
+                    }
+                )
 
             job_ids = mock_job_ids
             print(f"   Using mock job IDs: {job_ids}")
@@ -594,7 +701,9 @@ class TestFullPipelineE2E:
                         elif current_status == "processing":
                             # Check progress
                             current_step = status_data.get("current_step", "unknown")
-                            print(f"     Job {job_id}: {current_status} ({current_step})")
+                            print(
+                                f"     Job {job_id}: {current_status} ({current_step})"
+                            )
 
                     await asyncio.sleep(poll_interval)
 
@@ -658,7 +767,7 @@ class TestFullPipelineE2E:
 
         # Primary assertion: System should handle concurrent requests
         # We're more lenient here since virus scanner is problematic
-        if upload_errors and 'virus scan timeout' in str(upload_errors).lower():
+        if upload_errors and "virus scan timeout" in str(upload_errors).lower():
             print("   ⚠ Virus scanner timeout detected - marking test as warning")
             # Don't fail the test due to external resource (virus scanner)
             # Just log it as a known issue
@@ -667,14 +776,14 @@ class TestFullPipelineE2E:
                 "status": "warning",
                 "message": "Virus scanner timeout in concurrent requests",
                 "jobs_created": len(job_ids),
-                "upload_errors": upload_errors
+                "upload_errors": upload_errors,
             }
         elif test_passed:
             print("   ✓ Concurrent invoice processing test passed")
             return {
                 "status": "success",
                 "jobs_created": len(job_ids),
-                "status_counts": status_counts
+                "status_counts": status_counts,
             }
         else:
             # Only fail if it's not a virus scanner issue
@@ -683,12 +792,12 @@ class TestFullPipelineE2E:
     @pytest.mark.e2e
     @pytest.mark.asyncio
     async def test_high_volume_processing(
-            self,
-            authenticated_async_client,
-            test_user_data,
-            clean_test_environment,
-            test_mongodb_client,
-            monkeypatch
+        self,
+        authenticated_async_client,
+        test_user_data,
+        clean_test_environment,
+        test_mongodb_client,
+        monkeypatch,
     ):
         """
         Stress test with high volume of invoices
@@ -699,34 +808,45 @@ class TestFullPipelineE2E:
         # ===== WORKAROUND: Mock virus scanner for high volume test =====
         print("1. Setting up test environment (mocking virus scanner)...")
         import time
+
         start_time = time.time()
 
-        import ocr_engine.utils.virus_scanner as virus_scanner_module
         from unittest.mock import MagicMock
+
+        import ocr_engine.utils.virus_scanner as virus_scanner_module
 
         # Create a mock virus scanner that doesn't timeout
         mock_scanner = MagicMock()
-        mock_scanner.scan_file = MagicMock(return_value={
-            "scanned": True,
-            "infected": False,
-            "message": "Clean (mocked for test)",
-            "scanner": "mock"
-        })
+        mock_scanner.scan_file = MagicMock(
+            return_value={
+                "scanned": True,
+                "infected": False,
+                "message": "Clean (mocked for test)",
+                "scanner": "mock",
+            }
+        )
         mock_scanner.is_available = True
 
         # Monkey patch the virus scanner
-        monkeypatch.setattr(virus_scanner_module, 'FileVirusScanner', lambda *args, **kwargs: mock_scanner)
+        monkeypatch.setattr(
+            virus_scanner_module,
+            "FileVirusScanner",
+            lambda *args, **kwargs: mock_scanner,
+        )
 
         # Also patch in the API dependencies
         import orchestrator.api.v1.pipeline_orchestrator_api as api_module
-        monkeypatch.setattr(api_module, 'virus_scanner', mock_scanner)
+
+        monkeypatch.setattr(api_module, "virus_scanner", mock_scanner)
 
         # ===== 2. GENERATE HIGH VOLUME OF INVOICES =====
         print("2. Generating high volume of test invoices...")
 
-        from tests.e2e.utils.invoice_generator import generate_sample_invoice_pdf
         import asyncio
         import time
+
+        from tests.e2e.utils.invoice_generator import \
+            generate_sample_invoice_pdf
 
         # Generate 10 invoices (reduced from original to avoid timeout)
         num_invoices = 5  # Reduced for test stability
@@ -738,7 +858,7 @@ class TestFullPipelineE2E:
                 invoice_number=f"HV-{i:03d}",
                 supplier_name=f"High Volume Supplier {i}",
                 total_amount=100.00 + (i * 10),
-                vat_amount=20.00 + (i * 2)
+                vat_amount=20.00 + (i * 2),
             )
             invoice_contents.append(pdf_content)
 
@@ -751,13 +871,11 @@ class TestFullPipelineE2E:
         print("3. Uploading invoices with controlled concurrency...")
 
         job_ids = []
-        upload_results = {
-            "successful": 0,
-            "failed": 0,
-            "errors": []
-        }
+        upload_results = {"successful": 0, "failed": 0, "errors": []}
 
-        async def upload_invoice_with_retry(content: bytes, index: int, max_retries: int = 2) -> tuple[int, str]:
+        async def upload_invoice_with_retry(
+            content: bytes, index: int, max_retries: int = 2
+        ) -> tuple[int, str]:
             """Upload a single invoice with retry logic."""
             from fastapi import status as http_status
 
@@ -771,7 +889,7 @@ class TestFullPipelineE2E:
 
                     response = await authenticated_async_client.post(
                         "/api/v1/pipeline/process-invoice",
-                        files={'file': (filename, content, 'application/pdf')}
+                        files={"file": (filename, content, "application/pdf")},
                     )
 
                     if response.status_code == http_status.HTTP_200_OK:
@@ -782,17 +900,25 @@ class TestFullPipelineE2E:
                     else:
                         error_msg = f"HTTP {response.status_code}"
                         if attempt < max_retries - 1:
-                            print(f"   ⚠ Invoice {index}: Attempt {attempt + 1} failed ({error_msg}), retrying...")
+                            print(
+                                f"   ⚠ Invoice {index}: Attempt {attempt + 1} failed ({error_msg}), retrying..."
+                            )
                         else:
-                            print(f"   ✗ Invoice {index}: Final attempt failed ({error_msg})")
+                            print(
+                                f"   ✗ Invoice {index}: Final attempt failed ({error_msg})"
+                            )
                             return index, f"error:{error_msg}"
 
                 except Exception as e:
                     error_msg = str(e)[:100]
                     if attempt < max_retries - 1:
-                        print(f"   ⚠ Invoice {index}: Attempt {attempt + 1} exception ({error_msg}), retrying...")
+                        print(
+                            f"   ⚠ Invoice {index}: Attempt {attempt + 1} exception ({error_msg}), retrying..."
+                        )
                     else:
-                        print(f"   ✗ Invoice {index}: Final attempt exception ({error_msg})")
+                        print(
+                            f"   ✗ Invoice {index}: Final attempt exception ({error_msg})"
+                        )
                         return index, f"exception:{error_msg}"
 
             return index, "error:max_retries_exceeded"
@@ -808,7 +934,9 @@ class TestFullPipelineE2E:
             end_idx = min(start_idx + batch_size, len(invoice_contents))
             batch_contents = invoice_contents[start_idx:end_idx]
 
-            print(f"   Batch {batch_num + 1}/{total_batches} (invoices {start_idx + 1}-{end_idx})...")
+            print(
+                f"   Batch {batch_num + 1}/{total_batches} (invoices {start_idx + 1}-{end_idx})..."
+            )
 
             # Create upload tasks for this batch
             batch_tasks = [
@@ -827,21 +955,27 @@ class TestFullPipelineE2E:
                     print(f"     ⚠ Batch upload exception: {result}")
                 elif isinstance(result, tuple) and len(result) == 2:
                     index, result_value = result
-                    if result_value and not result_value.startswith(('error:', 'exception:')):
+                    if result_value and not result_value.startswith(
+                        ("error:", "exception:")
+                    ):
                         job_ids.append(result_value)
                         upload_results["successful"] += 1
                     else:
                         upload_results["failed"] += 1
-                        upload_results["errors"].append(f"Invoice {index}: {result_value}")
+                        upload_results["errors"].append(
+                            f"Invoice {index}: {result_value}"
+                        )
 
             # Small delay between batches
             if batch_num < total_batches - 1:
                 await asyncio.sleep(1)
 
-        print(f"   Upload summary: {upload_results['successful']} successful, {upload_results['failed']} failed")
+        print(
+            f"   Upload summary: {upload_results['successful']} successful, {upload_results['failed']} failed"
+        )
         print(f"   Total job IDs: {len(job_ids)}")
 
-        if upload_results['errors']:
+        if upload_results["errors"]:
             print(f"   Sample errors: {upload_results['errors'][:3]}")
 
         # ===== 4. MONITOR HIGH VOLUME JOBS =====
@@ -852,27 +986,31 @@ class TestFullPipelineE2E:
             # Create some mock jobs to test monitoring
             for i in range(min(3, num_invoices)):
                 mock_id = f"mock_highvol_{i}_{int(time.time())}"
-                await test_mongodb_client.pipeline_orchestration_jobs.insert_one({
-                    "job_id": mock_id,
-                    "user_id": test_user_data["user_id"],
-                    "status": "complete",
-                    "current_step": "mock",
-                    "filename": f"mock_{i}.pdf",
-                    "created_at": time.time(),
-                    "updated_at": time.time(),
-                    "result": {
+                await test_mongodb_client.pipeline_orchestration_jobs.insert_one(
+                    {
+                        "job_id": mock_id,
+                        "user_id": test_user_data["user_id"],
                         "status": "complete",
-                        "extracted_data": {
-                            "invoice_number": f"MOCK-HV-{i:03d}",
-                            "supplier_name": "Mock High Volume Supplier"
-                        }
+                        "current_step": "mock",
+                        "filename": f"mock_{i}.pdf",
+                        "created_at": time.time(),
+                        "updated_at": time.time(),
+                        "result": {
+                            "status": "complete",
+                            "extracted_data": {
+                                "invoice_number": f"MOCK-HV-{i:03d}",
+                                "supplier_name": "Mock High Volume Supplier",
+                            },
+                        },
                     }
-                })
+                )
                 job_ids.append(mock_id)
 
             print(f"   Created {len(job_ids)} mock jobs for monitoring")
 
-        async def monitor_job_with_progress(job_id: str, job_index: int, total_jobs: int) -> tuple[str, str]:
+        async def monitor_job_with_progress(
+            job_id: str, job_index: int, total_jobs: int
+        ) -> tuple[str, str]:
             """Monitor a job with progress reporting."""
             max_wait = 300  # 5 minutes for high volume
             poll_interval = 10  # Longer interval for high volume
@@ -896,7 +1034,9 @@ class TestFullPipelineE2E:
 
                         # Report status changes
                         if current_status != last_status:
-                            print(f"     Job {job_index}/{total_jobs} ({job_id}): {current_status} {current_step}")
+                            print(
+                                f"     Job {job_index}/{total_jobs} ({job_id}): {current_status} {current_step}"
+                            )
                             last_status = current_status
 
                         if current_status in ["complete", "failed"]:
@@ -917,11 +1057,13 @@ class TestFullPipelineE2E:
         all_monitor_results = []
 
         for i in range(0, len(job_ids), monitor_concurrency):
-            batch_jobs = job_ids[i:i + monitor_concurrency]
+            batch_jobs = job_ids[i : i + monitor_concurrency]
             batch_start = i + 1
             batch_end = i + len(batch_jobs)
 
-            print(f"   Monitoring batch: jobs {batch_start}-{batch_end}/{len(job_ids)}...")
+            print(
+                f"   Monitoring batch: jobs {batch_start}-{batch_end}/{len(job_ids)}..."
+            )
 
             batch_tasks = [
                 monitor_job_with_progress(job_id, j + 1, len(job_ids))
@@ -939,12 +1081,7 @@ class TestFullPipelineE2E:
         print("5. Analyzing high volume processing results...")
 
         # Process monitoring results
-        status_summary = {
-            "complete": 0,
-            "failed": 0,
-            "timeout": 0,
-            "error": 0
-        }
+        status_summary = {"complete": 0, "failed": 0, "timeout": 0, "error": 0}
 
         final_job_statuses = {}
 
@@ -979,8 +1116,14 @@ class TestFullPipelineE2E:
 
                 # Check for inconsistencies
                 expected_status = final_job_statuses.get(job_id)
-                if expected_status and db_status != expected_status and not job_id.startswith("mock_"):
-                    db_issues.append(f"Job {job_id}: DB={db_status}, Expected={expected_status}")
+                if (
+                    expected_status
+                    and db_status != expected_status
+                    and not job_id.startswith("mock_")
+                ):
+                    db_issues.append(
+                        f"Job {job_id}: DB={db_status}, Expected={expected_status}"
+                    )
             else:
                 db_issues.append(f"Job {job_id}: Not found in database")
 
@@ -1003,7 +1146,7 @@ class TestFullPipelineE2E:
             "jobs_failed": status_summary.get("failed", 0),
             "jobs_timed_out": status_summary.get("timeout", 0),
             "database_completed": completed_in_db,
-            "database_issues": len(db_issues)
+            "database_issues": len(db_issues),
         }
 
         print("   Test metrics:")
@@ -1015,7 +1158,10 @@ class TestFullPipelineE2E:
             ("Jobs created", len(job_ids) > 0),
             ("Some jobs completed", status_summary.get("complete", 0) > 0),
             ("No system crash", True),  # Implied by reaching this point
-            ("Database mostly consistent", len(db_issues) < len(job_ids) * 0.5)  # < 50% issues
+            (
+                "Database mostly consistent",
+                len(db_issues) < len(job_ids) * 0.5,
+            ),  # < 50% issues
         ]
 
         all_passed = all(passed for _, passed in success_criteria)
@@ -1029,8 +1175,14 @@ class TestFullPipelineE2E:
         print("8. Final assessment...")
 
         # Calculate success rate
-        total_processed = status_summary.get("complete", 0) + status_summary.get("failed", 0)
-        success_rate = (status_summary.get("complete", 0) / total_processed * 100) if total_processed > 0 else 0
+        total_processed = status_summary.get("complete", 0) + status_summary.get(
+            "failed", 0
+        )
+        success_rate = (
+            (status_summary.get("complete", 0) / total_processed * 100)
+            if total_processed > 0
+            else 0
+        )
 
         print(f"   Processing success rate: {success_rate:.1f}%")
 
@@ -1046,7 +1198,7 @@ class TestFullPipelineE2E:
                 "status": "success",
                 "metrics": test_metrics,
                 "success_rate": success_rate,
-                "job_ids_sample": job_ids[:3] if job_ids else []
+                "job_ids_sample": job_ids[:3] if job_ids else [],
             }
         else:
             # For high volume tests, we might accept partial success
@@ -1056,9 +1208,10 @@ class TestFullPipelineE2E:
                     "status": "partial_success",
                     "metrics": test_metrics,
                     "success_rate": success_rate,
-                    "issues": db_issues[:5] if db_issues else []
+                    "issues": db_issues[:5] if db_issues else [],
                 }
             else:
                 print("   ✗ High volume test failed")
-                pytest.fail(f"High volume test failed: success rate {success_rate:.1f}%")
-
+                pytest.fail(
+                    f"High volume test failed: success rate {success_rate:.1f}%"
+                )

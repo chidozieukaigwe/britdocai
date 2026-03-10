@@ -1,22 +1,24 @@
 # services/database.py
-import logging
-import uuid
-from typing import Dict, Any, Optional
-from datetime import datetime, timezone
 import inspect
+import logging
 import os
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
 
 try:
     from datetime import UTC
 except ImportError:
     # Python < 3.11 compatibility
     UTC = timezone.utc
-from bson import ObjectId
-from ocr_engine.config.infrastructure.registry import infrastructure_registry
-from ocr_engine.config.infrastructure.cloud_paths import CloudPathService
 import sentry_sdk
+from bson import ObjectId
+
+from ocr_engine.config.infrastructure.cloud_paths import CloudPathService
+from ocr_engine.config.infrastructure.registry import infrastructure_registry
 
 logger = logging.getLogger("services.database")
+
 
 class DatabaseService:
     """MongoDB business logic service - NO connection management"""
@@ -45,7 +47,9 @@ class DatabaseService:
         self.billing_invoices = self.database.billing_invoices
         self.zone_configs = self.database.zone_configs
         self.pipeline_orchestration_jobs = self.database.pipeline_orchestration_jobs
-        self.pipeline_orchestration_job_artifacts = self.database.pipeline_orchestration_job_artifacts
+        self.pipeline_orchestration_job_artifacts = (
+            self.database.pipeline_orchestration_job_artifacts
+        )
         self.tagging_configs = self.database.tagging_configs
         self.review_manager = self.database.review_manager
         self.document_registry = self.database.document_registry
@@ -54,7 +58,7 @@ class DatabaseService:
 
         # Expose underlying client for integration tests and transaction checks
         # Motor/PyMongo expose the client differently; provide a simple alias.
-        self.client = getattr(self.database, 'client', None)
+        self.client = getattr(self.database, "client", None)
 
         # Strict Motor sanity checks: ensure core collections expose async methods as expected
         # Fail fast to catch incorrect DB driver/config early (short-term enforcement)
@@ -72,19 +76,17 @@ class DatabaseService:
     async def save_document_metadata(self, document_data: Dict[str, Any]) -> str:
         """Save document metadata - BUSINESS LOGIC"""
         try:
-            if 'document_id' not in document_data:
-                document_data['document_id'] = str(ObjectId())
+            if "document_id" not in document_data:
+                document_data["document_id"] = str(ObjectId())
 
             now = datetime.now(UTC)
-            document_data.update({
-                'created_at': now,
-                'updated_at': now,
-                'status': 'uploaded'
-            })
+            document_data.update(
+                {"created_at": now, "updated_at": now, "status": "uploaded"}
+            )
 
             result = await self.documents.insert_one(document_data)
             logger.info(f"Document saved with ID: {document_data['document_id']}")
-            return document_data['document_id']
+            return document_data["document_id"]
 
         except Exception as e:
             sentry_sdk.capture_exception(e)
@@ -101,21 +103,18 @@ class DatabaseService:
             logger.error(f"Failed to get document {document_id}: {str(e)}")
             raise
 
-    async def update_document_status(self, document_id: str, status: str,
-                                     metadata: Optional[Dict] = None) -> bool:
+    async def update_document_status(
+        self, document_id: str, status: str, metadata: Optional[Dict] = None
+    ) -> bool:
         """Update document status - BUSINESS LOGIC"""
         try:
-            update_data = {
-                'status': status,
-                'updated_at': datetime.now(UTC)
-            }
+            update_data = {"status": status, "updated_at": datetime.now(UTC)}
 
             if metadata:
                 update_data.update(metadata)
 
             result = await self.documents.update_one(
-                {"document_id": document_id},
-                {"$set": update_data}
+                {"document_id": document_id}, {"$set": update_data}
             )
 
             success = result.modified_count > 0
@@ -134,23 +133,20 @@ class DatabaseService:
     async def save_ocr_result(self, ocr_data: Dict[str, Any]) -> str:
         """Save OCR processing result - BUSINESS LOGIC"""
         try:
-            if 'document_id' not in ocr_data:
+            if "document_id" not in ocr_data:
                 raise ValueError("OCR result must have document_id")
 
             now = datetime.now(UTC)
-            ocr_data.update({
-                'created_at': now,
-                'updated_at': now
-            })
+            ocr_data.update({"created_at": now, "updated_at": now})
 
             result = await self.ocr_results.update_one(
-                {"document_id": ocr_data['document_id']},
+                {"document_id": ocr_data["document_id"]},
                 {"$set": ocr_data},
-                upsert=True
+                upsert=True,
             )
 
             logger.info(f"OCR result saved for document: {ocr_data['document_id']}")
-            return ocr_data['document_id']
+            return ocr_data["document_id"]
 
         except Exception as e:
             sentry_sdk.capture_exception(e)
@@ -162,20 +158,22 @@ class DatabaseService:
     async def create_user(self, user_data: Dict[str, Any]) -> str:
         """Create new user - BUSINESS LOGIC"""
         try:
-            if 'user_id' not in user_data:
-                user_data['user_id'] = str(ObjectId())
+            if "user_id" not in user_data:
+                user_data["user_id"] = str(ObjectId())
 
             now = datetime.now(UTC)
-            user_data.update({
-                'created_at': now,
-                'updated_at': now,
-                'is_active': True,
-                'plan': user_data.get('plan', 'free')
-            })
+            user_data.update(
+                {
+                    "created_at": now,
+                    "updated_at": now,
+                    "is_active": True,
+                    "plan": user_data.get("plan", "free"),
+                }
+            )
 
             result = await self.users.insert_one(user_data)
             logger.info(f"User created with ID: {user_data['user_id']}")
-            return user_data['user_id']
+            return user_data["user_id"]
 
         except Exception as e:
             sentry_sdk.capture_exception(e)
@@ -185,9 +183,7 @@ class DatabaseService:
     async def get_user_by_api_key(self, api_key: str) -> Optional[Dict[str, Any]]:
         """Get user by API key - BUSINESS LOGIC"""
         try:
-            user = await self.users.find_one(
-                {"api_key": api_key, "is_active": True}
-            )
+            user = await self.users.find_one({"api_key": api_key, "is_active": True})
             return self._convert_objectid(user) if user is not None else None
         except Exception as e:
             sentry_sdk.capture_exception(e)
@@ -199,10 +195,7 @@ class DatabaseService:
     async def log_audit_event(self, event_data: Dict[str, Any]):
         """Log audit event - BUSINESS LOGIC"""
         try:
-            event_data.update({
-                'timestamp': datetime.now(UTC),
-                'id': str(ObjectId())
-            })
+            event_data.update({"timestamp": datetime.now(UTC), "id": str(ObjectId())})
 
             await self.audit_logs.insert_one(event_data)
             logger.debug(f"Audit event logged: {event_data.get('action')}")
@@ -217,8 +210,8 @@ class DatabaseService:
     def _convert_objectid(self, document: Dict) -> Dict:
         """Convert ObjectId to string - UTILITY"""
         # Avoid truthiness evaluation on DB-returned objects; compare explicitly to None
-        if document is not None and '_id' in document:
-            document['_id'] = str(document['_id'])
+        if document is not None and "_id" in document:
+            document["_id"] = str(document["_id"])
         return document
 
     # ============ BUSINESS HEALTH CHECK ============
@@ -230,11 +223,13 @@ class DatabaseService:
             test_doc_id = "health_check_" + str(ObjectId())
 
             # Test insert
-            await self.documents.insert_one({
-                "document_id": test_doc_id,
-                "status": "health_check",
-                "created_at": datetime.now(UTC)
-            })
+            await self.documents.insert_one(
+                {
+                    "document_id": test_doc_id,
+                    "status": "health_check",
+                    "created_at": datetime.now(UTC),
+                }
+            )
 
             # Test read
             doc = await self.documents.find_one({"document_id": test_doc_id})
@@ -242,7 +237,7 @@ class DatabaseService:
             # Test update
             await self.documents.update_one(
                 {"document_id": test_doc_id},
-                {"$set": {"status": "health_check_complete"}}
+                {"$set": {"status": "health_check_complete"}},
             )
 
             # Cleanup
@@ -251,7 +246,7 @@ class DatabaseService:
             return {
                 "healthy": True,
                 "message": "Database business operations healthy",
-                "operations_tested": ["insert", "read", "update", "delete"]
+                "operations_tested": ["insert", "read", "update", "delete"],
             }
 
         except Exception as e:
@@ -259,7 +254,7 @@ class DatabaseService:
             return {
                 "healthy": False,
                 "message": f"Database business operations failed: {str(e)}",
-                "error": str(e)
+                "error": str(e),
             }
 
     async def save_document_with_paths(self, document_data: Dict[str, Any]) -> str:
@@ -267,8 +262,8 @@ class DatabaseService:
 
         path_service = CloudPathService()
 
-        document_id = document_data.get('document_id', str(uuid.uuid4()))
-        user_id = document_data.get('user_id')
+        document_id = document_data.get("document_id", str(uuid.uuid4()))
+        user_id = document_data.get("user_id")
 
         if not user_id:
             raise ValueError("user_id is required")
@@ -277,24 +272,26 @@ class DatabaseService:
         s3_uri = path_service.generate_s3_uri(
             "raw_documents",
             uuid=document_id,
-            filename=document_data.get('original_filename', 'document.pdf'),
-            user_id=user_id
+            filename=document_data.get("original_filename", "document.pdf"),
+            user_id=user_id,
         )
 
         # Add path information to document
-        document_data.update({
-            'document_id': document_id,
-            'cloud_paths': {
-                's3_uri': s3_uri,
-                'bucket': path_service.bucket,
-                'object_key': path_service.parse_s3_uri(s3_uri)[1],
-                'presigned_url': path_service.generate_presigned_url(
-                    path_service.parse_s3_uri(s3_uri)[1]
-                )
-            },
-            'storage_provider': 's3',
-            'created_at': datetime.now(timezone.utc)
-        })
+        document_data.update(
+            {
+                "document_id": document_id,
+                "cloud_paths": {
+                    "s3_uri": s3_uri,
+                    "bucket": path_service.bucket,
+                    "object_key": path_service.parse_s3_uri(s3_uri)[1],
+                    "presigned_url": path_service.generate_presigned_url(
+                        path_service.parse_s3_uri(s3_uri)[1]
+                    ),
+                },
+                "storage_provider": "s3",
+                "created_at": datetime.now(timezone.utc),
+            }
+        )
 
         # Save to database
         result = await self.documents.insert_one(document_data)
@@ -304,11 +301,11 @@ class DatabaseService:
         """Get cloud paths for a document"""
         document = await self.documents.find_one(
             {"document_id": document_id},
-            {"cloud_paths": 1, "original_filename": 1, "user_id": 1}
+            {"cloud_paths": 1, "original_filename": 1, "user_id": 1},
         )
 
-        if document is not None and 'cloud_paths' in document:
-            return document['cloud_paths']
+        if document is not None and "cloud_paths" in document:
+            return document["cloud_paths"]
         return None
 
     def _ensure_async_collections(self, strict: bool = False):
@@ -319,30 +316,46 @@ class DatabaseService:
         short-term stability and avoids mixed sync/async behavior.
         """
         core_collections = [
-            'documents', 'users', 'quota_limits', 'subscriptions', 'billing_invoices'
+            "documents",
+            "users",
+            "quota_limits",
+            "subscriptions",
+            "billing_invoices",
         ]
 
         optional_collections = [
-            'ocr_results', 'audit_logs', 'pdf_jobs', 'ocr_cleaning_jobs',
-            'refresh_tokens', 'email_verification_tokens', 'password_reset_tokens',
-            'token_blacklist', 'usage_records'
+            "ocr_results",
+            "audit_logs",
+            "pdf_jobs",
+            "ocr_cleaning_jobs",
+            "refresh_tokens",
+            "email_verification_tokens",
+            "password_reset_tokens",
+            "token_blacklist",
+            "usage_records",
         ]
 
         for name in core_collections + optional_collections:
             col = getattr(self, name, None)
             if col is None:
-                logger.warning(f"Expected collection '{name}' not present on database object")
+                logger.warning(
+                    f"Expected collection '{name}' not present on database object"
+                )
                 if strict and name in core_collections:
-                    raise RuntimeError(f"Core collection '{name}' missing on database object")
+                    raise RuntimeError(
+                        f"Core collection '{name}' missing on database object"
+                    )
                 continue
 
-            insert_one = getattr(col, 'insert_one', None)
-            find_one = getattr(col, 'find_one', None)
+            insert_one = getattr(col, "insert_one", None)
+            find_one = getattr(col, "find_one", None)
 
             if insert_one is None or find_one is None:
                 logger.warning(f"Collection '{name}' is missing expected methods")
                 if strict and name in core_collections:
-                    raise RuntimeError(f"Core collection '{name}' missing expected methods")
+                    raise RuntimeError(
+                        f"Core collection '{name}' missing expected methods"
+                    )
                 continue
 
             # Heuristic: prefer Motor (async) driver detection by module name to avoid
@@ -350,17 +363,21 @@ class DatabaseService:
             # may not correctly identify. If the collection implementation comes from
             # Motor, assume async behavior; otherwise warn (or raise in strict mode).
             try:
-                col_module = getattr(type(col), '__module__', '') or ''
-                if 'motor' in col_module.lower():
+                col_module = getattr(type(col), "__module__", "") or ""
+                if "motor" in col_module.lower():
                     # Motor async driver detected; assume methods are awaitable
                     continue
                 else:
-                    msg = (f"Collection '{name}'.insert_one does not appear to be an async coroutine. "
-                           "This service expects Motor (async) driver for short-term enforcement.")
+                    msg = (
+                        f"Collection '{name}'.insert_one does not appear to be an async coroutine. "
+                        "This service expects Motor (async) driver for short-term enforcement."
+                    )
                     if strict and name in core_collections:
                         raise RuntimeError(msg)
                     logger.warning(msg)
             except Exception:
                 if strict and name in core_collections:
                     raise
-                logger.debug(f"Could not determine async driver for collection '{name}'")
+                logger.debug(
+                    f"Could not determine async driver for collection '{name}'"
+                )

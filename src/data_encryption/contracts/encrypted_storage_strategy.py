@@ -1,9 +1,12 @@
+import logging
 from abc import ABC
 from pathlib import Path
-import logging
-from data_encryption.services.document_encryption_service import get_encryption_service
+
+from data_encryption.services.document_encryption_service import \
+    get_encryption_service
 
 logger = logging.getLogger("data_encryption.encrypted_storage_strategy")
+
 
 class EncryptedStorageStrategy(ABC):
     """
@@ -29,7 +32,7 @@ class EncryptedStorageStrategy(ABC):
         # They handle the actual storage mechanism
         raise NotImplementedError
 
-    def _retrieve_and_decrypt(self, source_path: str, destination_path: Path ) -> Path:
+    def _retrieve_and_decrypt(self, source_path: str, destination_path: Path) -> Path:
         """
         Retrieve encrypted file and decrypt to destination.
 

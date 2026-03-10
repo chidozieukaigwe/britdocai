@@ -668,11 +668,11 @@ import { getAccessToken } from './jwt';
 export function withAuth(Component: React.ComponentType) {
   return function ProtectedComponent() {
     const token = getAccessToken();
-    
+
     if (!token) {
       redirect('/auth/login');
     }
-    
+
     return <Component />;
   };
 }
@@ -793,7 +793,7 @@ npm run dev
 
 ### ✅ **Use Separate Repository**
 
-**Why:** 
+**Why:**
 - Your backend API is well-designed and production-ready
 - Clear REST API contract enables independent frontend development
 - Separate repos allow different deployment strategies
@@ -818,5 +818,3 @@ Embedded frontend in backend - this couples deployments and wastes server resour
 5. Implement invoice upload and processing flow
 6. Deploy to Vercel for frontend, keep backend separate
 7. Monitor and iterate based on user feedback
-
-

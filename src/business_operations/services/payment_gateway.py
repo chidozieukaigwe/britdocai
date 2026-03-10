@@ -1,6 +1,7 @@
-from typing import Dict, Any, TypedDict, Optional, Protocol, runtime_checkable
 import logging
 import os
+from typing import Any, Dict, Optional, Protocol, TypedDict, runtime_checkable
+
 from ocr_engine.utils.secrets import read_secret
 
 logger = logging.getLogger("business.operations.payment")
@@ -15,6 +16,7 @@ class PaymentResult(TypedDict):
       - transaction_id: gateway transaction identifier (or None)
       - error: machine-friendly error string or None
     """
+
     success: bool
     transaction_id: Optional[str]
     error: Optional[str]
@@ -80,7 +82,11 @@ class PaymentGateway(PaymentGatewayProtocol):
                 "idempotency_key": idempotency_key,
             },
         )
-        return {"success": False, "transaction_id": None, "error": "No gateway configured"}
+        return {
+            "success": False,
+            "transaction_id": None,
+            "error": "No gateway configured",
+        }
 
 
 def get_default_gateway() -> "PaymentGateway":
@@ -90,22 +96,35 @@ def get_default_gateway() -> "PaymentGateway":
     STRIPE_SECRET_KEY is present; otherwise falls back to the placeholder gateway to
     avoid import failures during local dev/test.
     """
-    gateway_env = os.getenv('PAYMENT_GATEWAY', 'placeholder').lower()
+    gateway_env = os.getenv("PAYMENT_GATEWAY", "placeholder").lower()
     # Prefer docker secret `stripe_secret` then secret `STRIPE_SECRET_KEY` then env fallback
-    stripe_key = read_secret('stripe_secret') or read_secret('STRIPE_SECRET_KEY') or os.getenv('STRIPE_SECRET_KEY')
+    stripe_key = (
+        read_secret("stripe_secret")
+        or read_secret("STRIPE_SECRET_KEY")
+        or os.getenv("STRIPE_SECRET_KEY")
+    )
 
-    if gateway_env == 'stripe':
+    if gateway_env == "stripe":
         if not stripe_key:
-            logger.warning("PAYMENT_GATEWAY=stripe but STRIPE_SECRET_KEY is missing; using placeholder gateway")
+            logger.warning(
+                "PAYMENT_GATEWAY=stripe but STRIPE_SECRET_KEY is missing; using placeholder gateway"
+            )
             return PaymentGateway()
         try:
-            from business_operations.services.stripe_gateway import StripeGateway
+            from business_operations.services.stripe_gateway import \
+                StripeGateway
+
             # See implementation at src/business_operations/services/stripe_gateway.py
             logger.info("Using Stripe gateway from PAYMENT_GATEWAY setting")
             return StripeGateway(api_key=stripe_key)
         except Exception as exc:  # pragma: no cover - defensive
-            logger.warning("Stripe gateway requested but failed to import; falling back to placeholder", exc_info=exc)
+            logger.warning(
+                "Stripe gateway requested but failed to import; falling back to placeholder",
+                exc_info=exc,
+            )
             return PaymentGateway()
 
-    logger.debug("Using placeholder payment gateway", extra={"PAYMENT_GATEWAY": gateway_env})
+    logger.debug(
+        "Using placeholder payment gateway", extra={"PAYMENT_GATEWAY": gateway_env}
+    )
     return PaymentGateway()

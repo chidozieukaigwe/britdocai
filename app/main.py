@@ -6,36 +6,41 @@ from datetime import datetime
 
 # Ensure `src/` and project root are on `sys.path` so imports work in containers/tests
 _CURRENT_DIR = os.path.dirname(__file__)
-_PROJECT_ROOT = os.path.abspath(os.path.join(_CURRENT_DIR, '..'))
-_SRC_DIR = os.path.join(_PROJECT_ROOT, 'src')
+_PROJECT_ROOT = os.path.abspath(os.path.join(_CURRENT_DIR, ".."))
+_SRC_DIR = os.path.join(_PROJECT_ROOT, "src")
 for _p in (_SRC_DIR, _PROJECT_ROOT):
     if _p and _p not in sys.path:
         sys.path.insert(0, _p)
+import logging
+import time
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.middleware.api_quota_middleware import api_quota_middleware
 from app.middleware.audit_middleware import audit_middleware
+from app.middleware.auth_middleware import auth_middleware
 from app.middleware.rate_limiting import rate_limit_middleware
 from app.middleware.security_headers import security_headers_middleware
-from app.middleware.api_quota_middleware import api_quota_middleware
-from app.middleware.auth_middleware import auth_middleware
 from app.middleware.sentry_middleware import sentry_middleware
-from user_management.api.v1 import auth
-from orchestrator.api.v1 import pipeline_orchestrator_api
-from orchestrator.api.v1 import features_api
-from business_operations.api.v1 import business_operations as business_operations_api
-from business_operations.api.v1.admin_billing import router as admin_billing_router
-from fastapi import FastAPI, Depends, HTTPException, Response, Request
-from fastapi.middleware.cors import CORSMiddleware
-import logging
-from contextlib import asynccontextmanager
-import time
-from ocr_engine.config.factory import get_config, AppConfig, Environment
+from business_operations.api.v1 import \
+    business_operations as business_operations_api
+from business_operations.api.v1.admin_billing import \
+    router as admin_billing_router
 from ocr_engine.config.app_bootstrap import ApplicationBootstrap
+from ocr_engine.config.dependencies import (get_cache_service,
+                                            get_database_service,
+                                            get_storage_service)
+from ocr_engine.config.factory import AppConfig, Environment, get_config
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
-from ocr_engine.config.dependencies import get_database_service, get_cache_service, get_storage_service
-from services.database import DatabaseService
+from orchestrator.api.v1 import features_api, pipeline_orchestrator_api
 from services.cache import CacheService
+from services.database import DatabaseService
 from services.storage import StorageService
+from user_management.api.v1 import auth
 
-logger = logging.getLogger('app.main')
+logger = logging.getLogger("app.main")
 
 
 @asynccontextmanager
@@ -55,7 +60,8 @@ async def lifespan(app: FastAPI):
 
         if not bootstrap_result["success"]:
             logger.error(
-                f"Infrastructure bootstrap failed: {bootstrap_result['errors']}")
+                f"Infrastructure bootstrap failed: {bootstrap_result['errors']}"
+            )
             if config.environment == Environment.PRODUCTION:
                 raise RuntimeError("Infrastructure bootstrap failed")
 
@@ -65,8 +71,7 @@ async def lifespan(app: FastAPI):
         app.state.config = config
         app.state.startup_time = time.time()
 
-        logger.info(
-            "Infrastructure ready. Application can now use business services.")
+        logger.info("Infrastructure ready. Application can now use business services.")
         yield
 
     except Exception as e:
@@ -76,7 +81,7 @@ async def lifespan(app: FastAPI):
     finally:
         # Shutdown - INFRASTRUCTURE ONLY
         logger.info("Shutting down infrastructure...")
-        if hasattr(app.state, 'bootstrap'):
+        if hasattr(app.state, "bootstrap"):
             await app.state.bootstrap.shutdown()
         logger.info("Infrastructure shutdown complete")
 
@@ -88,7 +93,7 @@ app = FastAPI(
     description="OCR SaaS MVP API",
     docs_url="/docs" if not get_config().is_production() else None,
     redoc_url="/redoc" if not get_config().is_production() else None,
-    lifespan=lifespan
+    lifespan=lifespan,
 )
 
 
@@ -99,7 +104,6 @@ def get_app_config() -> AppConfig:
 
 from ocr_engine.utils.secrets import read_secret
 
-
 # Add middleware
 config = get_config()
 
@@ -107,14 +111,15 @@ config = get_config()
 try:
     cors_origins = config.api.cors_origins or []
     # Normalize values and strip whitespace
-    cors_origins = [o.strip()
-                    for o in cors_origins if isinstance(o, str) and o.strip()]
+    cors_origins = [o.strip() for o in cors_origins if isinstance(o, str) and o.strip()]
     if config.is_production():
         if not cors_origins or cors_origins == ["*"]:
             logger.error(
-                "Production requires explicit CORS_ORIGINS. Set CORS_ORIGINS env var to your frontend origin(s).")
+                "Production requires explicit CORS_ORIGINS. Set CORS_ORIGINS env var to your frontend origin(s)."
+            )
             raise RuntimeError(
-                "CORS_ORIGINS must be set to specific origins in production")
+                "CORS_ORIGINS must be set to specific origins in production"
+            )
     # In non-production default to allow all when not configured
     allow_origins = cors_origins if cors_origins else ["*"]
 
@@ -131,7 +136,7 @@ except Exception as e:
 
 try:
     app.middleware("http")(security_headers_middleware)
-        # Enrich Sentry scope per-request (if configured)
+    # Enrich Sentry scope per-request (if configured)
     app.middleware("http")(sentry_middleware)
     # Optionally register global auth middleware in production or when explicitly requested via env
     # Controlled global registration: enable global auth middleware only when
@@ -139,11 +144,13 @@ try:
     # config.is_production() at import time because tests set APP_ENV later which causes
     # a race condition where middleware may be registered unintentionally.
     try:
-        register_global_auth = os.getenv(
-            'AUTH_MIDDLEWARE_GLOBAL', 'false').lower() == 'true'
+        register_global_auth = (
+            os.getenv("AUTH_MIDDLEWARE_GLOBAL", "false").lower() == "true"
+        )
         # Log the decision for easier debugging in CI/tests
         logger.debug(
-            f"Register global auth middleware: {register_global_auth} (AUTH_MIDDLEWARE_GLOBAL={os.getenv('AUTH_MIDDLEWARE_GLOBAL')})")
+            f"Register global auth middleware: {register_global_auth} (AUTH_MIDDLEWARE_GLOBAL={os.getenv('AUTH_MIDDLEWARE_GLOBAL')})"
+        )
     except Exception:
         register_global_auth = False
 
@@ -193,7 +200,7 @@ app.include_router(
 
 # Mount admin billing routes under the business internal prefix so internal
 # admin endpoints match the expected paths used by TRUE_E2E tests.
-app.include_router(admin_billing_router, prefix='/api/v1/business/internal')
+app.include_router(admin_billing_router, prefix="/api/v1/business/internal")
 
 
 # Root endpoint
@@ -204,8 +211,11 @@ async def root(config: AppConfig = Depends(get_app_config)):
         "message": "BritDocAi API",
         "version": config.api.version,
         "environment": config.environment.value,
-        "infrastructure": "ready" if infrastructure_registry.is_initialized() else "not ready"
+        "infrastructure": "ready"
+        if infrastructure_registry.is_initialized()
+        else "not ready",
     }
+
 
 # In your main.py or wherever you define routes
 
@@ -224,8 +234,8 @@ async def health_check():
                 "liveness": "/health/live",
                 "readiness": "/health/ready",
                 "infrastructure": "/infrastructure/health",
-                "services": "/services/health"
-            }
+                "services": "/services/health",
+            },
         }
     except Exception as e:
         logger.error(f"Health check failed: {e}")
@@ -240,13 +250,13 @@ async def liveness():
     """
     try:
         uptime = None
-        if hasattr(app.state, 'startup_time'):
+        if hasattr(app.state, "startup_time"):
             uptime = time.time() - app.state.startup_time
 
         return {
             "status": "alive",
             "timestamp": datetime.now().isoformat(),
-            "uptime_seconds": uptime
+            "uptime_seconds": uptime,
         }
     except Exception as e:
         logger.error(f"Liveness probe failed: {e}")
@@ -262,15 +272,22 @@ async def readiness():
     """
     # Check bootstrap/infrastructure
     try:
-        if not hasattr(app.state, 'bootstrap') or not infrastructure_registry.is_initialized():
-            raise HTTPException(status_code=503, detail="Infrastructure not initialized")
+        if (
+            not hasattr(app.state, "bootstrap")
+            or not infrastructure_registry.is_initialized()
+        ):
+            raise HTTPException(
+                status_code=503, detail="Infrastructure not initialized"
+            )
 
         infra_health = await app.state.bootstrap.health_check()
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Readiness infra check failed: {e}")
-        raise HTTPException(status_code=503, detail="Infrastructure health check failed")
+        raise HTTPException(
+            status_code=503, detail="Infrastructure health check failed"
+        )
 
     # Check business services
     try:
@@ -281,22 +298,28 @@ async def readiness():
         services_results = {
             "database": await db.health_check(),
             "cache": await cache.health_check(),
-            "storage": await storage.health_check()
+            "storage": await storage.health_check(),
         }
     except HTTPException as he:
         logger.error(f"Readiness service dependency unavailable: {he.detail}")
         raise
     except Exception as e:
         logger.error(f"Readiness service check failed: {e}")
-        raise HTTPException(status_code=503, detail="Service dependency health check failed")
+        raise HTTPException(
+            status_code=503, detail="Service dependency health check failed"
+        )
 
     # Aggregate results
-    unhealthy = [name for name, result in services_results.items() if not result.get('healthy', False)]
+    unhealthy = [
+        name
+        for name, result in services_results.items()
+        if not result.get("healthy", False)
+    ]
 
     overall = {
         "infrastructure": infra_health,
         "services": services_results,
-        "overall": "healthy"
+        "overall": "healthy",
     }
 
     if unhealthy:
@@ -306,13 +329,14 @@ async def readiness():
 
     return overall
 
+
 # Infrastructure health endpoint
 
 
 @app.get("/infrastructure/health")
 async def infrastructure_health():
     """Check infrastructure health"""
-    if not hasattr(app.state, 'bootstrap'):
+    if not hasattr(app.state, "bootstrap"):
         return {"status": "bootstrap_not_initialized"}
 
     health = await app.state.bootstrap.health_check()
@@ -322,21 +346,22 @@ async def infrastructure_health():
 # Business services health endpoint
 @app.get("/services/health")
 async def services_health(
-        db: DatabaseService = Depends(get_database_service),
-        cache: CacheService = Depends(get_cache_service),
-        storage: StorageService = Depends(get_storage_service)
+    db: DatabaseService = Depends(get_database_service),
+    cache: CacheService = Depends(get_cache_service),
+    storage: StorageService = Depends(get_storage_service),
 ):
     """Check business services health"""
     results = {
         "database": await db.health_check(),
         "cache": await cache.health_check(),
         "storage": await storage.health_check(),
-        "overall": "healthy"
+        "overall": "healthy",
     }
 
     # Determine overall health
     unhealthy = [
-        name for name, result in results.items()
+        name
+        for name, result in results.items()
         if name != "overall" and not result.get("healthy", False)
     ]
 
@@ -350,13 +375,13 @@ async def services_health(
 # Configuration endpoint (development only)
 @app.get("/config/info")
 async def config_info(
-        config: AppConfig = Depends(get_app_config),
-        request: Request = None
+    config: AppConfig = Depends(get_app_config), request: Request = None
 ):
     """Get configuration info (development only)"""
     if config.environment == Environment.PRODUCTION:
         raise HTTPException(
-            status_code=403, detail="Configuration info not available in production")
+            status_code=403, detail="Configuration info not available in production"
+        )
 
     # Safe configuration info (without secrets)
     return {
@@ -366,38 +391,38 @@ async def config_info(
             "title": config.api.title,
             "version": config.api.version,
             "cors_origins": config.api.cors_origins,
-            "rate_limit": config.api.rate_limit_per_minute
+            "rate_limit": config.api.rate_limit_per_minute,
         },
         "storage": {
             "provider": config.storage.provider.value,
             "bucket": config.storage.bucket_name,
-            "region": config.storage.region
+            "region": config.storage.region,
         },
         "cache": {
             "enabled": config.enable_cache,
             "key_prefix": config.cache.key_prefix,
-            "default_ttl": config.cache.default_ttl
+            "default_ttl": config.cache.default_ttl,
         },
         "ocr": {
             "languages": config.ocr.tesseract_languages,
             "batch_size": config.ocr.batch_size,
-            "concurrent_processes": config.ocr.max_concurrent_processes
+            "concurrent_processes": config.ocr.max_concurrent_processes,
         },
         "monitoring": {
             "log_level": config.monitoring.log_level,
-            "enable_metrics": config.monitoring.enable_metrics
+            "enable_metrics": config.monitoring.enable_metrics,
         },
         "features": {
             "async_processing": config.enable_async_processing,
             "webhooks": config.enable_webhook,
-            "cache": config.enable_cache
-        }
+            "cache": config.enable_cache,
+        },
     }
 
 
 # Metrics endpoint (if enabled)
 if config.monitoring.enable_metrics:
-    from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
+    from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
     @app.get("/metrics")
     async def metrics(request: Request):
@@ -420,7 +445,4 @@ if config.monitoring.enable_metrics:
             if not token or token != token_cfg:
                 raise HTTPException(status_code=401, detail="Unauthorized")
 
-        return Response(
-            content=generate_latest(),
-            media_type=CONTENT_TYPE_LATEST
-        )
+        return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)

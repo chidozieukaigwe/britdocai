@@ -1,13 +1,17 @@
 # test_document_encryption_service.py
+import base64
 import os
 import tempfile
+from unittest.mock import MagicMock, patch
+
 import pytest
-import base64
-from unittest.mock import patch, MagicMock
 from cryptography.fernet import Fernet, InvalidToken
-from data_encryption.services.document_encryption_service import DocumentEncryptionService, get_encryption_service
+
+from data_encryption.services.document_encryption_service import (
+    DocumentEncryptionService, get_encryption_service)
 
 pytestmark = pytest.mark.unit
+
 
 # Test fixtures
 @pytest.fixture
@@ -25,7 +29,7 @@ def invalid_encryption_key():
 @pytest.fixture
 def sample_text_file():
     """Create a temporary text file with sample content"""
-    with tempfile.NamedTemporaryFile(mode='w', delete=False, suffix='.txt') as f:
+    with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".txt") as f:
         f.write("This is a sample document content for testing encryption.\n")
         f.write("Line 2: Additional content with special characters: !@#$%^&*()\n")
         f.write("Line 3: Unicode test: Café 🍵 测试\n")
@@ -36,10 +40,10 @@ def sample_text_file():
 @pytest.fixture
 def sample_binary_file():
     """Create a temporary binary file"""
-    with tempfile.NamedTemporaryFile(mode='wb', delete=False, suffix='.bin') as f:
+    with tempfile.NamedTemporaryFile(mode="wb", delete=False, suffix=".bin") as f:
         # Write some binary data including null bytes
-        f.write(b'\x00\x01\x02\x03' * 100)
-        f.write(b'\xFF\xFE\xFD\xFC' * 50)
+        f.write(b"\x00\x01\x02\x03" * 100)
+        f.write(b"\xFF\xFE\xFD\xFC" * 50)
         f.write(os.urandom(1024))  # Random bytes
         return f.name
 
@@ -47,7 +51,7 @@ def sample_binary_file():
 @pytest.fixture
 def sample_empty_file():
     """Create an empty temporary file"""
-    with tempfile.NamedTemporaryFile(mode='wb', delete=False, suffix='.empty') as f:
+    with tempfile.NamedTemporaryFile(mode="wb", delete=False, suffix=".empty") as f:
         return f.name
 
 
@@ -75,7 +79,9 @@ class TestDocumentEncryptionServiceInitialization:
 
     def test_init_with_env_var(self, valid_encryption_key):
         """Test initialization with environment variable"""
-        with patch.dict(os.environ, {'APP_DOCUMENT_ENCRYPTION_KEY': valid_encryption_key}):
+        with patch.dict(
+            os.environ, {"APP_DOCUMENT_ENCRYPTION_KEY": valid_encryption_key}
+        ):
             service = DocumentEncryptionService(encryption_key=None)
             assert service.encryption_key == valid_encryption_key
 
@@ -124,17 +130,20 @@ class TestDocumentEncryptionServiceKeyGeneration:
 
         # Additional check: key should survive base64 URL-safe encoding/decoding
         import base64
+
         try:
             # Remove padding if present for decoding
-            key_without_padding = key.rstrip('=')
+            key_without_padding = key.rstrip("=")
             # Add padding back for decoding (needs to be multiple of 4)
             padding_needed = 4 - (len(key_without_padding) % 4)
             if padding_needed != 4:
-                key_without_padding += '=' * padding_needed
+                key_without_padding += "=" * padding_needed
 
             decoded_bytes = base64.urlsafe_b64decode(key_without_padding)
             # Fernet keys are 32 bytes
-            assert len(decoded_bytes) == 32, f"Key should decode to 32 bytes, got {len(decoded_bytes)}"
+            assert (
+                len(decoded_bytes) == 32
+            ), f"Key should decode to 32 bytes, got {len(decoded_bytes)}"
         except Exception as e:
             pytest.fail(f"Key is not valid URL-safe base64: {e}")
 
@@ -183,7 +192,9 @@ class TestDocumentEncryptionServiceEncryptionDecryption:
         with pytest.raises(InvalidToken):
             encryption_service.decrypt_data(invalid_data)
 
-    def test_decrypt_tampered_data_raises_error(self, encryption_service, encrypted_data):
+    def test_decrypt_tampered_data_raises_error(
+        self, encryption_service, encrypted_data
+    ):
         """Test that decrypting tampered data raises error"""
         # Tamper with the encrypted data
         tampered_data = bytearray(encrypted_data)
@@ -196,17 +207,25 @@ class TestDocumentEncryptionServiceEncryptionDecryption:
 class TestDocumentEncryptionServiceFileOperations:
     """Test suite for file-based encryption and decryption"""
 
-    def test_encrypt_decrypt_text_file_roundtrip(self, encryption_service, sample_text_file):
+    def test_encrypt_decrypt_text_file_roundtrip(
+        self, encryption_service, sample_text_file
+    ):
         """Test encrypting and decrypting a text file"""
-        with tempfile.NamedTemporaryFile(mode='wb', delete=False, suffix='.enc') as enc_file:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", delete=False, suffix=".enc"
+        ) as enc_file:
             encrypted_path = enc_file.name
 
-        with tempfile.NamedTemporaryFile(mode='wb', delete=False, suffix='.dec') as dec_file:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", delete=False, suffix=".dec"
+        ) as dec_file:
             decrypted_path = dec_file.name
 
         try:
             # Encrypt the file
-            result_enc = encryption_service.encrypt_file(sample_text_file, encrypted_path)
+            result_enc = encryption_service.encrypt_file(
+                sample_text_file, encrypted_path
+            )
             assert result_enc == encrypted_path
             assert os.path.exists(encrypted_path)
             assert os.path.getsize(encrypted_path) > 0
@@ -217,7 +236,9 @@ class TestDocumentEncryptionServiceFileOperations:
             assert os.path.exists(decrypted_path)
 
             # Compare original and decrypted content
-            with open(sample_text_file, 'rb') as orig, open(decrypted_path, 'rb') as dec:
+            with open(sample_text_file, "rb") as orig, open(
+                decrypted_path, "rb"
+            ) as dec:
                 assert orig.read() == dec.read()
 
         finally:
@@ -226,17 +247,25 @@ class TestDocumentEncryptionServiceFileOperations:
                 if os.path.exists(path):
                     os.unlink(path)
 
-    def test_encrypt_decrypt_binary_file_roundtrip(self, encryption_service, sample_binary_file):
+    def test_encrypt_decrypt_binary_file_roundtrip(
+        self, encryption_service, sample_binary_file
+    ):
         """Test encrypting and decrypting a binary file"""
-        with tempfile.NamedTemporaryFile(mode='wb', delete=False, suffix='.enc') as enc_file:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", delete=False, suffix=".enc"
+        ) as enc_file:
             encrypted_path = enc_file.name
 
-        with tempfile.NamedTemporaryFile(mode='wb', delete=False, suffix='.dec') as dec_file:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", delete=False, suffix=".dec"
+        ) as dec_file:
             decrypted_path = dec_file.name
 
         try:
             # Encrypt the file
-            result_enc = encryption_service.encrypt_file(sample_binary_file, encrypted_path)
+            result_enc = encryption_service.encrypt_file(
+                sample_binary_file, encrypted_path
+            )
             assert result_enc == encrypted_path
 
             # Decrypt the file
@@ -244,7 +273,9 @@ class TestDocumentEncryptionServiceFileOperations:
             assert result_dec == decrypted_path
 
             # Compare original and decrypted content
-            with open(sample_binary_file, 'rb') as orig, open(decrypted_path, 'rb') as dec:
+            with open(sample_binary_file, "rb") as orig, open(
+                decrypted_path, "rb"
+            ) as dec:
                 assert orig.read() == dec.read()
 
         finally:
@@ -255,15 +286,21 @@ class TestDocumentEncryptionServiceFileOperations:
 
     def test_encrypt_decrypt_empty_file(self, encryption_service, sample_empty_file):
         """Test encrypting and decrypting an empty file"""
-        with tempfile.NamedTemporaryFile(mode='wb', delete=False, suffix='.enc') as enc_file:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", delete=False, suffix=".enc"
+        ) as enc_file:
             encrypted_path = enc_file.name
 
-        with tempfile.NamedTemporaryFile(mode='wb', delete=False, suffix='.dec') as dec_file:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", delete=False, suffix=".dec"
+        ) as dec_file:
             decrypted_path = dec_file.name
 
         try:
             # Encrypt the empty file
-            result_enc = encryption_service.encrypt_file(sample_empty_file, encrypted_path)
+            result_enc = encryption_service.encrypt_file(
+                sample_empty_file, encrypted_path
+            )
             assert result_enc == encrypted_path
             assert os.path.getsize(encrypted_path) > 0  # Even empty file gets padding
 
@@ -282,7 +319,9 @@ class TestDocumentEncryptionServiceFileOperations:
 
     def test_encrypt_file_nonexistent_input(self, encryption_service):
         """Test encrypting a non-existent file"""
-        with tempfile.NamedTemporaryFile(mode='wb', delete=False, suffix='.enc') as enc_file:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", delete=False, suffix=".enc"
+        ) as enc_file:
             encrypted_path = enc_file.name
 
         try:
@@ -296,11 +335,15 @@ class TestDocumentEncryptionServiceFileOperations:
     def test_decrypt_file_invalid_content(self, encryption_service):
         """Test decrypting a file with invalid encrypted content"""
         # Create a file with invalid encrypted content
-        with tempfile.NamedTemporaryFile(mode='wb', delete=False, suffix='.invalid') as invalid_file:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", delete=False, suffix=".invalid"
+        ) as invalid_file:
             invalid_file.write(b"not_valid_encrypted_data")
             invalid_path = invalid_file.name
 
-        with tempfile.NamedTemporaryFile(mode='wb', delete=False, suffix='.dec') as dec_file:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", delete=False, suffix=".dec"
+        ) as dec_file:
             decrypted_path = dec_file.name
 
         try:
@@ -322,7 +365,7 @@ class TestDocumentEncryptionServiceFileOperations:
 
         # Verify it can be decrypted
         decrypted_bytes = encryption_service.decrypt_data(encrypted_bytes)
-        with open(sample_text_file, 'rb') as f:
+        with open(sample_text_file, "rb") as f:
             original_bytes = f.read()
 
         assert decrypted_bytes == original_bytes
@@ -349,7 +392,7 @@ class TestDocumentEncryptionServiceHealthCheck:
         """Test health check when service is broken"""
         # Create a service with a key that will cause decryption to fail
         # We'll mock the encrypt/decrypt methods to simulate failure
-        with patch('cryptography.fernet.Fernet') as MockFernet:
+        with patch("cryptography.fernet.Fernet") as MockFernet:
             mock_fernet = MagicMock()
             mock_fernet.encrypt.return_value = b"encrypted"
             mock_fernet.decrypt.side_effect = InvalidToken("Invalid token")
@@ -369,10 +412,12 @@ class TestDocumentEncryptionServiceHealthCheck:
 class TestDocumentEncryptionServiceEdgeCases:
     """Test suite for edge cases and error conditions"""
 
-    def test_encrypt_file_returns_none_on_exception(self, encryption_service, sample_text_file, mocker):
+    def test_encrypt_file_returns_none_on_exception(
+        self, encryption_service, sample_text_file, mocker
+    ):
         """Test that encrypt_file returns None when an exception occurs during file operations"""
         # Mock open to raise an exception when writing
-        mock_open = mocker.patch('builtins.open')
+        mock_open = mocker.patch("builtins.open")
 
         # Simulate: first open succeeds (reading), second open fails (writing)
         mock_file_read = mocker.MagicMock()
@@ -380,29 +425,41 @@ class TestDocumentEncryptionServiceEdgeCases:
 
         mock_open.side_effect = [
             mock_file_read,  # First open (read) succeeds
-            PermissionError("Permission denied")  # Second open (write) fails
+            PermissionError("Permission denied"),  # Second open (write) fails
         ]
 
-        result = encryption_service.encrypt_file(sample_text_file, "/some/path/output.enc")
+        result = encryption_service.encrypt_file(
+            sample_text_file, "/some/path/output.enc"
+        )
         assert result is None, f"Expected None when write fails, got {result}"
 
-    def test_encrypt_file_returns_none_on_read_exception(self, encryption_service, mocker):
+    def test_encrypt_file_returns_none_on_read_exception(
+        self, encryption_service, mocker
+    ):
         """Test that encrypt_file returns None when reading the source file fails"""
         # Mock open to raise an exception immediately
-        mocker.patch('builtins.open', side_effect=FileNotFoundError("File not found"))
+        mocker.patch("builtins.open", side_effect=FileNotFoundError("File not found"))
 
         result = encryption_service.encrypt_file("/nonexistent/path", "/tmp/output.enc")
         assert result is None, f"Expected None when read fails, got {result}"
 
-    def test_encrypt_file_returns_none_on_encryption_exception(self, encryption_service, sample_text_file, mocker):
+    def test_encrypt_file_returns_none_on_encryption_exception(
+        self, encryption_service, sample_text_file, mocker
+    ):
         """Test that encrypt_file returns None when encryption itself fails"""
         # Mock Fernet.encrypt to raise an exception
-        mocker.patch.object(encryption_service.fernet, 'encrypt', side_effect=Exception("Encryption failed"))
+        mocker.patch.object(
+            encryption_service.fernet,
+            "encrypt",
+            side_effect=Exception("Encryption failed"),
+        )
 
         result = encryption_service.encrypt_file(sample_text_file, "/tmp/output.enc")
         assert result is None, f"Expected None when encryption fails, got {result}"
 
-    def test_encrypt_file_successful_returns_output_path(self, encryption_service, sample_text_file, tmp_path):
+    def test_encrypt_file_successful_returns_output_path(
+        self, encryption_service, sample_text_file, tmp_path
+    ):
         """Test that encrypt_file returns output path when successful"""
         output_path = tmp_path / "output.enc"
 
@@ -412,14 +469,16 @@ class TestDocumentEncryptionServiceEdgeCases:
         assert output_path.exists(), "Output file should exist"
         assert output_path.stat().st_size > 0, "Output file should not be empty"
 
-    def test_decrypt_file_permission_error_raises_exception(self, encryption_service, mocker):
+    def test_decrypt_file_permission_error_raises_exception(
+        self, encryption_service, mocker
+    ):
         """Test that decrypt_file raises exception on permission error"""
         # Create actual encrypted data for the test
         test_data = b"Test data for encryption"
         encrypted_data = encryption_service.fernet.encrypt(test_data)
 
         # Mock open: first succeeds (reading encrypted file), second fails (writing decrypted file)
-        mock_open = mocker.patch('builtins.open')
+        mock_open = mocker.patch("builtins.open")
 
         # Create a proper mock file object that returns real bytes
         class MockFile:
@@ -434,13 +493,17 @@ class TestDocumentEncryptionServiceEdgeCases:
 
         mock_open.side_effect = [
             MockFile(),  # First open (read) succeeds with real encrypted data
-            PermissionError("Permission denied")  # Second open (write) fails
+            PermissionError("Permission denied"),  # Second open (write) fails
         ]
 
         with pytest.raises(PermissionError):
-            encryption_service.decrypt_file("/some/encrypted.enc", "/protected/output.dec")
+            encryption_service.decrypt_file(
+                "/some/encrypted.enc", "/protected/output.dec"
+            )
 
-    def test_encrypt_same_input_output_path(self, encryption_service, sample_text_file, tmp_path):
+    def test_encrypt_same_input_output_path(
+        self, encryption_service, sample_text_file, tmp_path
+    ):
         """Test encrypting a file to the same path (should overwrite)"""
         import shutil
 
@@ -462,17 +525,19 @@ class TestDocumentEncryptionServiceEdgeCases:
         assert encrypted_size > original_size
 
         # Verify it's actually encrypted
-        with open(temp_file, 'rb') as f:
+        with open(temp_file, "rb") as f:
             encrypted_content = f.read()
 
         # Should be able to decrypt it
         decrypted = encryption_service.decrypt_data(encrypted_content)
-        with open(sample_text_file, 'rb') as f:
+        with open(sample_text_file, "rb") as f:
             original_content = f.read()
 
         assert decrypted == original_content
 
-    def test_concurrent_encryption_operations(self, encryption_service, sample_text_file, tmp_path):
+    def test_concurrent_encryption_operations(
+        self, encryption_service, sample_text_file, tmp_path
+    ):
         """Test that multiple encryption operations don't interfere"""
         import threading
 
@@ -484,7 +549,9 @@ class TestDocumentEncryptionServiceEdgeCases:
             try:
                 output_file = tmp_path / f"output_{task_id}.enc"
 
-                result = encryption_service.encrypt_file(sample_text_file, str(output_file))
+                result = encryption_service.encrypt_file(
+                    sample_text_file, str(output_file)
+                )
 
                 with lock:
                     results.append((task_id, result, output_file.stat().st_size))
@@ -494,12 +561,14 @@ class TestDocumentEncryptionServiceEdgeCases:
                 assert output_file.stat().st_size > 0
 
                 # Read and verify
-                with open(output_file, 'rb') as f:
+                with open(output_file, "rb") as f:
                     encrypted = f.read()
                 decrypted = encryption_service.decrypt_data(encrypted)
-                with open(sample_text_file, 'rb') as f:
+                with open(sample_text_file, "rb") as f:
                     original = f.read()
-                assert decrypted == original, f"Thread {task_id}: Decrypted content doesn't match"
+                assert (
+                    decrypted == original
+                ), f"Thread {task_id}: Decrypted content doesn't match"
 
             except Exception as e:
                 with lock:
@@ -530,19 +599,27 @@ class TestGlobalEncryptionService:
 
     def setup_method(self):
         """Reset the singleton before each test"""
-        from data_encryption.services.document_encryption_service import _encryption_service
+        from data_encryption.services.document_encryption_service import \
+            _encryption_service
+
         _encryption_service = None
 
     def teardown_method(self):
         """Clean up after each test"""
-        from data_encryption.services.document_encryption_service import _encryption_service
+        from data_encryption.services.document_encryption_service import \
+            _encryption_service
+
         _encryption_service = None
 
     def test_get_encryption_service_singleton(self, valid_encryption_key):
         """Test that get_encryption_service returns a singleton"""
-        with patch.dict(os.environ, {'APP_DOCUMENT_ENCRYPTION_KEY': valid_encryption_key}):
+        with patch.dict(
+            os.environ, {"APP_DOCUMENT_ENCRYPTION_KEY": valid_encryption_key}
+        ):
             # Clear any existing instance
-            from data_encryption.services.document_encryption_service import _encryption_service
+            from data_encryption.services.document_encryption_service import \
+                _encryption_service
+
             _encryption_service = None
 
             # Get service twice
@@ -558,9 +635,9 @@ class TestGlobalEncryptionService:
         # This avoids singleton issues
 
         # Clear environment
-        original_env = os.environ.get('APP_DOCUMENT_ENCRYPTION_KEY')
-        if 'APP_DOCUMENT_ENCRYPTION_KEY' in os.environ:
-            del os.environ['APP_DOCUMENT_ENCRYPTION_KEY']
+        original_env = os.environ.get("APP_DOCUMENT_ENCRYPTION_KEY")
+        if "APP_DOCUMENT_ENCRYPTION_KEY" in os.environ:
+            del os.environ["APP_DOCUMENT_ENCRYPTION_KEY"]
 
         try:
             # This should fail
@@ -569,34 +646,49 @@ class TestGlobalEncryptionService:
         finally:
             # Restore env
             if original_env:
-                os.environ['APP_DOCUMENT_ENCRYPTION_KEY'] = original_env
+                os.environ["APP_DOCUMENT_ENCRYPTION_KEY"] = original_env
+
 
 class TestDocumentEncryptionServiceLogging:
     """Test suite for logging functionality"""
 
     def test_encrypt_file_logging(self, encryption_service, sample_text_file, caplog):
         """Test that encryption logs appropriate information"""
-        with tempfile.NamedTemporaryFile(mode='wb', delete=False, suffix='.enc') as enc_file:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", delete=False, suffix=".enc"
+        ) as enc_file:
             encrypted_path = enc_file.name
 
         try:
-            with caplog.at_level('DEBUG'):
-                result = encryption_service.encrypt_file(sample_text_file, encrypted_path)
+            with caplog.at_level("DEBUG"):
+                result = encryption_service.encrypt_file(
+                    sample_text_file, encrypted_path
+                )
 
             # Check that debug log was recorded
             assert len(caplog.records) > 0, "No log records captured"
 
             # Find the encryption success log
-            encryption_logs = [r for r in caplog.records if "File encrypted successfully" in r.getMessage()]
-            assert len(encryption_logs) == 1, f"Expected 1 encryption log, got {len(encryption_logs)}"
+            encryption_logs = [
+                r
+                for r in caplog.records
+                if "File encrypted successfully" in r.getMessage()
+            ]
+            assert (
+                len(encryption_logs) == 1
+            ), f"Expected 1 encryption log, got {len(encryption_logs)}"
 
             log_record = encryption_logs[0]
 
             # Check the extra fields are in the log record
-            assert hasattr(log_record, 'input_path'), "input_path not in log extra"
-            assert hasattr(log_record, 'output_path'), "output_path not in log extra"
-            assert hasattr(log_record, 'original_size'), "original_size not in log extra"
-            assert hasattr(log_record, 'encrypted_size'), "encrypted_size not in log extra"
+            assert hasattr(log_record, "input_path"), "input_path not in log extra"
+            assert hasattr(log_record, "output_path"), "output_path not in log extra"
+            assert hasattr(
+                log_record, "original_size"
+            ), "original_size not in log extra"
+            assert hasattr(
+                log_record, "encrypted_size"
+            ), "encrypted_size not in log extra"
 
             # Check the values
             assert log_record.input_path == sample_text_file
@@ -604,7 +696,9 @@ class TestDocumentEncryptionServiceLogging:
             assert isinstance(log_record.original_size, int)
             assert isinstance(log_record.encrypted_size, int)
             assert log_record.original_size > 0
-            assert log_record.encrypted_size > log_record.original_size  # Encrypted should be larger
+            assert (
+                log_record.encrypted_size > log_record.original_size
+            )  # Encrypted should be larger
 
         finally:
             if os.path.exists(encrypted_path):
@@ -612,10 +706,14 @@ class TestDocumentEncryptionServiceLogging:
 
     def test_decrypt_file_logging(self, encryption_service, sample_text_file, caplog):
         """Test that decryption logs appropriate information"""
-        with tempfile.NamedTemporaryFile(mode='wb', delete=False, suffix='.enc') as enc_file:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", delete=False, suffix=".enc"
+        ) as enc_file:
             encrypted_path = enc_file.name
 
-        with tempfile.NamedTemporaryFile(mode='wb', delete=False, suffix='.dec') as dec_file:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", delete=False, suffix=".dec"
+        ) as dec_file:
             decrypted_path = dec_file.name
 
         try:
@@ -626,21 +724,27 @@ class TestDocumentEncryptionServiceLogging:
             caplog.clear()
 
             # Then decrypt with logging
-            with caplog.at_level('DEBUG'):
+            with caplog.at_level("DEBUG"):
                 result = encryption_service.decrypt_file(encrypted_path, decrypted_path)
 
             # Check that debug log was recorded
             assert len(caplog.records) > 0, "No log records captured"
 
             # Find the decryption success log
-            decryption_logs = [r for r in caplog.records if "File decrypted successfully" in r.getMessage()]
-            assert len(decryption_logs) == 1, f"Expected 1 decryption log, got {len(decryption_logs)}"
+            decryption_logs = [
+                r
+                for r in caplog.records
+                if "File decrypted successfully" in r.getMessage()
+            ]
+            assert (
+                len(decryption_logs) == 1
+            ), f"Expected 1 decryption log, got {len(decryption_logs)}"
 
             log_record = decryption_logs[0]
 
             # Check the extra fields are in the log record
-            assert hasattr(log_record, 'input_path'), "input_path not in log extra"
-            assert hasattr(log_record, 'output_path'), "output_path not in log extra"
+            assert hasattr(log_record, "input_path"), "input_path not in log extra"
+            assert hasattr(log_record, "output_path"), "output_path not in log extra"
 
             # Check the values
             assert log_record.input_path == encrypted_path
@@ -653,35 +757,44 @@ class TestDocumentEncryptionServiceLogging:
 
     def test_encrypt_file_error_logging(self, encryption_service, caplog):
         """Test that encryption errors are logged"""
-        with caplog.at_level('ERROR'):
-            result = encryption_service.encrypt_file("/nonexistent/path", "/tmp/output.enc")
+        with caplog.at_level("ERROR"):
+            result = encryption_service.encrypt_file(
+                "/nonexistent/path", "/tmp/output.enc"
+            )
 
         # Check that error log was recorded
         assert len(caplog.records) > 0, "No log records captured"
 
         # Find the encryption error log
-        error_logs = [r for r in caplog.records if "File encryption failed" in r.getMessage()]
+        error_logs = [
+            r for r in caplog.records if "File encryption failed" in r.getMessage()
+        ]
         assert len(error_logs) == 1, f"Expected 1 error log, got {len(error_logs)}"
 
         log_record = error_logs[0]
 
         # Check the extra fields are in the log record
-        assert hasattr(log_record, 'input_path'), "input_path not in log extra"
-        assert hasattr(log_record, 'error'), "error not in log extra"
+        assert hasattr(log_record, "input_path"), "input_path not in log extra"
+        assert hasattr(log_record, "error"), "error not in log extra"
 
         # Check the values
         assert log_record.input_path == "/nonexistent/path"
-        assert "nonexistent" in log_record.error.lower() or "file" in log_record.error.lower()
+        assert (
+            "nonexistent" in log_record.error.lower()
+            or "file" in log_record.error.lower()
+        )
 
     def test_decrypt_file_error_logging(self, encryption_service, caplog):
         """Test that decryption errors are logged"""
         # Create a file with invalid encrypted content
-        with tempfile.NamedTemporaryFile(mode='wb', delete=False, suffix='.invalid') as invalid_file:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", delete=False, suffix=".invalid"
+        ) as invalid_file:
             invalid_file.write(b"not_valid_encrypted_data")
             invalid_path = invalid_file.name
 
         try:
-            with caplog.at_level('ERROR'):
+            with caplog.at_level("ERROR"):
                 try:
                     encryption_service.decrypt_file(invalid_path, "/tmp/output.dec")
                 except Exception:
@@ -691,21 +804,25 @@ class TestDocumentEncryptionServiceLogging:
             assert len(caplog.records) > 0, "No log records captured"
 
             # Find the decryption error log
-            error_logs = [r for r in caplog.records if "File decryption failed" in r.getMessage()]
+            error_logs = [
+                r for r in caplog.records if "File decryption failed" in r.getMessage()
+            ]
             assert len(error_logs) == 1, f"Expected 1 error log, got {len(error_logs)}"
 
             log_record = error_logs[0]
 
             # Check the extra fields are in the log record
-            assert hasattr(log_record, 'input_path'), "input_path not in log extra"
-            assert hasattr(log_record, 'error'), "error not in log extra"
+            assert hasattr(log_record, "input_path"), "input_path not in log extra"
+            assert hasattr(log_record, "error"), "error not in log extra"
 
             # Check the values
             assert log_record.input_path == invalid_path
 
             # The error field should be a string (might be empty)
             error_value = log_record.error
-            assert isinstance(error_value, str), f"error should be string, got {type(error_value)}"
+            assert isinstance(
+                error_value, str
+            ), f"error should be string, got {type(error_value)}"
 
             # Don't assert length > 0, just that it exists and is a string
 

@@ -1,12 +1,16 @@
-import pytest
 import asyncio
 from unittest.mock import AsyncMock, Mock, patch
+
+import pytest
+
+from ocr_engine.config.app_bootstrap.initializers.database import \
+    DatabaseInitializer
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
-from ocr_engine.config.app_bootstrap.initializers.database import DatabaseInitializer
 
 # Stress tests with explicit event loop management
 
 pytestmark = pytest.mark.performance
+
 
 @pytest.mark.performance
 class TestStressTests:
@@ -34,7 +38,10 @@ class TestStressTests:
         mock_client.admin = AsyncMock()
         mock_client.admin.command = AsyncMock()
 
-        with patch('ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient', return_value=mock_client):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient",
+            return_value=mock_client,
+        ):
             await initializer.initialize()
 
             # Reset the mock call count after initialization
@@ -66,8 +73,10 @@ class TestStressTests:
             mock_client.admin.command = AsyncMock()
             mock_client.close = AsyncMock()
 
-            with patch('ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient',
-                       return_value=mock_client):
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient",
+                return_value=mock_client,
+            ):
                 # Initialize
                 result = await initializer.initialize()
                 assert result["success"] is True

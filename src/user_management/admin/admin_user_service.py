@@ -1,25 +1,21 @@
+import logging
 import os
 from datetime import datetime
-from typing import List, Optional, Any, Coroutine
-import logging
-
-
+from typing import Any, Coroutine, List, Optional
 
 from ocr_engine.config.dependencies import get_database_service
+from user_management.models.user_models import UserDB, UserRole, UserStatus
 
-from user_management.models.user_models import UserDB, UserStatus, UserRole
+logger = logging.getLogger("user_management.admin_user_service")
 
-logger = logging.getLogger('user_management.admin_user_service')
 
 class AdminUserService:
-
     @staticmethod
     async def get_users(
-            skip: int = 0,
-            limit: int = 100,
-            status: Optional[UserStatus] = None,
-            role: Optional[UserRole] = None
-
+        skip: int = 0,
+        limit: int = 100,
+        status: Optional[UserStatus] = None,
+        role: Optional[UserRole] = None,
     ) -> Optional[list[UserDB]]:
         """Get users with optional filtering"""
         try:
@@ -32,7 +28,9 @@ class AdminUserService:
             if role:
                 query["role"] = role
 
-            users = await db.users.find(query).skip(skip).limit(limit).to_list(length=limit)
+            users = (
+                await db.users.find(query).skip(skip).limit(limit).to_list(length=limit)
+            )
 
             return [UserDB(**user) for user in users]
         except Exception as e:
@@ -46,8 +44,9 @@ class AdminUserService:
             user = await db.users.find_one({"_id": user_id})
             return UserDB(**user) if user else None
         except Exception as e:
-            logger.error(f"ADMIN_USER_SERVICE: Failed to get user by ID from database: {e}")
-
+            logger.error(
+                f"ADMIN_USER_SERVICE: Failed to get user by ID from database: {e}"
+            )
 
     @staticmethod
     async def update_user_status(user_id: str, status: UserStatus) -> Optional[bool]:
@@ -56,14 +55,18 @@ class AdminUserService:
             db = get_database_service().database
             result = await db.users.update_one(
                 {"_id": user_id},
-                {"$set": {
-                    "status": status,
-                    "updated_at": datetime.now(),
-                }
-                })
+                {
+                    "$set": {
+                        "status": status,
+                        "updated_at": datetime.now(),
+                    }
+                },
+            )
             return result.modified_count > 0
         except Exception as e:
-            logger.error(f"ADMIN_USER_SERVICE: Failed to update user status from database: {e}")
+            logger.error(
+                f"ADMIN_USER_SERVICE: Failed to update user status from database: {e}"
+            )
 
     @staticmethod
     async def update_user_role(user_id: str, role: UserRole) -> Optional[bool]:
@@ -71,13 +74,17 @@ class AdminUserService:
             db = get_database_service().database
             result = await db.users.update_one(
                 {"_id": user_id},
-                {"$set": {
-                    "role": role,
-                    "updated_at": datetime.now(),
-                }}
+                {
+                    "$set": {
+                        "role": role,
+                        "updated_at": datetime.now(),
+                    }
+                },
             )
         except Exception as e:
-            logger.error(f"ADMIN_USER_SERVICE: Failed to update user role in database: {e}")
+            logger.error(
+                f"ADMIN_USER_SERVICE: Failed to update user role in database: {e}"
+            )
 
     @staticmethod
     async def get_user_stats():
@@ -110,12 +117,10 @@ class AdminUserService:
             role_stats = await cursor.to_list(length=None)
 
             return {
-                "by_status": {
-                    stat["_id"]: stat["count"] for stat in status_stats
-                },
-                "by_role": {
-                    stat["_id"]: stat["count"] for stat in role_stats
-                }
+                "by_status": {stat["_id"]: stat["count"] for stat in status_stats},
+                "by_role": {stat["_id"]: stat["count"] for stat in role_stats},
             }
         except Exception as e:
-            logger.error(f"ADMIN_USER_SERVICE: Failed to get user statistics from database: {e}")
+            logger.error(
+                f"ADMIN_USER_SERVICE: Failed to get user statistics from database: {e}"
+            )

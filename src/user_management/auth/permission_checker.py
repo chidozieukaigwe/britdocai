@@ -1,5 +1,6 @@
-from typing import List, Any
 import logging
+from typing import Any, List
+
 from fastapi import Depends, HTTPException, status
 
 from user_management.auth.auth import get_current_active_user
@@ -33,42 +34,53 @@ class PermissionChecker:
     def __call__(self, token_data: TokenData = Depends(get_current_active_user)):
         # token_data should be an active user's token payload
 
-        user_id = getattr(token_data, "user_id", 'unknown')
-        user_email = getattr(token_data, "email", 'unknown')
+        user_id = getattr(token_data, "user_id", "unknown")
+        user_email = getattr(token_data, "email", "unknown")
 
         # Normalize user permissions to string values for stable comparisons/logging
-        user_permissions = [_permission_value(p) for p in getattr(token_data, "permissions", [])]
+        user_permissions = [
+            _permission_value(p) for p in getattr(token_data, "permissions", [])
+        ]
 
-        logger.info(f"Permission check initiated", extra={
-            "user_id": user_id,
-            "user_email": user_email,
-            "required_permissions": self.permission_names,
-            "user_permissions": user_permissions,
-            "action": "permission_check"
-        })
+        logger.info(
+            f"Permission check initiated",
+            extra={
+                "user_id": user_id,
+                "user_email": user_email,
+                "required_permissions": self.permission_names,
+                "user_permissions": user_permissions,
+                "action": "permission_check",
+            },
+        )
 
         for perm in self.required_permissions:
             # compare by value string to be tolerant to different token shapes
             if perm.value not in user_permissions:
-                logger.error(f"Permission denied", extra={
-                    "user_id": user_id,
-                    "user_email": user_email,
-                    "missing_permission": perm.value,
-                    "required_permissions": self.permission_names,
-                    "user_permissions": user_permissions,
-                    "action": "permission_denied",
-                    "security_level": "high"
-                })
+                logger.error(
+                    f"Permission denied",
+                    extra={
+                        "user_id": user_id,
+                        "user_email": user_email,
+                        "missing_permission": perm.value,
+                        "required_permissions": self.permission_names,
+                        "user_permissions": user_permissions,
+                        "action": "permission_denied",
+                        "security_level": "high",
+                    },
+                )
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail=f"PERM_CHECKER: Permission {perm.value} is required"
+                    detail=f"PERM_CHECKER: Permission {perm.value} is required",
                 )
 
-        logger.info(f"Permission check passed", extra={
-            "user_id": user_id,
-            "user_email": user_email,
-            "required_permissions": self.permission_names,
-            "action": "permission_granted"
-        })
+        logger.info(
+            f"Permission check passed",
+            extra={
+                "user_id": user_id,
+                "user_email": user_email,
+                "required_permissions": self.permission_names,
+                "action": "permission_granted",
+            },
+        )
 
         return token_data

@@ -1,6 +1,7 @@
-import pytest
 import os
 from datetime import datetime
+
+import pytest
 from motor.motor_asyncio import AsyncIOMotorClient
 
 from business_operations.services.billing_service import BillingService
@@ -26,7 +27,7 @@ async def test_generate_invoices_creates_invoice_and_resets_pending():
         "monthly_price": 29.99,
         "pending_overage_amount": 42.0,
         "pending_overage_units": 3,
-        "monthly_quota_documents": 500
+        "monthly_quota_documents": 500,
     }
 
     # Ensure clean state
@@ -44,7 +45,9 @@ async def test_generate_invoices_creates_invoice_and_resets_pending():
     assert isinstance(summary, dict)
     assert summary["created"] >= 1
 
-    invoice = await db.billing_invoices.find_one({"user_id": user_id, "billing_cycle": billing_cycle})
+    invoice = await db.billing_invoices.find_one(
+        {"user_id": user_id, "billing_cycle": billing_cycle}
+    )
     assert invoice is not None
     assert invoice.get("total_amount", 0) >= 0
 
@@ -53,4 +56,3 @@ async def test_generate_invoices_creates_invoice_and_resets_pending():
     assert sub_after is not None
     assert sub_after.get("pending_overage_amount", 0) == 0
     assert sub_after.get("pending_overage_units", 0) == 0
-

@@ -1,6 +1,7 @@
-import pytest
 import asyncio
 from unittest.mock import AsyncMock, Mock
+
+import pytest
 
 from business_operations.services.tier_resolver import resolve_user_tier
 
@@ -55,4 +56,3 @@ async def test_resolve_user_tier_fallback_calls_service():
 async def test_resolve_user_tier_none_user():
     tier = await resolve_user_tier(None)
     assert tier is None
-

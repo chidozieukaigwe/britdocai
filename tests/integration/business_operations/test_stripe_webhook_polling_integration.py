@@ -1,14 +1,14 @@
-import os
-import json
-import time
-import pytest
 import asyncio
-import hmac
 import hashlib
-
-from httpx import AsyncClient
+import hmac
+import json
+import os
+import time
 from types import SimpleNamespace
 from unittest.mock import patch
+
+import pytest
+from httpx import AsyncClient
 
 # Try to reuse existing test bootstrap helper if available; otherwise fall back to creating
 # an AsyncClient using the FastAPI app in-process. This keeps the test portable across
@@ -62,7 +62,9 @@ async def _make_test_client():
     try:
         from app.main import app
     except Exception:
-        raise RuntimeError("Cannot import app for test client; ensure tests run in project context")
+        raise RuntimeError(
+            "Cannot import app for test client; ensure tests run in project context"
+        )
 
     client = AsyncClient(app=app, base_url="http://test")
     return client
@@ -70,10 +72,11 @@ async def _make_test_client():
 
 def wait_for_invoice_paid_sync(db, invoice_number, timeout=5):
     import time
+
     start = time.time()
     while time.time() - start < timeout:
-        inv = db.billing_invoices.find_one({'invoice_number': invoice_number})
-        if inv and inv.get('status') == 'paid':
+        inv = db.billing_invoices.find_one({"invoice_number": invoice_number})
+        if inv and inv.get("status") == "paid":
             return True
         time.sleep(0.2)
     return False
@@ -88,17 +91,19 @@ async def test_stripe_webhook_post_and_poll():
     # TestClient/App state when bootstrap runs in the test harness.
     db = None
     # Primary: client.app.state._test_db (in-process AsyncClient)
-    if hasattr(client, 'app'):
-        db = getattr(client.app.state, '_test_db', None)
+    if hasattr(client, "app"):
+        db = getattr(client.app.state, "_test_db", None)
     # Secondary: client.state (some helpers attach state directly on client)
-    if db is None and hasattr(client, 'state'):
-        db = getattr(client.state, '_test_db', None)
+    if db is None and hasattr(client, "state"):
+        db = getattr(client.state, "_test_db", None)
 
     # Tertiary: infrastructure registry used by initialize_infrastructure fixture
     if db is None:
         try:
-            from ocr_engine.config.infrastructure.registry import infrastructure_registry
-            db = infrastructure_registry.get('mongodb_database')
+            from ocr_engine.config.infrastructure.registry import \
+                infrastructure_registry
+
+            db = infrastructure_registry.get("mongodb_database")
         except Exception:
             db = None
 
@@ -107,8 +112,9 @@ async def test_stripe_webhook_post_and_poll():
         try:
             # Import here to avoid adding motor to test runner unless necessary
             from motor.motor_asyncio import AsyncIOMotorClient
-            mongodb_uri = os.getenv('MONGODB_URI', 'mongodb://test-mongodb:27017')
-            mongodb_db = os.getenv('MONGODB_DB', 'ocr_test')
+
+            mongodb_uri = os.getenv("MONGODB_URI", "mongodb://test-mongodb:27017")
+            mongodb_db = os.getenv("MONGODB_DB", "ocr_test")
             client_m = AsyncIOMotorClient(mongodb_uri)
             db = client_m[mongodb_db]
         except Exception:
@@ -118,51 +124,77 @@ async def test_stripe_webhook_post_and_poll():
         # Try to import e2e fixture helpers to get DB client (best-effort fallback)
         try:
             from tests.e2e.conftest import test_mongodb_client  # type: ignore
+
             # If we imported the fixture function, call it is not straightforward here
             # so prefer raising a clear error to the test runner to configure the helper.
         except Exception:
-            raise RuntimeError("Test DB not available on client.app.state._test_db or infrastructure registry; ensure test harness initializes infrastructure")
+            raise RuntimeError(
+                "Test DB not available on client.app.state._test_db or infrastructure registry; ensure test harness initializes infrastructure"
+            )
 
-    invoice_number = 'INT-POLL-001'
-    user_id = 'poll-user'
+    invoice_number = "INT-POLL-001"
+    user_id = "poll-user"
 
     # Clean any existing invoice documents with the same invoice_number to avoid duplicate-key errors
     try:
         # Some DB fakes may not implement delete_many; guard accordingly
-        if hasattr(db, 'billing_invoices') and hasattr(db.billing_invoices, 'delete_many'):
-            await db.billing_invoices.delete_many({'invoice_number': invoice_number})
+        if hasattr(db, "billing_invoices") and hasattr(
+            db.billing_invoices, "delete_many"
+        ):
+            await db.billing_invoices.delete_many({"invoice_number": invoice_number})
     except Exception:
         # If cleanup fails, continue — the subsequent insert will surface the real error to the test runner
         pass
 
     # Insert invoice directly into DB (async)
-    await db.billing_invoices.insert_one({'invoice_number': invoice_number, 'user_id': user_id, 'status': 'due', 'payment_attempts': [], 'total_amount': 5.0})
+    await db.billing_invoices.insert_one(
+        {
+            "invoice_number": invoice_number,
+            "user_id": user_id,
+            "status": "due",
+            "payment_attempts": [],
+            "total_amount": 5.0,
+        }
+    )
 
     payload = {
-        'type': 'invoice.payment_succeeded',
-        'data': {'object': {'id': 'evt_poll_1', 'number': invoice_number, 'metadata': {'invoice_number': invoice_number, 'user_id': user_id}}}
+        "type": "invoice.payment_succeeded",
+        "data": {
+            "object": {
+                "id": "evt_poll_1",
+                "number": invoice_number,
+                "metadata": {"invoice_number": invoice_number, "user_id": user_id},
+            }
+        },
     }
 
     payload_bytes = json.dumps(payload).encode()
 
     headers = {"Content-Type": "application/json"}
-    webhook_secret = os.getenv('STRIPE_WEBHOOK_SECRET')
+    webhook_secret = os.getenv("STRIPE_WEBHOOK_SECRET")
     if webhook_secret:
         # Build a Stripe-compatible signature header so the app can verify using
         # stripe.Webhook.construct_event (or manual HMAC verification).
-        headers['Stripe-Signature'] = _build_stripe_signature_header(payload_bytes, webhook_secret)
+        headers["Stripe-Signature"] = _build_stripe_signature_header(
+            payload_bytes, webhook_secret
+        )
 
     # Post the webhook event
     # Ensure the application's dependency provider returns our test DB instance
-    with patch('ocr_engine.config.dependencies.get_database_service', return_value=SimpleNamespace(database=db)):
-        res = await client.post('/api/v1/business/webhooks/stripe', content=payload_bytes, headers=headers)
+    with patch(
+        "ocr_engine.config.dependencies.get_database_service",
+        return_value=SimpleNamespace(database=db),
+    ):
+        res = await client.post(
+            "/api/v1/business/webhooks/stripe", content=payload_bytes, headers=headers
+        )
     assert res.status_code == 200
 
     # Poll DB (or invoices endpoint) until status becomes paid
     paid = False
     for _ in range(20):
-        inv = await db.billing_invoices.find_one({'invoice_number': invoice_number})
-        if inv and inv.get('status') == 'paid':
+        inv = await db.billing_invoices.find_one({"invoice_number": invoice_number})
+        if inv and inv.get("status") == "paid":
             paid = True
             break
         await asyncio.sleep(0.2)

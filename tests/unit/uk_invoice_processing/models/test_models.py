@@ -2,27 +2,37 @@
 Production-grade test suite for UK Invoice Processing Models.
 Comprehensive testing of data models, validation logic, and business rules.
 """
-import pytest
 import json
+import re
+from dataclasses import asdict
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
-from typing import Dict, Any, List
-from dataclasses import asdict
-import re
+from typing import Any, Dict, List
+
+import pytest
 
 pytestmark = pytest.mark.unit
 
 # Import models from your file
 # Assuming models.py is in the same directory
 try:
-    from uk_invoice_processing.models.models import (
-        VATRateType, VATRate, UKAddress, ContactInfo, UKBusinessEntity,
-        InvoiceLineItem, HMRCComplianceResult, UKInvoiceData,
-        InvoiceProcessingMetadata, UKAddressEnhanced, ContactInfoEnhanced,
-        UKBusinessEntityEnhanced, InvoiceLineItemEnhanced, UKInvoiceDataEnhanced,
-        ValidationResults, BusinessIntelligence, ProcessingInsights, UKInvoiceResponse,
-        UKInvoiceDataEnhanced, InvoiceProcessingMetadata
-    )
+    from uk_invoice_processing.models.models import (BusinessIntelligence,
+                                                     ContactInfo,
+                                                     ContactInfoEnhanced,
+                                                     HMRCComplianceResult,
+                                                     InvoiceLineItem,
+                                                     InvoiceLineItemEnhanced,
+                                                     InvoiceProcessingMetadata,
+                                                     ProcessingInsights,
+                                                     UKAddress,
+                                                     UKAddressEnhanced,
+                                                     UKBusinessEntity,
+                                                     UKBusinessEntityEnhanced,
+                                                     UKInvoiceData,
+                                                     UKInvoiceDataEnhanced,
+                                                     UKInvoiceResponse,
+                                                     ValidationResults,
+                                                     VATRate, VATRateType)
 except ImportError:
     # For testing environment
     pass
@@ -36,52 +46,56 @@ class TestVATRate:
         # Standard rate
         standard_rate = VATRate(
             rate_type=VATRateType.STANDARD,
-            percentage=Decimal('20.0'),
-            description="Standard UK VAT rate"
+            percentage=Decimal("20.0"),
+            description="Standard UK VAT rate",
         )
         assert standard_rate.rate_type == VATRateType.STANDARD
-        assert standard_rate.percentage == Decimal('20.0')
+        assert standard_rate.percentage == Decimal("20.0")
 
         # Reduced rate
         reduced_rate = VATRate(
             rate_type=VATRateType.REDUCED,
-            percentage=Decimal('5.0'),
-            description="Reduced UK VAT rate"
+            percentage=Decimal("5.0"),
+            description="Reduced UK VAT rate",
         )
         assert reduced_rate.rate_type == VATRateType.REDUCED
 
         # Zero rate
         zero_rate = VATRate(
             rate_type=VATRateType.ZERO,
-            percentage=Decimal('0.0'),
-            description="Zero-rated goods"
+            percentage=Decimal("0.0"),
+            description="Zero-rated goods",
         )
         assert zero_rate.rate_type == VATRateType.ZERO
 
     def test_vat_rate_validation(self):
         """Test VAT rate validation logic."""
         # Valid standard rate
-        VATRate(VATRateType.STANDARD, Decimal('20.0'), "Standard rate")
+        VATRate(VATRateType.STANDARD, Decimal("20.0"), "Standard rate")
 
         # Invalid standard rate should raise error
         with pytest.raises(ValueError):
-            VATRate(VATRateType.STANDARD, Decimal('19.0'), "Wrong rate")
+            VATRate(VATRateType.STANDARD, Decimal("19.0"), "Wrong rate")
 
         # Valid reduced rate
-        VATRate(VATRateType.REDUCED, Decimal('5.0'), "Reduced rate")
+        VATRate(VATRateType.REDUCED, Decimal("5.0"), "Reduced rate")
 
         # Invalid reduced rate
         with pytest.raises(ValueError):
-            VATRate(VATRateType.REDUCED, Decimal('6.0'), "Wrong rate")
+            VATRate(VATRateType.REDUCED, Decimal("6.0"), "Wrong rate")
 
         # Zero, exempt, out_of_scope, reverse_charge should all be 0%
-        for rate_type in [VATRateType.ZERO, VATRateType.EXEMPT,
-                          VATRateType.OUT_OF_SCOPE, VATRateType.REVERSE_CHARGE]:
-            rate = VATRate(rate_type, Decimal('0.0'), "Test")
-            assert rate.percentage == Decimal('0.0')
+        for rate_type in [
+            VATRateType.ZERO,
+            VATRateType.EXEMPT,
+            VATRateType.OUT_OF_SCOPE,
+            VATRateType.REVERSE_CHARGE,
+        ]:
+            rate = VATRate(rate_type, Decimal("0.0"), "Test")
+            assert rate.percentage == Decimal("0.0")
 
             with pytest.raises(ValueError):
-                VATRate(rate_type, Decimal('1.0'), "Should fail")
+                VATRate(rate_type, Decimal("1.0"), "Should fail")
 
 
 class TestUKAddress:
@@ -95,7 +109,7 @@ class TestUKAddress:
             street="Main Street",
             town_city="London",
             postcode="SW1A 1AA",
-            country="United Kingdom"
+            country="United Kingdom",
         )
 
     def test_address_creation(self, valid_address):
@@ -159,7 +173,7 @@ class TestUKAddress:
             town_city="London",
             county="Greater London",
             postcode="SW1A 2AA",
-            country="United Kingdom"
+            country="United Kingdom",
         )
 
         expected = "10 Downing Street, Westminster, London, Greater London, SW1A 2AA"
@@ -167,9 +181,7 @@ class TestUKAddress:
 
         # Partial address
         address2 = UKAddress(
-            building_name="Buckingham Palace",
-            town_city="London",
-            postcode="SW1A 1AA"
+            building_name="Buckingham Palace", town_city="London", postcode="SW1A 1AA"
         )
 
         expected2 = "Buckingham Palace, London, SW1A 1AA"
@@ -250,13 +262,10 @@ class TestUKBusinessEntity:
             street="Victoria Street",
             town_city="London",
             postcode="SW1H 0ET",
-            country="United Kingdom"
+            country="United Kingdom",
         )
 
-        contact = ContactInfo(
-            email="info@company.com",
-            phone="02071234567"
-        )
+        contact = ContactInfo(email="info@company.com", phone="02071234567")
 
         return UKBusinessEntity(
             name="Test Company Ltd",
@@ -265,7 +274,7 @@ class TestUKBusinessEntity:
             vat_number="GB123456789",
             address=address,
             contact=contact,
-            entity_type="LTD"
+            entity_type="LTD",
         )
 
     def test_entity_creation(self, sample_company):
@@ -319,7 +328,9 @@ class TestUKBusinessEntity:
         for vat in valid_vats:
             entity = UKBusinessEntity(vat_number=vat)
             # All of these should be valid after cleaning
-            assert entity.is_vat_registered() == True, f"Should be valid: {vat} -> {entity.vat_number}"
+            assert (
+                entity.is_vat_registered() == True
+            ), f"Should be valid: {vat} -> {entity.vat_number}"
 
         # Invalid VAT numbers (even after cleaning)
         invalid_vats = [
@@ -338,7 +349,9 @@ class TestUKBusinessEntity:
 
         for vat in invalid_vats:
             entity = UKBusinessEntity(vat_number=vat)
-            assert entity.is_vat_registered() == False, f"Should be invalid: {vat} -> {entity.vat_number}"
+            assert (
+                entity.is_vat_registered() == False
+            ), f"Should be invalid: {vat} -> {entity.vat_number}"
 
         # Test None separately
         entity_none = UKBusinessEntity(vat_number=None)
@@ -355,7 +368,9 @@ class TestUKBusinessEntity:
 
         for input_vat, expected_cleaned in test_cases:
             entity = UKBusinessEntity(vat_number=input_vat)
-            assert entity.vat_number == expected_cleaned, f"Cleaning failed: {input_vat} -> {entity.vat_number}"
+            assert (
+                entity.vat_number == expected_cleaned
+            ), f"Cleaning failed: {input_vat} -> {entity.vat_number}"
 
 
 class TestInvoiceLineItem:
@@ -366,8 +381,8 @@ class TestInvoiceLineItem:
         """Create standard VAT rate fixture."""
         return VATRate(
             rate_type=VATRateType.STANDARD,
-            percentage=Decimal('20.0'),
-            description="Standard rate"
+            percentage=Decimal("20.0"),
+            description="Standard rate",
         )
 
     @pytest.fixture
@@ -376,24 +391,24 @@ class TestInvoiceLineItem:
         return InvoiceLineItem(
             line_number=1,
             description="Test Product",
-            quantity=Decimal('2'),
-            unit_price=Decimal('100.00'),
-            net_amount=Decimal('200.00'),
+            quantity=Decimal("2"),
+            unit_price=Decimal("100.00"),
+            net_amount=Decimal("200.00"),
             vat_rate=vat_rate_standard,
-            vat_amount=Decimal('40.00'),
-            line_total=Decimal('240.00'),
-            unit_of_measure="each"
+            vat_amount=Decimal("40.00"),
+            line_total=Decimal("240.00"),
+            unit_of_measure="each",
         )
 
     def test_line_item_creation(self, valid_line_item, vat_rate_standard):
         """Test line item creation."""
         assert valid_line_item.line_number == 1
         assert valid_line_item.description == "Test Product"
-        assert valid_line_item.quantity == Decimal('2')
-        assert valid_line_item.unit_price == Decimal('100.00')
-        assert valid_line_item.net_amount == Decimal('200.00')
-        assert valid_line_item.vat_amount == Decimal('40.00')
-        assert valid_line_item.line_total == Decimal('240.00')
+        assert valid_line_item.quantity == Decimal("2")
+        assert valid_line_item.unit_price == Decimal("100.00")
+        assert valid_line_item.net_amount == Decimal("200.00")
+        assert valid_line_item.vat_amount == Decimal("40.00")
+        assert valid_line_item.line_total == Decimal("240.00")
         assert valid_line_item.vat_rate == vat_rate_standard
 
     def test_line_item_calculation_validation(self, vat_rate_standard):
@@ -402,12 +417,12 @@ class TestInvoiceLineItem:
         InvoiceLineItem(
             line_number=1,
             description="Valid Item",
-            quantity=Decimal('3'),
-            unit_price=Decimal('50.00'),
-            net_amount=Decimal('150.00'),  # 3 * 50 = 150
+            quantity=Decimal("3"),
+            unit_price=Decimal("50.00"),
+            net_amount=Decimal("150.00"),  # 3 * 50 = 150
             vat_rate=vat_rate_standard,
-            vat_amount=Decimal('30.00'),  # 150 * 20% = 30
-            line_total=Decimal('180.00'),  # 150 + 30 = 180
+            vat_amount=Decimal("30.00"),  # 150 * 20% = 30
+            line_total=Decimal("180.00"),  # 150 + 30 = 180
         )
 
         # Test net amount mismatch
@@ -415,12 +430,12 @@ class TestInvoiceLineItem:
             InvoiceLineItem(
                 line_number=2,
                 description="Invalid Net",
-                quantity=Decimal('2'),
-                unit_price=Decimal('100.00'),
-                net_amount=Decimal('250.00'),  # Should be 200
+                quantity=Decimal("2"),
+                unit_price=Decimal("100.00"),
+                net_amount=Decimal("250.00"),  # Should be 200
                 vat_rate=vat_rate_standard,
-                vat_amount=Decimal('40.00'),
-                line_total=Decimal('240.00'),
+                vat_amount=Decimal("40.00"),
+                line_total=Decimal("240.00"),
             )
 
         # Test VAT amount mismatch
@@ -428,12 +443,12 @@ class TestInvoiceLineItem:
             InvoiceLineItem(
                 line_number=3,
                 description="Invalid VAT",
-                quantity=Decimal('1'),
-                unit_price=Decimal('100.00'),
-                net_amount=Decimal('100.00'),
+                quantity=Decimal("1"),
+                unit_price=Decimal("100.00"),
+                net_amount=Decimal("100.00"),
                 vat_rate=vat_rate_standard,
-                vat_amount=Decimal('25.00'),  # Should be 20
-                line_total=Decimal('125.00'),
+                vat_amount=Decimal("25.00"),  # Should be 20
+                line_total=Decimal("125.00"),
             )
 
         # Test line total mismatch
@@ -441,12 +456,12 @@ class TestInvoiceLineItem:
             InvoiceLineItem(
                 line_number=4,
                 description="Invalid Total",
-                quantity=Decimal('1'),
-                unit_price=Decimal('100.00'),
-                net_amount=Decimal('100.00'),
+                quantity=Decimal("1"),
+                unit_price=Decimal("100.00"),
+                net_amount=Decimal("100.00"),
                 vat_rate=vat_rate_standard,
-                vat_amount=Decimal('20.00'),
-                line_total=Decimal('130.00'),  # Should be 120
+                vat_amount=Decimal("20.00"),
+                line_total=Decimal("130.00"),  # Should be 120
             )
 
     def test_line_item_with_tolerance(self, vat_rate_standard):
@@ -455,12 +470,12 @@ class TestInvoiceLineItem:
         InvoiceLineItem(
             line_number=1,
             description="Rounded Item",
-            quantity=Decimal('1.333'),
-            unit_price=Decimal('75.25'),
-            net_amount=Decimal('100.31'),  # 1.333 * 75.25 = 100.30825 ≈ 100.31
+            quantity=Decimal("1.333"),
+            unit_price=Decimal("75.25"),
+            net_amount=Decimal("100.31"),  # 1.333 * 75.25 = 100.30825 ≈ 100.31
             vat_rate=vat_rate_standard,
-            vat_amount=Decimal('20.06'),  # 100.31 * 20% = 20.062 ≈ 20.06
-            line_total=Decimal('120.37'),  # 100.31 + 20.06 = 120.37
+            vat_amount=Decimal("20.06"),  # 100.31 * 20% = 20.062 ≈ 20.06
+            line_total=Decimal("120.37"),  # 100.31 + 20.06 = 120.37
         )
 
 
@@ -477,7 +492,7 @@ class TestHMRCComplianceResult:
             warnings=[{"field": "postcode", "message": "Format validated"}],
             tax_point_valid=True,
             vat_number_valid=True,
-            currency_valid=True
+            currency_valid=True,
         )
 
     @pytest.fixture
@@ -488,12 +503,12 @@ class TestHMRCComplianceResult:
             missing_required_fields=["vat_number", "supplier_address"],
             validation_errors=[
                 {"field": "vat_number", "message": "Invalid format"},
-                {"field": "total_amount", "message": "Doesn't match line items"}
+                {"field": "total_amount", "message": "Doesn't match line items"},
             ],
             warnings=[{"field": "currency", "message": "Assuming GBP"}],
             tax_point_valid=False,
             vat_number_valid=False,
-            currency_valid=True
+            currency_valid=True,
         )
 
     def test_compliance_result_creation(self, compliant_result):
@@ -515,7 +530,7 @@ class TestHMRCComplianceResult:
             warnings=[],  # Less than 3 warnings
             tax_point_valid=True,
             vat_number_valid=True,
-            currency_valid=True
+            currency_valid=True,
         )
         assert perfect._calculate_score() == 100.0
 
@@ -527,7 +542,7 @@ class TestHMRCComplianceResult:
             warnings=[{"field": "postcode", "message": "warning"}],
             tax_point_valid=True,
             vat_number_valid=False,
-            currency_valid=True
+            currency_valid=True,
         )
         score = partial._calculate_score()
         assert 0 <= score <= 100
@@ -540,7 +555,7 @@ class TestHMRCComplianceResult:
             warnings=[{"warn": "1"}, {"warn": "2"}, {"warn": "3"}],  # Exactly 3
             tax_point_valid=False,
             vat_number_valid=False,
-            currency_valid=False
+            currency_valid=False,
         )
         assert failed._calculate_score() == 0.0
 
@@ -571,8 +586,8 @@ class TestUKInvoiceData:
         """Create standard VAT rate fixture."""
         return VATRate(
             rate_type=VATRateType.STANDARD,
-            percentage=Decimal('20.0'),
-            description="Standard rate"
+            percentage=Decimal("20.0"),
+            description="Standard rate",
         )
 
     @pytest.fixture
@@ -580,8 +595,8 @@ class TestUKInvoiceData:
         """Create reduced VAT rate fixture."""
         return VATRate(
             rate_type=VATRateType.REDUCED,
-            percentage=Decimal('5.0'),
-            description="Reduced rate"
+            percentage=Decimal("5.0"),
+            description="Reduced rate",
         )
 
     @pytest.fixture
@@ -592,19 +607,16 @@ class TestUKInvoiceData:
             street="Supplier Street",
             town_city="London",
             postcode="SW1A 1AA",
-            country="United Kingdom"
+            country="United Kingdom",
         )
 
-        contact = ContactInfo(
-            email="supplier@example.com",
-            phone="02071234567"
-        )
+        contact = ContactInfo(email="supplier@example.com", phone="02071234567")
 
         return UKBusinessEntity(
             name="Supplier Company Ltd",
             vat_number="GB123456789",
             address=address,
-            contact=contact
+            contact=contact,
         )
 
     @pytest.fixture
@@ -615,13 +627,10 @@ class TestUKInvoiceData:
             street="Customer Road",
             town_city="Manchester",
             postcode="M1 1AA",
-            country="United Kingdom"
+            country="United Kingdom",
         )
 
-        return UKBusinessEntity(
-            name="Customer Company Ltd",
-            address=address
-        )
+        return UKBusinessEntity(name="Customer Company Ltd", address=address)
 
     @pytest.fixture
     def sample_line_items(self, vat_rate_standard, vat_rate_reduced):
@@ -630,23 +639,23 @@ class TestUKInvoiceData:
             InvoiceLineItem(
                 line_number=1,
                 description="Product A",
-                quantity=Decimal('2'),
-                unit_price=Decimal('100.00'),
-                net_amount=Decimal('200.00'),
+                quantity=Decimal("2"),
+                unit_price=Decimal("100.00"),
+                net_amount=Decimal("200.00"),
                 vat_rate=vat_rate_standard,
-                vat_amount=Decimal('40.00'),
-                line_total=Decimal('240.00')
+                vat_amount=Decimal("40.00"),
+                line_total=Decimal("240.00"),
             ),
             InvoiceLineItem(
                 line_number=2,
                 description="Service B",
-                quantity=Decimal('1'),
-                unit_price=Decimal('200.00'),
-                net_amount=Decimal('200.00'),
+                quantity=Decimal("1"),
+                unit_price=Decimal("200.00"),
+                net_amount=Decimal("200.00"),
                 vat_rate=vat_rate_reduced,
-                vat_amount=Decimal('10.00'),
-                line_total=Decimal('210.00')
-            )
+                vat_amount=Decimal("10.00"),
+                line_total=Decimal("210.00"),
+            ),
         ]
 
     @pytest.fixture
@@ -659,7 +668,7 @@ class TestUKInvoiceData:
             supplier=sample_supplier,
             customer=sample_customer,
             line_items=sample_line_items,
-            currency="GBP"
+            currency="GBP",
         )
 
     def test_invoice_creation(self, complete_invoice):
@@ -675,13 +684,13 @@ class TestUKInvoiceData:
         complete_invoice._calculate_amounts()
 
         # Net amount should be sum of line item nets
-        assert complete_invoice.net_amount == Decimal('400.00')  # 200 + 200
+        assert complete_invoice.net_amount == Decimal("400.00")  # 200 + 200
 
         # VAT amount should be sum of line item VATs
-        assert complete_invoice.vat_amount == Decimal('50.00')  # 40 + 10
+        assert complete_invoice.vat_amount == Decimal("50.00")  # 40 + 10
 
         # Total should be net + VAT
-        assert complete_invoice.total_amount == Decimal('450.00')  # 400 + 50
+        assert complete_invoice.total_amount == Decimal("450.00")  # 400 + 50
 
         # VAT rates present should include both rates
         assert len(complete_invoice.vat_rates_present) == 2
@@ -692,9 +701,9 @@ class TestUKInvoiceData:
     def test_invoice_post_init(self, complete_invoice):
         """Test post-initialization calculations."""
         # These should be calculated automatically
-        assert complete_invoice.net_amount == Decimal('400.00')
-        assert complete_invoice.vat_amount == Decimal('50.00')
-        assert complete_invoice.total_amount == Decimal('450.00')
+        assert complete_invoice.net_amount == Decimal("400.00")
+        assert complete_invoice.vat_amount == Decimal("50.00")
+        assert complete_invoice.total_amount == Decimal("450.00")
         assert len(complete_invoice.vat_rates_present) == 2
 
     def test_data_completeness_calculation(self):
@@ -708,7 +717,7 @@ class TestUKInvoiceData:
             invoice_number="INV-001",
             invoice_date=datetime.now(),
             supplier=UKBusinessEntity(name="Supplier Ltd"),
-            total_amount=Decimal('100.00')
+            total_amount=Decimal("100.00"),
         )
 
         # 4 out of 8 fields = 50%
@@ -720,9 +729,9 @@ class TestUKInvoiceData:
             invoice_date=datetime.now(),
             supplier=UKBusinessEntity(name="S", address=UKAddress(street="Test")),
             customer=UKBusinessEntity(name="C"),
-            total_amount=Decimal('100'),
-            vat_amount=Decimal('20'),
-            net_amount=Decimal('80')
+            total_amount=Decimal("100"),
+            vat_amount=Decimal("20"),
+            net_amount=Decimal("80"),
         )
         # 8 out of 8 fields = 100%
         assert complete.data_completeness_score == 100.0
@@ -780,15 +789,15 @@ class TestUKInvoiceData:
         invoice = UKInvoiceData(
             invoice_number="INV-001",
             invoice_date=datetime(2023, 10, 1),
-            total_amount=Decimal('120.00'),
-            amount_paid=Decimal('50.00'),
+            total_amount=Decimal("120.00"),
+            amount_paid=Decimal("50.00"),
             payment_terms="Net 30",
             due_date=datetime(2023, 10, 31),
-            payment_method="Bank Transfer"
+            payment_method="Bank Transfer",
         )
 
         invoice._calculate_amounts()
-        assert invoice.amount_due == Decimal('70.00')  # 120 - 50
+        assert invoice.amount_due == Decimal("70.00")  # 120 - 50
         assert invoice.payment_terms == "Net 30"
         assert invoice.due_date.year == 2023
         assert invoice.due_date.month == 10
@@ -805,30 +814,28 @@ class TestEnhancedModels:
             building_number="1",
             street="Test Street",
             town_city="London",
-            postcode="SW1A 1AA"
+            postcode="SW1A 1AA",
         )
 
         supplier = UKBusinessEntity(
-            name="Test Supplier Ltd",
-            vat_number="GB123456789",
-            address=address
+            name="Test Supplier Ltd", vat_number="GB123456789", address=address
         )
 
         vat_rate = VATRate(
             rate_type=VATRateType.STANDARD,
-            percentage=Decimal('20.0'),
-            description="Standard"
+            percentage=Decimal("20.0"),
+            description="Standard",
         )
 
         line_item = InvoiceLineItem(
             line_number=1,
             description="Test Item",
-            quantity=Decimal('2'),
-            unit_price=Decimal('50.00'),
-            net_amount=Decimal('100.00'),
+            quantity=Decimal("2"),
+            unit_price=Decimal("50.00"),
+            net_amount=Decimal("100.00"),
             vat_rate=vat_rate,
-            vat_amount=Decimal('20.00'),
-            line_total=Decimal('120.00')
+            vat_amount=Decimal("20.00"),
+            line_total=Decimal("120.00"),
         )
 
         return UKInvoiceData(
@@ -837,7 +844,7 @@ class TestEnhancedModels:
             supplier=supplier,
             customer=UKBusinessEntity(name="Customer Ltd"),
             line_items=[line_item],
-            total_amount=Decimal('120.00')
+            total_amount=Decimal("120.00"),
         )
 
     def test_uk_address_enhanced_conversion(self):
@@ -846,7 +853,7 @@ class TestEnhancedModels:
             building_number="123",
             street="Main St",
             town_city="London",
-            postcode="SW1A 1AA"
+            postcode="SW1A 1AA",
         )
 
         enhanced = UKAddressEnhanced.from_uk_address(address)
@@ -860,10 +867,7 @@ class TestEnhancedModels:
 
     def test_contact_info_enhanced_conversion(self):
         """Test ContactInfo to ContactInfoEnhanced conversion."""
-        contact = ContactInfo(
-            email="test@example.com",
-            phone="02071234567"
-        )
+        contact = ContactInfo(email="test@example.com", phone="02071234567")
 
         enhanced = ContactInfoEnhanced.from_contact_info(contact)
 
@@ -875,9 +879,7 @@ class TestEnhancedModels:
     def test_business_entity_enhanced_conversion(self):
         """Test UKBusinessEntity to enhanced conversion."""
         entity = UKBusinessEntity(
-            name="Test Ltd",
-            vat_number="GB123456789",
-            company_number="01234567"
+            name="Test Ltd", vat_number="GB123456789", company_number="01234567"
         )
 
         enhanced = UKBusinessEntityEnhanced.from_uk_business_entity(entity)
@@ -891,19 +893,19 @@ class TestEnhancedModels:
         """Test InvoiceLineItem to enhanced conversion."""
         vat_rate = VATRate(
             rate_type=VATRateType.STANDARD,
-            percentage=Decimal('20.0'),
-            description="Standard"
+            percentage=Decimal("20.0"),
+            description="Standard",
         )
 
         item = InvoiceLineItem(
             line_number=1,
             description="Test Product",
-            quantity=Decimal('3'),
-            unit_price=Decimal('33.33'),
-            net_amount=Decimal('99.99'),
+            quantity=Decimal("3"),
+            unit_price=Decimal("33.33"),
+            net_amount=Decimal("99.99"),
             vat_rate=vat_rate,
-            vat_amount=Decimal('20.00'),
-            line_total=Decimal('119.99')
+            vat_amount=Decimal("20.00"),
+            line_total=Decimal("119.99"),
         )
 
         enhanced = InvoiceLineItemEnhanced.from_invoice_line_item(item, 1)
@@ -932,7 +934,9 @@ class TestEnhancedModels:
         # Check entities
         assert "supplier" in enhanced.entities
         assert "customer" in enhanced.entities
-        assert enhanced.entities["supplier"].identification["name"] == "Test Supplier Ltd"
+        assert (
+            enhanced.entities["supplier"].identification["name"] == "Test Supplier Ltd"
+        )
 
         # Check transaction
         assert len(enhanced.transaction["line_items"]) == 1
@@ -952,7 +956,7 @@ class TestValidationResults:
             warnings=[{"field": "postcode", "message": "Format warning"}],
             tax_point_valid=True,
             vat_number_valid=True,
-            currency_valid=True
+            currency_valid=True,
         )
 
     @pytest.fixture
@@ -964,20 +968,21 @@ class TestValidationResults:
             supplier=UKBusinessEntity(
                 name="Supplier Ltd",
                 vat_number="GB123456789",
-                address=UKAddress(postcode="SW1A 1AA")
+                address=UKAddress(postcode="SW1A 1AA"),
             ),
-            total_amount=Decimal('120.00'),
-            vat_amount=Decimal('20.00'),
-            net_amount=Decimal('100.00'),
+            total_amount=Decimal("120.00"),
+            vat_amount=Decimal("20.00"),
+            net_amount=Decimal("100.00"),
             extraction_confidence=0.85,
-            data_completeness_score=75.0
+            data_completeness_score=75.0,
         )
 
-    def test_validation_results_creation(self, sample_hmrc_compliance, sample_invoice_for_validation):
+    def test_validation_results_creation(
+        self, sample_hmrc_compliance, sample_invoice_for_validation
+    ):
         """Test validation results creation."""
         validation = ValidationResults.from_hmrc_compliance_and_invoice(
-            sample_hmrc_compliance,
-            sample_invoice_for_validation
+            sample_hmrc_compliance, sample_invoice_for_validation
         )
 
         # Check structure
@@ -1006,9 +1011,9 @@ class TestValidationResults:
         """Test calculation accuracy scoring."""
         # Create invoice with correct calculations
         invoice = UKInvoiceData(
-            net_amount=Decimal('100.00'),
-            vat_amount=Decimal('20.00'),
-            total_amount=Decimal('120.00')  # 100 + 20 = 120
+            net_amount=Decimal("100.00"),
+            vat_amount=Decimal("20.00"),
+            total_amount=Decimal("120.00"),  # 100 + 20 = 120
         )
 
         validation = ValidationResults()
@@ -1017,9 +1022,9 @@ class TestValidationResults:
 
         # Create invoice with incorrect total
         invoice2 = UKInvoiceData(
-            net_amount=Decimal('100.00'),
-            vat_amount=Decimal('20.00'),
-            total_amount=Decimal('125.00')  # Should be 120
+            net_amount=Decimal("100.00"),
+            vat_amount=Decimal("20.00"),
+            total_amount=Decimal("125.00"),  # Should be 120
         )
 
         accuracy2 = validation._calculate_calculation_accuracy(invoice2)
@@ -1038,7 +1043,7 @@ class TestValidationResults:
             name="Test Ltd",
             vat_number="GB123456789",
             company_number="01234567",
-            address=UKAddress(postcode="SW1A 1AA")
+            address=UKAddress(postcode="SW1A 1AA"),
         )
         invoice2 = UKInvoiceData(supplier=supplier)
         score2 = validation._calculate_supplier_verification_score(invoice2)
@@ -1062,29 +1067,28 @@ class TestBusinessIntelligence:
             invoice_date=datetime(2023, 10, 1),
             due_date=datetime(2023, 10, 31),
             supplier=UKBusinessEntity(
-                name="Office Supplies Ltd",
-                vat_number="GB123456789"
+                name="Office Supplies Ltd", vat_number="GB123456789"
             ),
             line_items=[
                 InvoiceLineItem(
                     line_number=1,
                     description="Office paper",
-                    quantity=Decimal('5'),
-                    unit_price=Decimal('20.00'),
-                    net_amount=Decimal('100.00'),
+                    quantity=Decimal("5"),
+                    unit_price=Decimal("20.00"),
+                    net_amount=Decimal("100.00"),
                     vat_rate=VATRate(
                         rate_type=VATRateType.STANDARD,
-                        percentage=Decimal('20.0'),
-                        description="Standard"
+                        percentage=Decimal("20.0"),
+                        description="Standard",
                     ),
-                    vat_amount=Decimal('20.00'),
-                    line_total=Decimal('120.00')
+                    vat_amount=Decimal("20.00"),
+                    line_total=Decimal("120.00"),
                 )
             ],
-            total_amount=Decimal('120.00'),
-            vat_amount=Decimal('20.00'),
-            net_amount=Decimal('100.00'),
-            is_vat_invoice=True
+            total_amount=Decimal("120.00"),
+            vat_amount=Decimal("20.00"),
+            net_amount=Decimal("100.00"),
+            is_vat_invoice=True,
         )
 
     def test_business_intelligence_creation(self, sample_invoice_for_bi):
@@ -1120,12 +1124,12 @@ class TestBusinessIntelligence:
                 InvoiceLineItem(
                     line_number=1,
                     description="Paper and pens for office use",
-                    quantity=Decimal('1'),
-                    unit_price=Decimal('100.00'),
-                    net_amount=Decimal('100.00'),
-                    vat_rate=VATRate(VATRateType.STANDARD, Decimal('20.0'), ""),
-                    vat_amount=Decimal('20.00'),
-                    line_total=Decimal('120.00')
+                    quantity=Decimal("1"),
+                    unit_price=Decimal("100.00"),
+                    net_amount=Decimal("100.00"),
+                    vat_rate=VATRate(VATRateType.STANDARD, Decimal("20.0"), ""),
+                    vat_amount=Decimal("20.00"),
+                    line_total=Decimal("120.00"),
                 )
             ]
         )
@@ -1139,12 +1143,12 @@ class TestBusinessIntelligence:
                 InvoiceLineItem(
                     line_number=1,
                     description="Software license subscription",
-                    quantity=Decimal('1'),
-                    unit_price=Decimal('200.00'),
-                    net_amount=Decimal('200.00'),
-                    vat_rate=VATRate(VATRateType.STANDARD, Decimal('20.0'), ""),
-                    vat_amount=Decimal('40.00'),
-                    line_total=Decimal('240.00')
+                    quantity=Decimal("1"),
+                    unit_price=Decimal("200.00"),
+                    net_amount=Decimal("200.00"),
+                    vat_rate=VATRate(VATRateType.STANDARD, Decimal("20.0"), ""),
+                    vat_amount=Decimal("40.00"),
+                    line_total=Decimal("240.00"),
                 )
             ]
         )
@@ -1158,12 +1162,12 @@ class TestBusinessIntelligence:
                 InvoiceLineItem(
                     line_number=1,
                     description="Professional consulting services",
-                    quantity=Decimal('10'),
-                    unit_price=Decimal('50.00'),
-                    net_amount=Decimal('500.00'),
-                    vat_rate=VATRate(VATRateType.STANDARD, Decimal('20.0'), ""),
-                    vat_amount=Decimal('100.00'),
-                    line_total=Decimal('600.00')
+                    quantity=Decimal("10"),
+                    unit_price=Decimal("50.00"),
+                    net_amount=Decimal("500.00"),
+                    vat_rate=VATRate(VATRateType.STANDARD, Decimal("20.0"), ""),
+                    vat_amount=Decimal("100.00"),
+                    line_total=Decimal("600.00"),
                 )
             ]
         )
@@ -1198,7 +1202,7 @@ class TestBusinessIntelligence:
             invoice_number="INV-001",
             invoice_date=datetime.now(),
             supplier=UKBusinessEntity(name="Supplier Ltd"),
-            total_amount=Decimal('100.00')
+            total_amount=Decimal("100.00"),
         )
         assert BusinessIntelligence._is_ready_for_export(complete) == True
 
@@ -1206,7 +1210,7 @@ class TestBusinessIntelligence:
         incomplete1 = UKInvoiceData(
             invoice_date=datetime.now(),
             supplier=UKBusinessEntity(name="Supplier Ltd"),
-            total_amount=Decimal('100.00')
+            total_amount=Decimal("100.00"),
         )
         assert BusinessIntelligence._is_ready_for_export(incomplete1) == False
 
@@ -1214,7 +1218,7 @@ class TestBusinessIntelligence:
         incomplete2 = UKInvoiceData(
             invoice_number="INV-001",
             invoice_date=datetime.now(),
-            total_amount=Decimal('100.00')
+            total_amount=Decimal("100.00"),
         )
         assert BusinessIntelligence._is_ready_for_export(incomplete2) == False
 
@@ -1229,24 +1233,24 @@ class TestProcessingInsights:
             invoice_number="INV-001",
             invoice_date=datetime.now(),
             supplier=UKBusinessEntity(name="Supplier Ltd"),
-            total_amount=Decimal('100.00'),
-            vat_amount=Decimal('20.00'),
+            total_amount=Decimal("100.00"),
+            vat_amount=Decimal("20.00"),
             line_items=[
                 InvoiceLineItem(
                     line_number=1,
                     description="Test",
-                    quantity=Decimal('1'),
-                    unit_price=Decimal('100.00'),
-                    net_amount=Decimal('100.00'),
-                    vat_rate=VATRate(VATRateType.STANDARD, Decimal('20.0'), ""),
-                    vat_amount=Decimal('20.00'),
-                    line_total=Decimal('120.00')
+                    quantity=Decimal("1"),
+                    unit_price=Decimal("100.00"),
+                    net_amount=Decimal("100.00"),
+                    vat_rate=VATRate(VATRateType.STANDARD, Decimal("20.0"), ""),
+                    vat_amount=Decimal("20.00"),
+                    line_total=Decimal("120.00"),
                 )
             ],
             extraction_confidence=0.75,
             page_count=2,
             raw_zone_assignments={"zone1": "value1"},
-            raw_entity_tags={"entity_types": ["date", "amount"]}
+            raw_entity_tags={"entity_types": ["date", "amount"]},
         )
 
     def test_processing_insights_creation(self, sample_invoice_for_insights):
@@ -1255,9 +1259,7 @@ class TestProcessingInsights:
         job_context = {"job_id": "123", "user_id": "user1"}
 
         insights = ProcessingInsights.from_invoice_data_and_context(
-            sample_invoice_for_insights,
-            raw_text,
-            job_context
+            sample_invoice_for_insights, raw_text, job_context
         )
 
         # Check structure
@@ -1295,27 +1297,21 @@ class TestProcessingInsights:
         uk_invoice = UKInvoiceData(
             currency="GBP",
             vat_number="GB123456789",
-            supplier=UKBusinessEntity(
-                address=UKAddress(country="United Kingdom")
-            )
+            supplier=UKBusinessEntity(address=UKAddress(country="United Kingdom")),
         )
         assert ProcessingInsights._is_uk_invoice(uk_invoice) == True
 
         # Probably UK (2 indicators)
         probable_uk = UKInvoiceData(
             currency="GBP",
-            supplier=UKBusinessEntity(
-                address=UKAddress(country="United Kingdom")
-            )
+            supplier=UKBusinessEntity(address=UKAddress(country="United Kingdom")),
         )
         assert ProcessingInsights._is_uk_invoice(probable_uk) == True
 
         # Possibly UK (1 indicator)
         possible_uk = UKInvoiceData(
             currency="GBP",
-            supplier=UKBusinessEntity(
-                address=UKAddress(country="USA")  # Not UK
-            )
+            supplier=UKBusinessEntity(address=UKAddress(country="USA")),  # Not UK
         )
         assert ProcessingInsights._is_uk_invoice(possible_uk) == False
 
@@ -1323,9 +1319,7 @@ class TestProcessingInsights:
         not_uk = UKInvoiceData(
             currency="USD",
             vat_number="US123456789",  # Not GB
-            supplier=UKBusinessEntity(
-                address=UKAddress(country="USA")
-            )
+            supplier=UKBusinessEntity(address=UKAddress(country="USA")),
         )
         assert ProcessingInsights._is_uk_invoice(not_uk) == False
 
@@ -1340,30 +1334,28 @@ class TestUKInvoiceResponse:
             building_number="1",
             street="Test Street",
             town_city="London",
-            postcode="SW1A 1AA"
+            postcode="SW1A 1AA",
         )
 
         supplier = UKBusinessEntity(
-            name="Test Supplier Ltd",
-            vat_number="GB123456789",
-            address=address
+            name="Test Supplier Ltd", vat_number="GB123456789", address=address
         )
 
         vat_rate = VATRate(
             rate_type=VATRateType.STANDARD,
-            percentage=Decimal('20.0'),
-            description="Standard"
+            percentage=Decimal("20.0"),
+            description="Standard",
         )
 
         line_item = InvoiceLineItem(
             line_number=1,
             description="Test Item",
-            quantity=Decimal('2'),
-            unit_price=Decimal('50.00'),
-            net_amount=Decimal('100.00'),
+            quantity=Decimal("2"),
+            unit_price=Decimal("50.00"),
+            net_amount=Decimal("100.00"),
             vat_rate=vat_rate,
-            vat_amount=Decimal('20.00'),
-            line_total=Decimal('120.00')
+            vat_amount=Decimal("20.00"),
+            line_total=Decimal("120.00"),
         )
 
         return UKInvoiceData(
@@ -1372,7 +1364,7 @@ class TestUKInvoiceResponse:
             supplier=supplier,
             customer=UKBusinessEntity(name="Customer Ltd"),
             line_items=[line_item],
-            total_amount=Decimal('120.00')
+            total_amount=Decimal("120.00"),
         )
 
     @pytest.fixture
@@ -1383,7 +1375,7 @@ class TestUKInvoiceResponse:
             user_id="user456",
             status="success",
             source_filename="invoice.pdf",
-            page_count=1
+            page_count=1,
         )
 
         invoice_enhanced = UKInvoiceDataEnhanced.from_uk_invoice_data(sample_invoice)
@@ -1395,20 +1387,17 @@ class TestUKInvoiceResponse:
             warnings=[],
             tax_point_valid=True,
             vat_number_valid=True,
-            currency_valid=True
+            currency_valid=True,
         )
 
         validation = ValidationResults.from_hmrc_compliance_and_invoice(
-            hmrc_compliance,
-            sample_invoice
+            hmrc_compliance, sample_invoice
         )
 
         business_intelligence = BusinessIntelligence.from_invoice_data(sample_invoice)
 
         processing_insights = ProcessingInsights.from_invoice_data_and_context(
-            sample_invoice,
-            "Sample raw text",
-            {"job_id": "123"}
+            sample_invoice, "Sample raw text", {"job_id": "123"}
         )
 
         return UKInvoiceResponse(
@@ -1417,7 +1406,7 @@ class TestUKInvoiceResponse:
             validation=validation,
             business_intelligence=business_intelligence,
             processing_insights=processing_insights,
-            transformed={"export": "ready"}
+            transformed={"export": "ready"},
         )
 
     def test_invoice_response_creation(self, sample_invoice_response):
@@ -1529,10 +1518,7 @@ class TestEdgeCasesAndErrorHandling:
         """Test handling of empty strings."""
         # Address with empty strings
         address = UKAddress(
-            building_number="",
-            street="",
-            town_city="London",
-            postcode=""
+            building_number="", street="", town_city="London", postcode=""
         )
         assert address.to_string() == "London"  # Should skip empty fields
 
@@ -1545,10 +1531,7 @@ class TestEdgeCasesAndErrorHandling:
         """Test handling of None values."""
         # Create invoice with None values
         invoice = UKInvoiceData(
-            invoice_number=None,
-            invoice_date=None,
-            supplier=None,
-            line_items=[]
+            invoice_number=None, invoice_date=None, supplier=None, line_items=[]
         )
 
         # Should handle gracefully
@@ -1568,27 +1551,27 @@ class TestEdgeCasesAndErrorHandling:
         item = InvoiceLineItem(
             line_number=1,
             description="Precise Item",
-            quantity=Decimal('1.333333'),
-            unit_price=Decimal('33.333333'),
-            net_amount=Decimal('44.444444'),
-            vat_rate=VATRate(VATRateType.STANDARD, Decimal('20.0'), ""),
-            vat_amount=Decimal('8.888889'),
-            line_total=Decimal('53.333333')
+            quantity=Decimal("1.333333"),
+            unit_price=Decimal("33.333333"),
+            net_amount=Decimal("44.444444"),
+            vat_rate=VATRate(VATRateType.STANDARD, Decimal("20.0"), ""),
+            vat_amount=Decimal("8.888889"),
+            line_total=Decimal("53.333333"),
         )
 
         # Should calculate correctly within tolerance
-        assert item.net_amount == Decimal('44.444444')
+        assert item.net_amount == Decimal("44.444444")
 
         # Test with rounding
         InvoiceLineItem(
             line_number=2,
             description="Rounded",
-            quantity=Decimal('1'),
-            unit_price=Decimal('33.33'),
-            net_amount=Decimal('33.33'),
-            vat_rate=VATRate(VATRateType.STANDARD, Decimal('20.0'), ""),
-            vat_amount=Decimal('6.67'),  # 33.33 * 20% = 6.666 ≈ 6.67
-            line_total=Decimal('40.00')  # 33.33 + 6.67 = 40.00
+            quantity=Decimal("1"),
+            unit_price=Decimal("33.33"),
+            net_amount=Decimal("33.33"),
+            vat_rate=VATRate(VATRateType.STANDARD, Decimal("20.0"), ""),
+            vat_amount=Decimal("6.67"),  # 33.33 * 20% = 6.666 ≈ 6.67
+            line_total=Decimal("40.00"),  # 33.33 + 6.67 = 40.00
         )
 
     def test_invalid_date_strings(self):
@@ -1627,7 +1610,7 @@ class TestIntegrationScenarios:
             street="Victoria Street",
             town_city="London",
             postcode="SW1H 0ET",
-            country="United Kingdom"
+            country="United Kingdom",
         )
 
         supplier = UKBusinessEntity(
@@ -1636,11 +1619,8 @@ class TestIntegrationScenarios:
             company_number="01234567",
             vat_number="GB123456789",
             address=supplier_address,
-            contact=ContactInfo(
-                email="sales@widgets-uk.com",
-                phone="02079460000"
-            ),
-            entity_type="LTD"
+            contact=ContactInfo(email="sales@widgets-uk.com", phone="02079460000"),
+            entity_type="LTD",
         )
 
         customer = UKBusinessEntity(
@@ -1649,8 +1629,8 @@ class TestIntegrationScenarios:
                 building_name="Customer House",
                 street="Business Avenue",
                 town_city="Manchester",
-                postcode="M1 1AA"
-            )
+                postcode="M1 1AA",
+            ),
         )
 
         # 2. Create line items with different VAT rates
@@ -1658,25 +1638,25 @@ class TestIntegrationScenarios:
             InvoiceLineItem(
                 line_number=1,
                 description="Premium Widgets",
-                quantity=Decimal('10'),
-                unit_price=Decimal('50.00'),
-                net_amount=Decimal('500.00'),
-                vat_rate=VATRate(VATRateType.STANDARD, Decimal('20.0'), "Standard"),
-                vat_amount=Decimal('100.00'),
-                line_total=Decimal('600.00'),
-                unit_of_measure="each"
+                quantity=Decimal("10"),
+                unit_price=Decimal("50.00"),
+                net_amount=Decimal("500.00"),
+                vat_rate=VATRate(VATRateType.STANDARD, Decimal("20.0"), "Standard"),
+                vat_amount=Decimal("100.00"),
+                line_total=Decimal("600.00"),
+                unit_of_measure="each",
             ),
             InvoiceLineItem(
                 line_number=2,
                 description="Energy-saving Widgets",
-                quantity=Decimal('5'),
-                unit_price=Decimal('40.00'),
-                net_amount=Decimal('200.00'),
-                vat_rate=VATRate(VATRateType.REDUCED, Decimal('5.0'), "Reduced"),
-                vat_amount=Decimal('10.00'),
-                line_total=Decimal('210.00'),
-                unit_of_measure="each"
-            )
+                quantity=Decimal("5"),
+                unit_price=Decimal("40.00"),
+                net_amount=Decimal("200.00"),
+                vat_rate=VATRate(VATRateType.REDUCED, Decimal("5.0"), "Reduced"),
+                vat_amount=Decimal("10.00"),
+                line_total=Decimal("210.00"),
+                unit_of_measure="each",
+            ),
         ]
 
         # 3. Create complete invoice
@@ -1697,13 +1677,13 @@ class TestIntegrationScenarios:
             vat_scheme="Standard",
             extraction_confidence=0.92,
             source_filename="widget_invoice_20231015.pdf",
-            page_count=2
+            page_count=2,
         )
 
         # 4. Verify automatic calculations
-        assert invoice.net_amount == Decimal('700.00')  # 500 + 200
-        assert invoice.vat_amount == Decimal('110.00')  # 100 + 10
-        assert invoice.total_amount == Decimal('810.00')  # 700 + 110
+        assert invoice.net_amount == Decimal("700.00")  # 500 + 200
+        assert invoice.vat_amount == Decimal("110.00")  # 100 + 10
+        assert invoice.total_amount == Decimal("810.00")  # 700 + 110
 
         # 5. Verify VAT rates extraction
         assert len(invoice.vat_rates_present) == 2
@@ -1739,7 +1719,7 @@ class TestIntegrationScenarios:
             source_filename="widget_invoice_20231015.pdf",
             page_count=2,
             pipeline_version="2.0",
-            uk_specialized=True
+            uk_specialized=True,
         )
 
         # Create mock HMRC compliance
@@ -1750,20 +1730,19 @@ class TestIntegrationScenarios:
             warnings=[{"field": "customer_vat", "message": "Not provided"}],
             tax_point_valid=True,
             vat_number_valid=True,
-            currency_valid=True
+            currency_valid=True,
         )
 
         invoice.hmrc_compliance = hmrc_compliance
 
         validation = ValidationResults.from_hmrc_compliance_and_invoice(
-            hmrc_compliance,
-            invoice
+            hmrc_compliance, invoice
         )
 
         processing_insights = ProcessingInsights.from_invoice_data_and_context(
             invoice,
             "Raw OCR text would go here",
-            {"job_id": "widget_123", "extraction_time": 2.5}
+            {"job_id": "widget_123", "extraction_time": 2.5},
         )
 
         response = UKInvoiceResponse(
@@ -1772,14 +1751,20 @@ class TestIntegrationScenarios:
             validation=validation,
             business_intelligence=bi,
             processing_insights=processing_insights,
-            transformed={"mtd_format": mtd_data}
+            transformed={"mtd_format": mtd_data},
         )
 
         # 11. Verify complete response
         response_dict = response.to_dict()
         assert response_dict["metadata"]["processing"]["status"] == "success"
-        assert response_dict["invoice"]["legal"]["identification"]["invoice_number"] == "INV-WIDGET-2023-001"
-        assert response_dict["business_intelligence"]["accounting"]["ready_for_export"] == True
+        assert (
+            response_dict["invoice"]["legal"]["identification"]["invoice_number"]
+            == "INV-WIDGET-2023-001"
+        )
+        assert (
+            response_dict["business_intelligence"]["accounting"]["ready_for_export"]
+            == True
+        )
 
         # 12. Verify JSON serialization
         json_str = json.dumps(response_dict, default=str)
@@ -1792,7 +1777,7 @@ class TestIntegrationScenarios:
             invoice_number="MIN-001",
             invoice_date=datetime.now(),
             supplier=UKBusinessEntity(name="Supplier"),
-            total_amount=Decimal('100.00')
+            total_amount=Decimal("100.00"),
         )
 
         # Should still work
@@ -1814,11 +1799,10 @@ class TestIntegrationScenarios:
             invoice_number="FOREIGN-001",
             invoice_date=datetime.now(),
             supplier=UKBusinessEntity(
-                name="US Supplier Inc",
-                address=UKAddress(country="USA")
+                name="US Supplier Inc", address=UKAddress(country="USA")
             ),
             currency="USD",
-            total_amount=Decimal('1000.00')
+            total_amount=Decimal("1000.00"),
         )
 
         # Should still process
@@ -1832,17 +1816,13 @@ class TestIntegrationScenarios:
             warnings=[{"field": "currency", "message": "Non-GBP currency"}],
             tax_point_valid=True,
             vat_number_valid=True,
-            currency_valid=False  # False for non-GBP
+            currency_valid=False,  # False for non-GBP
         )
 
         invoice.hmrc_compliance = hmrc_compliance
 
         # UK detection should be false
         insights = ProcessingInsights.from_invoice_data_and_context(
-            invoice,
-            "Foreign invoice",
-            {}
+            invoice, "Foreign invoice", {}
         )
         assert insights.extraction_summary["uk_invoice_detected"] == False
-
-

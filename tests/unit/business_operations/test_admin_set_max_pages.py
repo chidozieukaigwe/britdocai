@@ -1,11 +1,12 @@
-import os
-import pytest
 import asyncio
+import os
 
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
 from business_operations.api.v1 import admin_billing
 from business_operations.api.v1.admin_billing import SetMaxPagesRequest
-from fastapi.testclient import TestClient
-from app.main import app
 
 
 def test_validate_max_pages_ok():
@@ -34,24 +35,40 @@ async def test_admin_set_subscription_max_pages_token_and_validation(monkeypatch
     # Patch SubscriptionService to avoid DB calls
     called = {}
 
-    async def fake_update_subscription(self, user_id, tier, monthly_quota, monthly_api_credits, metadata=None):
-        called['args'] = dict(user_id=user_id, tier=tier, metadata=metadata)
+    async def fake_update_subscription(
+        self, user_id, tier, monthly_quota, monthly_api_credits, metadata=None
+    ):
+        called["args"] = dict(user_id=user_id, tier=tier, metadata=metadata)
         return {}
 
     def fake_get_db(self):
         class FakeColl:
             async def find_one(self, *a, **k):
-                return {"user_id": "u1", "tier": "free", "monthly_quota_documents": 100, "monthly_api_credits": 100, "metadata": {}}
+                return {
+                    "user_id": "u1",
+                    "tier": "free",
+                    "monthly_quota_documents": 100,
+                    "monthly_api_credits": 100,
+                    "metadata": {},
+                }
 
             async def insert_one(self, *a, **k):
                 return None
 
-        return type("DB", (), {"subscriptions": FakeColl(), "billing_audit": FakeColl()})()
+        return type(
+            "DB", (), {"subscriptions": FakeColl(), "billing_audit": FakeColl()}
+        )()
 
-    monkeypatch.setattr("business_operations.api.v1.admin_billing.SubscriptionService.update_subscription",
-                        fake_update_subscription, raising=False)
     monkeypatch.setattr(
-        "business_operations.api.v1.admin_billing.SubscriptionService._get_db", fake_get_db, raising=False)
+        "business_operations.api.v1.admin_billing.SubscriptionService.update_subscription",
+        fake_update_subscription,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        "business_operations.api.v1.admin_billing.SubscriptionService._get_db",
+        fake_get_db,
+        raising=False,
+    )
 
     client = TestClient(app)
 

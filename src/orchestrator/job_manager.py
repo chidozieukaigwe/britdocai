@@ -2,16 +2,18 @@
 Minimal job management for MVP.
 No factories, no caches, no managers - just job tracking.
 """
-import uuid
 import logging
+import uuid
 from datetime import datetime
-from typing import Dict, Any, Optional, List
 from enum import Enum
+from typing import Any, Dict, List, Optional
 
-from orchestrator.models.job_models import JobStatus
 import sentry_sdk
 
+from orchestrator.models.job_models import JobStatus
+
 logger = logging.getLogger("mvp.job_manager")
+
 
 class JobManager:
     """
@@ -26,7 +28,9 @@ class JobManager:
             mongo_collection: MongoDB collection for job storage
         """
         self.collection = mongo_collection
-        logger.info(f"SimpleJobManager initialized with collection: {mongo_collection is not None}")
+        logger.info(
+            f"SimpleJobManager initialized with collection: {mongo_collection is not None}"
+        )
 
     async def create_job(self, user_id: str, filename: str = None) -> str:
         """
@@ -47,7 +51,7 @@ class JobManager:
             "updated_at": datetime.now(),
             "steps": {},
             "result": None,
-            "error": None
+            "error": None,
         }
 
         # FIX: Explicitly check for None instead of truthy test
@@ -55,10 +59,14 @@ class JobManager:
             try:
                 # Record insert result for debugging
                 res = await self.collection.insert_one(job_data.copy())
-                cid = getattr(res, 'inserted_id', None)
-                coll_name = getattr(self.collection, 'name', None)
-                db_name = getattr(getattr(self.collection, 'database', None), 'name', None)
-                logger.info(f"Job inserted into MongoDB: {job_id}, inserted_id={cid}, db={db_name}, coll={coll_name}")
+                cid = getattr(res, "inserted_id", None)
+                coll_name = getattr(self.collection, "name", None)
+                db_name = getattr(
+                    getattr(self.collection, "database", None), "name", None
+                )
+                logger.info(
+                    f"Job inserted into MongoDB: {job_id}, inserted_id={cid}, db={db_name}, coll={coll_name}"
+                )
             except Exception as e:
                 logger.error(f"Failed to insert job {job_id} into MongoDB: {str(e)}")
                 try:
@@ -68,17 +76,23 @@ class JobManager:
                 # Still return job_id even if DB insertion fails
                 # This allows the system to continue processing
         else:
-            logger.warning(f"No MongoDB collection available, job {job_id} not persisted")
+            logger.warning(
+                f"No MongoDB collection available, job {job_id} not persisted"
+            )
 
         logger.info(f"Created job: {job_id} for user {user_id}")
         return job_id
 
-    async def update_status(self, job_id: str, status: str, current_step: str = None, result: Dict = None, error: str = None):
+    async def update_status(
+        self,
+        job_id: str,
+        status: str,
+        current_step: str = None,
+        result: Dict = None,
+        error: str = None,
+    ):
         """Update job status."""
-        update_data = {
-            "status": status,
-            "updated_at": datetime.now()
-        }
+        update_data = {"status": status, "updated_at": datetime.now()}
 
         if current_step:
             update_data["current_step"] = current_step
@@ -93,21 +107,31 @@ class JobManager:
         # FIX: Explicitly check for None
         if self.collection is not None:
             try:
-                coll_name = getattr(self.collection, 'name', None)
-                db_name = getattr(getattr(self.collection, 'database', None), 'name', None)
-                res = await self.collection.update_one({"job_id": job_id}, {"$set": update_data})
-                matched = getattr(res, 'matched_count', None)
-                modified = getattr(res, 'modified_count', None)
-                logger.info(f"Job {job_id} status updated in MongoDB: {status}, step: {current_step}, matched={matched}, modified={modified}, db={db_name}, coll={coll_name}")
+                coll_name = getattr(self.collection, "name", None)
+                db_name = getattr(
+                    getattr(self.collection, "database", None), "name", None
+                )
+                res = await self.collection.update_one(
+                    {"job_id": job_id}, {"$set": update_data}
+                )
+                matched = getattr(res, "matched_count", None)
+                modified = getattr(res, "modified_count", None)
+                logger.info(
+                    f"Job {job_id} status updated in MongoDB: {status}, step: {current_step}, matched={matched}, modified={modified}, db={db_name}, coll={coll_name}"
+                )
             except Exception as e:
-                logger.error(f"Failed to update job {job_id} status in MongoDB: {str(e)}")
+                logger.error(
+                    f"Failed to update job {job_id} status in MongoDB: {str(e)}"
+                )
                 try:
                     sentry_sdk.capture_exception(e)
                 except Exception:
                     logger.debug("sentry capture failed for job update", exc_info=True)
                 # Continue execution even if DB update fails
         else:
-            logger.warning(f"No MongoDB collection available, job {job_id} status not updated")
+            logger.warning(
+                f"No MongoDB collection available, job {job_id} status not updated"
+            )
 
         logger.debug(f"Job {job_id} -> {status} ({current_step})")
 

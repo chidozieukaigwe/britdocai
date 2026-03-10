@@ -37,7 +37,7 @@
 
 ### Technology Stack:
 
-**Backend:** 
+**Backend:**
 - FastAPI (async, production-ready HTTP API framework)
 - Python 3.11 primary (3.9 compatibility supported)
 - MongoDB (async via Motor) - document storage

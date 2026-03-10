@@ -1,22 +1,27 @@
-import pytest
 import asyncio
-import os
 import io
-from fastapi import status
+import os
 
+import pytest
+from fastapi import status
 
 pytestmark = pytest.mark.e2e
 
 
 @pytest.mark.asyncio
-async def test_admin_set_max_pages_e2e(initialize_infrastructure, authenticated_async_client, test_mongodb_client):
+async def test_admin_set_max_pages_e2e(
+    initialize_infrastructure, authenticated_async_client, test_mongodb_client
+):
     """E2E: call internal admin endpoint with X-INTERNAL-TOKEN and verify subscription metadata is set in DB."""
     client = authenticated_async_client
     db = test_mongodb_client
 
     # Use the internal test token configured in docker compose
     from ocr_engine.utils.secrets import read_secret
-    token = read_secret('internal_api_token') or __import__('os').getenv("INTERNAL_API_TOKEN", "test_internal_api_token")
+
+    token = read_secret("internal_api_token") or __import__("os").getenv(
+        "INTERNAL_API_TOKEN", "test_internal_api_token"
+    )
 
     # Ensure no subscription exists first
     await db.subscriptions.delete_many({})

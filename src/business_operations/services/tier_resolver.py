@@ -1,9 +1,12 @@
 from typing import Optional
 
-from business_operations.services.subscription_service import SubscriptionService
+from business_operations.services.subscription_service import \
+    SubscriptionService
 
 
-async def resolve_user_tier(user, subscription_service: Optional[SubscriptionService] = None) -> Optional[str]:
+async def resolve_user_tier(
+    user, subscription_service: Optional[SubscriptionService] = None
+) -> Optional[str]:
     """Resolve a user's tier in a lazy, test-friendly way.
 
     Priority:
@@ -19,25 +22,25 @@ async def resolve_user_tier(user, subscription_service: Optional[SubscriptionSer
         return None
 
     # 1. direct attribute
-    tier = getattr(user, 'tier', None)
+    tier = getattr(user, "tier", None)
     if tier:
         return str(tier).lower()
 
     # 2. subscription attribute
-    subscription = getattr(user, 'subscription', None)
+    subscription = getattr(user, "subscription", None)
     if isinstance(subscription, dict):
-        t = subscription.get('tier')
+        t = subscription.get("tier")
         if t:
             return str(t).lower()
     elif subscription is not None:
-        t = getattr(subscription, 'tier', None)
+        t = getattr(subscription, "tier", None)
         if t:
             return str(t).lower()
 
     # 3. metadata
-    metadata = getattr(user, 'metadata', None)
+    metadata = getattr(user, "metadata", None)
     if isinstance(metadata, dict):
-        t = metadata.get('tier')
+        t = metadata.get("tier")
         if t:
             return str(t).lower()
 
@@ -50,7 +53,11 @@ async def resolve_user_tier(user, subscription_service: Optional[SubscriptionSer
         except Exception:
             return None
 
-    user_id = getattr(user, 'id', None) or getattr(user, 'user_id', None) or getattr(user, '_id', None)
+    user_id = (
+        getattr(user, "id", None)
+        or getattr(user, "user_id", None)
+        or getattr(user, "_id", None)
+    )
     if not user_id:
         return None
 
@@ -58,9 +65,9 @@ async def resolve_user_tier(user, subscription_service: Optional[SubscriptionSer
         sub = await svc.get_subscription(str(user_id))
         if sub is None:
             return None
-        t = getattr(sub, 'tier', None)
+        t = getattr(sub, "tier", None)
         if not t and isinstance(sub, dict):
-            t = sub.get('tier')
+            t = sub.get("tier")
         if t:
             return str(t).lower()
     except Exception:
@@ -68,4 +75,3 @@ async def resolve_user_tier(user, subscription_service: Optional[SubscriptionSer
         return None
 
     return None
-

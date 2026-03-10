@@ -1,5 +1,5 @@
-import os
 import json
+import os
 
 
 def read_secret(name: str, as_json: bool = False):

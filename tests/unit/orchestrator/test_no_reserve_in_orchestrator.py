@@ -1,8 +1,9 @@
 import asyncio
-from types import SimpleNamespace
 import io
-import pytest
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+
+import pytest
 
 from orchestrator.pipeline_orchestrator import PipelineOrchestrator
 
@@ -22,7 +23,8 @@ async def test_orchestrator_does_not_call_check_and_reserve(monkeypatch):
     monkeypatch.setattr(asyncio, "create_task", lambda coro: None)
 
     # Patch SubscriptionService.check_and_reserve so we can assert it wasn't awaited
-    from business_operations.services.subscription_service import SubscriptionService
+    from business_operations.services.subscription_service import \
+        SubscriptionService
 
     mock_check = AsyncMock()
     monkeypatch.setattr(SubscriptionService, "check_and_reserve", mock_check)

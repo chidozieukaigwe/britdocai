@@ -546,7 +546,7 @@ All answered in the documentation:
 
 **Question:** Should I create a frontend folder here, separate codebase, or other options?
 
-**Answer:** 
+**Answer:**
 ✅ **Separate codebase (your preference)**
 - Create `britdocai-frontend` repository
 - Use Next.js with TypeScript
@@ -563,4 +563,3 @@ All answered in the documentation:
 **Created:** February 2026
 **Version:** 1.0 - Final
 **Status:** Ready for Implementation ✅
-

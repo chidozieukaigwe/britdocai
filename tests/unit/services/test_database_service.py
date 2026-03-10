@@ -3,16 +3,18 @@
 Production-grade tests for DatabaseService class
 """
 import asyncio
-import pytest
 import uuid
-from unittest.mock import Mock, AsyncMock, patch, MagicMock
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime, timezone
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
+
+import pytest
 from bson import ObjectId
 
-from services.database import DatabaseService
 from ocr_engine.config.infrastructure.registry import InfrastructureRegistry
+from services.database import DatabaseService
 
 pytestmark = pytest.mark.unit
+
 
 class TestDatabaseService:
     """Test suite for DatabaseService business logic"""
@@ -38,7 +40,7 @@ class TestDatabaseService:
     @pytest.fixture
     def database_service(self, mock_registry):
         """Create DatabaseService instance with mocked registry"""
-        with patch('services.database.infrastructure_registry', mock_registry):
+        with patch("services.database.infrastructure_registry", mock_registry):
             service = DatabaseService()
             return service
 
@@ -50,7 +52,7 @@ class TestDatabaseService:
             "user_id": str(uuid.uuid4()),
             "original_filename": "test_document.pdf",
             "file_size": 1024000,
-            "mime_type": "application/pdf"
+            "mime_type": "application/pdf",
         }
 
     @pytest.fixture
@@ -61,7 +63,7 @@ class TestDatabaseService:
             "text": "Sample extracted text",
             "confidence": 0.95,
             "processing_time": 2.5,
-            "model_version": "v2.1.0"
+            "model_version": "v2.1.0",
         }
 
     @pytest.fixture
@@ -71,7 +73,7 @@ class TestDatabaseService:
             "user_id": str(ObjectId()),
             "email": "test@example.com",
             "api_key": str(uuid.uuid4()),
-            "organization": "Test Corp"
+            "organization": "Test Corp",
         }
 
     @pytest.fixture
@@ -82,7 +84,7 @@ class TestDatabaseService:
             "user_id": str(uuid.uuid4()),
             "document_id": str(ObjectId()),
             "ip_address": "192.168.1.1",
-            "user_agent": "TestClient/1.0"
+            "user_agent": "TestClient/1.0",
         }
 
     @pytest.fixture
@@ -96,13 +98,13 @@ class TestDatabaseService:
 
     def test_init_without_registry_raises_error(self):
         """Test that service raises error when MongoDB not initialized"""
-        with patch('services.database.infrastructure_registry.get', return_value=None):
+        with patch("services.database.infrastructure_registry.get", return_value=None):
             with pytest.raises(RuntimeError, match="MongoDB database not initialized"):
                 DatabaseService()
 
     def test_init_success(self, mock_registry):
         """Test successful initialization"""
-        with patch('services.database.infrastructure_registry', mock_registry):
+        with patch("services.database.infrastructure_registry", mock_registry):
             service = DatabaseService()
             assert service.documents is not None
             assert service.ocr_results is not None
@@ -112,11 +114,13 @@ class TestDatabaseService:
     # ============ DOCUMENT METADATA TESTS ============
 
     @pytest.mark.asyncio
-    async def test_save_document_metadata_success(self, database_service, sample_document_data):
+    async def test_save_document_metadata_success(
+        self, database_service, sample_document_data
+    ):
         """Test successful document metadata save"""
         # Arrange
         expected_id = str(ObjectId())
-        sample_document_data['document_id'] = expected_id
+        sample_document_data["document_id"] = expected_id
 
         mock_insert_result = Mock(inserted_id=expected_id)
         database_service.documents.insert_one.return_value = mock_insert_result
@@ -130,39 +134,47 @@ class TestDatabaseService:
 
         # Verify the inserted data includes required fields
         inserted_data = database_service.documents.insert_one.call_args[0][0]
-        assert inserted_data['document_id'] == expected_id
-        assert inserted_data['status'] == 'uploaded'
-        assert 'created_at' in inserted_data
-        assert 'updated_at' in inserted_data
-        assert isinstance(inserted_data['created_at'], datetime)
+        assert inserted_data["document_id"] == expected_id
+        assert inserted_data["status"] == "uploaded"
+        assert "created_at" in inserted_data
+        assert "updated_at" in inserted_data
+        assert isinstance(inserted_data["created_at"], datetime)
 
     @pytest.mark.asyncio
-    async def test_save_document_metadata_generates_id(self, database_service, sample_document_data):
+    async def test_save_document_metadata_generates_id(
+        self, database_service, sample_document_data
+    ):
         """Test document ID generation when not provided"""
         # Arrange
-        del sample_document_data['document_id']
+        del sample_document_data["document_id"]
         expected_id = str(ObjectId())
 
         mock_insert_result = Mock(inserted_id=expected_id)
         database_service.documents.insert_one.return_value = mock_insert_result
 
         # Mock ObjectId to return predictable value
-        with patch('services.database.ObjectId') as mock_objectid:
+        with patch("services.database.ObjectId") as mock_objectid:
             mock_objectid_instance = Mock()
             mock_objectid_instance.__str__ = Mock(return_value=expected_id)
             mock_objectid.return_value = mock_objectid_instance
 
             # Act
-            result_id = await database_service.save_document_metadata(sample_document_data)
+            result_id = await database_service.save_document_metadata(
+                sample_document_data
+            )
 
         # Assert
         assert result_id == expected_id
 
     @pytest.mark.asyncio
-    async def test_save_document_metadata_exception(self, database_service, sample_document_data):
+    async def test_save_document_metadata_exception(
+        self, database_service, sample_document_data
+    ):
         """Test exception handling in save_document_metadata"""
         # Arrange
-        database_service.documents.insert_one.side_effect = Exception("DB connection failed")
+        database_service.documents.insert_one.side_effect = Exception(
+            "DB connection failed"
+        )
 
         # Act & Assert
         with pytest.raises(Exception, match="DB connection failed"):
@@ -177,7 +189,7 @@ class TestDatabaseService:
             "_id": ObjectId(),
             "document_id": document_id,
             "filename": "test.pdf",
-            "status": "processed"
+            "status": "processed",
         }
 
         database_service.documents.find_one.return_value = expected_document
@@ -187,9 +199,13 @@ class TestDatabaseService:
 
         # Assert
         assert result is not None
-        assert result['document_id'] == document_id
-        assert result['_id'] == str(expected_document['_id'])  # ObjectId converted to string
-        database_service.documents.find_one.assert_awaited_once_with({"document_id": document_id})
+        assert result["document_id"] == document_id
+        assert result["_id"] == str(
+            expected_document["_id"]
+        )  # ObjectId converted to string
+        database_service.documents.find_one.assert_awaited_once_with(
+            {"document_id": document_id}
+        )
 
     @pytest.mark.asyncio
     async def test_get_document_not_found(self, database_service):
@@ -216,7 +232,9 @@ class TestDatabaseService:
         database_service.documents.update_one.return_value = mock_update_result
 
         # Act
-        result = await database_service.update_document_status(document_id, new_status, metadata)
+        result = await database_service.update_document_status(
+            document_id, new_status, metadata
+        )
 
         # Assert
         assert result is True
@@ -241,7 +259,9 @@ class TestDatabaseService:
         database_service.documents.update_one.return_value = mock_update_result
 
         # Act
-        result = await database_service.update_document_status(document_id, "processing")
+        result = await database_service.update_document_status(
+            document_id, "processing"
+        )
 
         # Assert
         assert result is False
@@ -252,7 +272,7 @@ class TestDatabaseService:
     async def test_save_ocr_result_success(self, database_service, sample_ocr_data):
         """Test successful OCR result save"""
         # Arrange
-        document_id = sample_ocr_data['document_id']
+        document_id = sample_ocr_data["document_id"]
         mock_update_result = Mock()
         database_service.ocr_results.update_one.return_value = mock_update_result
 
@@ -299,7 +319,7 @@ class TestDatabaseService:
         """Test successful user creation"""
         # Arrange
         expected_user_id = str(ObjectId())
-        sample_user_data['user_id'] = expected_user_id
+        sample_user_data["user_id"] = expected_user_id
 
         mock_insert_result = Mock(inserted_id=expected_user_id)
         database_service.users.insert_one.return_value = mock_insert_result
@@ -311,23 +331,23 @@ class TestDatabaseService:
         assert result_id == expected_user_id
 
         inserted_data = database_service.users.insert_one.call_args[0][0]
-        assert inserted_data['user_id'] == expected_user_id
-        assert inserted_data['is_active'] is True
-        assert inserted_data['plan'] == sample_user_data.get('plan', 'free')
-        assert 'created_at' in inserted_data
-        assert 'updated_at' in inserted_data
+        assert inserted_data["user_id"] == expected_user_id
+        assert inserted_data["is_active"] is True
+        assert inserted_data["plan"] == sample_user_data.get("plan", "free")
+        assert "created_at" in inserted_data
+        assert "updated_at" in inserted_data
 
     @pytest.mark.asyncio
     async def test_create_user_generates_id(self, database_service, sample_user_data):
         """Test user ID generation when not provided"""
         # Arrange
-        del sample_user_data['user_id']
+        del sample_user_data["user_id"]
         expected_id = str(ObjectId())
 
         mock_insert_result = Mock(inserted_id=expected_id)
         database_service.users.insert_one.return_value = mock_insert_result
 
-        with patch('services.database.ObjectId') as mock_objectid:
+        with patch("services.database.ObjectId") as mock_objectid:
             mock_objectid_instance = Mock()
             mock_objectid_instance.__str__ = Mock(return_value=expected_id)
             mock_objectid.return_value = mock_objectid_instance
@@ -339,15 +359,17 @@ class TestDatabaseService:
         assert result_id == expected_id
 
     @pytest.mark.asyncio
-    async def test_get_user_by_api_key_success(self, database_service, sample_user_data):
+    async def test_get_user_by_api_key_success(
+        self, database_service, sample_user_data
+    ):
         """Test successful user retrieval by API key"""
         # Arrange
-        api_key = sample_user_data['api_key']
+        api_key = sample_user_data["api_key"]
         expected_user = {
             "_id": ObjectId(),
             "user_id": str(ObjectId()),
             "api_key": api_key,
-            "is_active": True
+            "is_active": True,
         }
 
         database_service.users.find_one.return_value = expected_user
@@ -357,8 +379,8 @@ class TestDatabaseService:
 
         # Assert
         assert result is not None
-        assert result['api_key'] == api_key
-        assert result['_id'] == str(expected_user['_id'])
+        assert result["api_key"] == api_key
+        assert result["_id"] == str(expected_user["_id"])
         database_service.users.find_one.assert_awaited_once_with(
             {"api_key": api_key, "is_active": True}
         )
@@ -377,10 +399,12 @@ class TestDatabaseService:
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_get_user_by_api_key_inactive(self, database_service, sample_user_data):
+    async def test_get_user_by_api_key_inactive(
+        self, database_service, sample_user_data
+    ):
         """Test that inactive users are not returned"""
         # Arrange
-        api_key = sample_user_data['api_key']
+        api_key = sample_user_data["api_key"]
         database_service.users.find_one.return_value = None
 
         # Act
@@ -401,16 +425,20 @@ class TestDatabaseService:
         database_service.audit_logs.insert_one.assert_awaited_once()
 
         inserted_data = database_service.audit_logs.insert_one.call_args[0][0]
-        assert inserted_data['action'] == sample_audit_event['action']
-        assert 'timestamp' in inserted_data
-        assert 'id' in inserted_data
-        assert isinstance(inserted_data['timestamp'], datetime)
+        assert inserted_data["action"] == sample_audit_event["action"]
+        assert "timestamp" in inserted_data
+        assert "id" in inserted_data
+        assert isinstance(inserted_data["timestamp"], datetime)
 
     @pytest.mark.asyncio
-    async def test_log_audit_event_exception_silenced(self, database_service, sample_audit_event):
+    async def test_log_audit_event_exception_silenced(
+        self, database_service, sample_audit_event
+    ):
         """Test that audit logging exceptions don't propagate"""
         # Arrange
-        database_service.audit_logs.insert_one.side_effect = Exception("Audit log failure")
+        database_service.audit_logs.insert_one.side_effect = Exception(
+            "Audit log failure"
+        )
 
         # Act (should not raise)
         await database_service.log_audit_event(sample_audit_event)
@@ -423,10 +451,7 @@ class TestDatabaseService:
     def test_convert_objectid_with_id(self, database_service):
         """Test ObjectId conversion to string"""
         # Arrange
-        document = {
-            "_id": ObjectId("507f1f77bcf86cd799439011"),
-            "name": "test"
-        }
+        document = {"_id": ObjectId("507f1f77bcf86cd799439011"), "name": "test"}
 
         # Act
         result = database_service._convert_objectid(document)
@@ -473,14 +498,16 @@ class TestDatabaseService:
         # Arrange
         test_id = "health_check_123"
 
-        with patch('services.database.ObjectId') as mock_objectid:
+        with patch("services.database.ObjectId") as mock_objectid:
             mock_objectid_instance = Mock()
             mock_objectid_instance.__str__ = Mock(return_value="123")
             mock_objectid.return_value = mock_objectid_instance
 
             # Mock all operations
             database_service.documents.insert_one = AsyncMock()
-            database_service.documents.find_one = AsyncMock(return_value={"status": "health_check"})
+            database_service.documents.find_one = AsyncMock(
+                return_value={"status": "health_check"}
+            )
             database_service.documents.update_one = AsyncMock()
             database_service.documents.delete_one = AsyncMock()
 
@@ -499,7 +526,9 @@ class TestDatabaseService:
     async def test_health_check_failure(self, database_service):
         """Test health check failure"""
         # Arrange
-        database_service.documents.insert_one.side_effect = Exception("Connection failed")
+        database_service.documents.insert_one.side_effect = Exception(
+            "Connection failed"
+        )
 
         # Act
         result = await database_service.health_check()
@@ -512,45 +541,61 @@ class TestDatabaseService:
     # ============ CLOUD PATH INTEGRATION TESTS ============
 
     @pytest.mark.asyncio
-    async def test_save_document_with_paths_success(self, database_service, sample_document_data):
+    async def test_save_document_with_paths_success(
+        self, database_service, sample_document_data
+    ):
         """Test saving document with cloud paths"""
         # Arrange
         user_id = str(uuid.uuid4())
         document_id = str(uuid.uuid4())
-        sample_document_data['user_id'] = user_id
-        sample_document_data['document_id'] = document_id
+        sample_document_data["user_id"] = user_id
+        sample_document_data["document_id"] = document_id
 
         # Mock CloudPathService
         mock_path_service = Mock()
-        mock_path_service.generate_s3_uri.return_value = f"s3://test-bucket/documents/{document_id}"
+        mock_path_service.generate_s3_uri.return_value = (
+            f"s3://test-bucket/documents/{document_id}"
+        )
         mock_path_service.bucket = "test-bucket"
-        mock_path_service.parse_s3_uri.return_value = ("test-bucket", f"documents/{document_id}")
+        mock_path_service.parse_s3_uri.return_value = (
+            "test-bucket",
+            f"documents/{document_id}",
+        )
         mock_path_service.generate_presigned_url.return_value = "https://presigned.url"
 
         mock_insert_result = Mock(inserted_id=document_id)
         database_service.documents.insert_one.return_value = mock_insert_result
 
-        with patch('services.database.CloudPathService', return_value=mock_path_service):
+        with patch(
+            "services.database.CloudPathService", return_value=mock_path_service
+        ):
             # Act
-            result = await database_service.save_document_with_paths(sample_document_data)
+            result = await database_service.save_document_with_paths(
+                sample_document_data
+            )
 
         # Assert
         assert result == document_id
         database_service.documents.insert_one.assert_awaited_once()
 
         inserted_data = database_service.documents.insert_one.call_args[0][0]
-        assert inserted_data['document_id'] == document_id
-        assert inserted_data['user_id'] == user_id
-        assert 'cloud_paths' in inserted_data
-        assert inserted_data['cloud_paths']['s3_uri'] == f"s3://test-bucket/documents/{document_id}"
-        assert inserted_data['storage_provider'] == 's3'
-        assert 'created_at' in inserted_data
+        assert inserted_data["document_id"] == document_id
+        assert inserted_data["user_id"] == user_id
+        assert "cloud_paths" in inserted_data
+        assert (
+            inserted_data["cloud_paths"]["s3_uri"]
+            == f"s3://test-bucket/documents/{document_id}"
+        )
+        assert inserted_data["storage_provider"] == "s3"
+        assert "created_at" in inserted_data
 
     @pytest.mark.asyncio
-    async def test_save_document_with_paths_missing_user_id(self, database_service, sample_document_data):
+    async def test_save_document_with_paths_missing_user_id(
+        self, database_service, sample_document_data
+    ):
         """Test saving document without user_id"""
         # Arrange
-        del sample_document_data['user_id']
+        del sample_document_data["user_id"]
 
         # Act & Assert
         with pytest.raises(ValueError, match="user_id is required"):
@@ -565,13 +610,13 @@ class TestDatabaseService:
             "s3_uri": f"s3://test-bucket/documents/{document_id}",
             "bucket": "test-bucket",
             "object_key": f"documents/{document_id}",
-            "presigned_url": "https://presigned.url"
+            "presigned_url": "https://presigned.url",
         }
 
         mock_document = {
             "cloud_paths": expected_paths,
             "original_filename": "test.pdf",
-            "user_id": str(uuid.uuid4())
+            "user_id": str(uuid.uuid4()),
         }
 
         database_service.documents.find_one.return_value = mock_document
@@ -583,7 +628,7 @@ class TestDatabaseService:
         assert result == expected_paths
         database_service.documents.find_one.assert_awaited_once_with(
             {"document_id": document_id},
-            {"cloud_paths": 1, "original_filename": 1, "user_id": 1}
+            {"cloud_paths": 1, "original_filename": 1, "user_id": 1},
         )
 
     @pytest.mark.asyncio
@@ -622,7 +667,9 @@ class TestDatabaseService:
     # ============ CONCURRENCY TESTS ============
 
     @pytest.mark.asyncio
-    async def test_concurrent_document_operations(self, database_service, sample_document_data):
+    async def test_concurrent_document_operations(
+        self, database_service, sample_document_data
+    ):
         """Test concurrent document operations don't interfere"""
         # Arrange
         document_ids = [str(ObjectId()) for _ in range(3)]
@@ -630,7 +677,7 @@ class TestDatabaseService:
 
         for doc_id in document_ids:
             doc = sample_document_data.copy()
-            doc['document_id'] = doc_id
+            doc["document_id"] = doc_id
             sample_documents.append(doc)
 
         # Mock individual responses
@@ -640,8 +687,7 @@ class TestDatabaseService:
 
         # Act - Run operations concurrently
         tasks = [
-            database_service.save_document_metadata(doc)
-            for doc in sample_documents
+            database_service.save_document_metadata(doc) for doc in sample_documents
         ]
 
         results = await asyncio.gather(*tasks)
@@ -654,7 +700,9 @@ class TestDatabaseService:
     # ============ ERROR HANDLING TESTS ============
 
     @pytest.mark.asyncio
-    async def test_all_methods_log_errors(self, database_service, sample_document_data, caplog):
+    async def test_all_methods_log_errors(
+        self, database_service, sample_document_data, caplog
+    ):
         """Test that all methods properly log errors"""
         # Arrange
         caplog.set_level("ERROR")
@@ -667,8 +715,8 @@ class TestDatabaseService:
 
         # Verify error was logged
         assert any(
-            "Failed to save document metadata" in record.message and
-            error_message in record.message
+            "Failed to save document metadata" in record.message
+            and error_message in record.message
             for record in caplog.records
         )
 
@@ -689,8 +737,8 @@ class TestDatabaseService:
         # Assert
         assert result is not None
         inserted_data = database_service.documents.insert_one.call_args[0][0]
-        assert inserted_data['document_id'] is not None
-        assert inserted_data['status'] == 'uploaded'
+        assert inserted_data["document_id"] is not None
+        assert inserted_data["status"] == "uploaded"
 
     @pytest.mark.asyncio
     async def test_update_document_with_empty_metadata(self, database_service):
@@ -702,9 +750,7 @@ class TestDatabaseService:
 
         # Act
         result = await database_service.update_document_status(
-            document_id,
-            "processing",
-            metadata={}  # Empty dict
+            document_id, "processing", metadata={}  # Empty dict
         )
 
         # Assert
@@ -716,10 +762,12 @@ class TestDatabaseService:
         # Should not have added any extra fields
 
     @pytest.mark.asyncio
-    async def test_save_ocr_result_upsert_behavior(self, database_service, sample_ocr_data):
+    async def test_save_ocr_result_upsert_behavior(
+        self, database_service, sample_ocr_data
+    ):
         """Test that OCR result upsert works correctly"""
         # Arrange
-        document_id = sample_ocr_data['document_id']
+        document_id = sample_ocr_data["document_id"]
 
         # First call: Insert
         mock_update_result1 = Mock()
@@ -728,14 +776,14 @@ class TestDatabaseService:
 
         database_service.ocr_results.update_one.side_effect = [
             mock_update_result1,
-            mock_update_result2
+            mock_update_result2,
         ]
 
         # Act - Save same document twice
         result1 = await database_service.save_ocr_result(sample_ocr_data)
 
         # Modify data for second save
-        sample_ocr_data['confidence'] = 0.98
+        sample_ocr_data["confidence"] = 0.98
         result2 = await database_service.save_ocr_result(sample_ocr_data)
 
         # Assert

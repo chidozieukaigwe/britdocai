@@ -3,16 +3,18 @@ Test suite for security headers middleware.
 This module tests that all required security headers are properly set on responses.
 """
 
-import pytest
-from unittest.mock import AsyncMock, Mock, patch
-from fastapi import Request, FastAPI
-from fastapi.testclient import TestClient
-from fastapi.responses import JSONResponse
 import asyncio
+from unittest.mock import AsyncMock, Mock, patch
+
+import pytest
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from fastapi.testclient import TestClient
 
 from app.middleware.security_headers import security_headers_middleware
 
 pytestmark = pytest.mark.unit
+
 
 class TestSecurityHeadersMiddleware:
     """Test suite for security headers middleware functionality."""
@@ -85,7 +87,7 @@ class TestSecurityHeadersMiddleware:
         # Arrange
         existing_headers = {
             "Cache-Control": "no-cache",
-            "Content-Type": "application/json"
+            "Content-Type": "application/json",
         }
 
         mock_response = Mock()
@@ -114,7 +116,7 @@ class TestSecurityHeadersMiddleware:
         mock_response = Mock()
         mock_response.headers = {
             "X-Frame-Options": "ALLOW-FROM https://example.com",  # Will be overridden
-            "Custom-Header": "custom-value"  # Will be preserved
+            "Custom-Header": "custom-value",  # Will be preserved
         }
 
         mock_call_next = AsyncMock(return_value=mock_response)
@@ -222,10 +224,7 @@ class TestSecurityHeadersMiddleware:
         # and return a proper response so middleware can add headers
         @test_app.exception_handler(ValueError)
         async def value_error_handler(request: Request, exc: ValueError):
-            return JSONResponse(
-                status_code=400,
-                content={"detail": str(exc)}
-            )
+            return JSONResponse(status_code=400, content={"detail": str(exc)})
 
         # Act - Now the exception will be handled and middleware can add headers
         response = client.get("/test-error")
@@ -238,7 +237,9 @@ class TestSecurityHeadersMiddleware:
         assert response.status_code == 400  # Error response status
 
     @pytest.mark.asyncio
-    async def test_middleware_called_once_per_request(self, mock_request, mock_response):
+    async def test_middleware_called_once_per_request(
+        self, mock_request, mock_response
+    ):
         """Test that the next callable is called exactly once."""
         # Arrange
         mock_call_next = AsyncMock(return_value=mock_response)
@@ -268,18 +269,25 @@ class TestSecurityHeadersMiddleware:
         assert result.body == b"test body"
         assert result.headers["X-Content-Type-Options"] == "nosniff"
 
-    @pytest.mark.parametrize("header_name,header_value", [
-        ("X-Content-Type-Options", "nosniff"),
-        ("X-Frame-Options", "DENY"),
-        ("X-XSS-Protection", "1; mode=block"),
-        ("Strict-Transport-Security", "max-age=31536000; includeSubDomains"),
-        ("Referrer-Policy", "strict-origin-when-cross-origin"),
-        ("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'"),
-        ("Permissions-Policy", "camera=(), microphone=(), geolocation=(),"),
-    ])
+    @pytest.mark.parametrize(
+        "header_name,header_value",
+        [
+            ("X-Content-Type-Options", "nosniff"),
+            ("X-Frame-Options", "DENY"),
+            ("X-XSS-Protection", "1; mode=block"),
+            ("Strict-Transport-Security", "max-age=31536000; includeSubDomains"),
+            ("Referrer-Policy", "strict-origin-when-cross-origin"),
+            (
+                "Content-Security-Policy",
+                "default-src 'self'; script-src 'self' 'unsafe-inline'",
+            ),
+            ("Permissions-Policy", "camera=(), microphone=(), geolocation=(),"),
+        ],
+    )
     @pytest.mark.asyncio
-    async def test_each_security_header_individually(self, mock_request, mock_response,
-                                                     header_name, header_value):
+    async def test_each_security_header_individually(
+        self, mock_request, mock_response, header_name, header_value
+    ):
         """Parameterized test for each security header individually."""
         # Arrange
         mock_call_next = AsyncMock(return_value=mock_response)
@@ -325,7 +333,9 @@ class TestSecurityHeadersProductionScenarios:
         # Make multiple concurrent requests
         with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
             futures = [executor.submit(make_request) for _ in range(10)]
-            results = [future.result() for future in concurrent.futures.as_completed(futures)]
+            results = [
+                future.result() for future in concurrent.futures.as_completed(futures)
+            ]
 
         # All responses should have the correct header
         assert all(result == "DENY" for result in results)
@@ -333,15 +343,17 @@ class TestSecurityHeadersProductionScenarios:
 
     def test_header_values_correctness(self):
         """Test that header values follow security best practices."""
-        from app.middleware.security_headers import security_headers_middleware
-
         # Get the actual security headers dict from the middleware
         # This is a bit of a hack since the dict is inside the function
         import inspect
+
+        from app.middleware.security_headers import security_headers_middleware
+
         source = inspect.getsource(security_headers_middleware)
 
         # Extract the security_headers dictionary from the source
         import re
+
         dict_match = re.search(r"security_headers\s*=\s*{([^}]+)}", source, re.DOTALL)
         assert dict_match is not None, "Could not find security_headers dictionary"
 

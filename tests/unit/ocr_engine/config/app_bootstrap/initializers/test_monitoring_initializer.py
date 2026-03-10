@@ -11,20 +11,23 @@ Tests cover:
 6. Health checks
 """
 import asyncio
-import logging
-import sys
-from pathlib import Path
-from unittest.mock import Mock, patch, AsyncMock, MagicMock
-import pytest
-import tempfile
-import os
 import json
+import logging
+import os
+import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
+
+import pytest
 
 # Import the MonitoringInitializer
 # Assuming the module structure from the provided code
-from ocr_engine.config.app_bootstrap.initializers.monitoring import MonitoringInitializer
+from ocr_engine.config.app_bootstrap.initializers.monitoring import \
+    MonitoringInitializer
 
 pytestmark = pytest.mark.unit
+
 
 class TestMonitoringInitializer:
     """Test suite for MonitoringInitializer"""
@@ -52,7 +55,7 @@ class TestMonitoringInitializer:
     @pytest.fixture
     def temp_log_file(self):
         """Create a temporary log file for testing"""
-        with tempfile.NamedTemporaryFile(suffix='.log', delete=False) as f:
+        with tempfile.NamedTemporaryFile(suffix=".log", delete=False) as f:
             yield f.name
         # Cleanup
         if os.path.exists(f.name):
@@ -62,7 +65,9 @@ class TestMonitoringInitializer:
     async def test_initialization_success(self, monitoring_initializer):
         """Test successful initialization"""
         # Mock sentry_sdk.init to avoid actual Sentry initialization
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init') as mock_sentry_init:
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+        ) as mock_sentry_init:
             result = await monitoring_initializer.initialize()
 
             assert result["success"] is True
@@ -100,7 +105,9 @@ class TestMonitoringInitializer:
         mock_config.enable_metrics = True
         initializer = MonitoringInitializer(mock_config)
 
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init'):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+        ):
             result = await initializer.initialize()
 
             assert result["success"] is True
@@ -113,12 +120,16 @@ class TestMonitoringInitializer:
         initializer = MonitoringInitializer(mock_config)
 
         # Mock jsonlogger import
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init'):
-            with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.logger') as mock_logger:
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+        ):
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.monitoring.logger"
+            ) as mock_logger:
                 # Test with jsonlogger available
                 json_module = Mock()
-                sys.modules['pythonjsonlogger'] = Mock()
-                sys.modules['pythonjsonlogger.jsonlogger'] = json_module
+                sys.modules["pythonjsonlogger"] = Mock()
+                sys.modules["pythonjsonlogger.jsonlogger"] = json_module
 
                 result = await initializer.initialize()
 
@@ -126,7 +137,7 @@ class TestMonitoringInitializer:
                 assert result["enable_json_logging"] is True
 
                 # Cleanup
-                del sys.modules['pythonjsonlogger']
+                del sys.modules["pythonjsonlogger"]
 
     @pytest.mark.asyncio
     async def test_initialization_json_logging_fallback(self, mock_config, monkeypatch):
@@ -138,12 +149,14 @@ class TestMonitoringInitializer:
         from ocr_engine.config.app_bootstrap.initializers import monitoring
 
         # Mock sentry
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init'):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+        ):
             # Define a mock import function that raises ImportError for pythonjsonlogger
             import builtins
 
             def mock_import(name, *args, **kwargs):
-                if name == 'pythonjsonlogger':
+                if name == "pythonjsonlogger":
                     raise ImportError("No module named 'pythonjsonlogger'")
                 return original_import(name, *args, **kwargs)
 
@@ -151,10 +164,10 @@ class TestMonitoringInitializer:
             original_import = builtins.__import__
 
             # Use monkeypatch to replace __import__
-            monkeypatch.setattr(builtins, '__import__', mock_import)
+            monkeypatch.setattr(builtins, "__import__", mock_import)
 
             # Patch the module logger to capture warning
-            with patch.object(monitoring.logger, 'warning') as mock_warning:
+            with patch.object(monitoring.logger, "warning") as mock_warning:
                 result = await initializer.initialize()
 
                 # Verify warning was logged
@@ -169,10 +182,14 @@ class TestMonitoringInitializer:
     async def test_initialization_with_file_logging(self, mock_config, temp_log_file):
         """Test initialization with file logging"""
         mock_config.log_file = temp_log_file
-        mock_config.log_level = "DEBUG"  # Set to DEBUG to see the "Logging configured" message
+        mock_config.log_level = (
+            "DEBUG"  # Set to DEBUG to see the "Logging configured" message
+        )
         initializer = MonitoringInitializer(mock_config)
 
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init'):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+        ):
             result = await initializer.initialize()
 
             assert result["success"] is True
@@ -181,15 +198,17 @@ class TestMonitoringInitializer:
             # Verify log message was written
             # Give time for file write
             import time
+
             time.sleep(0.1)
 
             # Force flush
             import logging
+
             for handler in logging.getLogger().handlers:
                 handler.flush()
 
             if Path(temp_log_file).exists():
-                with open(temp_log_file, 'r') as f:
+                with open(temp_log_file, "r") as f:
                     log_content = f.read()
                     # Now we should see the debug message
                     assert "Logging configured" in log_content
@@ -200,11 +219,13 @@ class TestMonitoringInitializer:
         initializer = MonitoringInitializer(mock_config)
 
         # Mock dictConfig to raise exception
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.logging.config.dictConfig') as mock_dict_config:
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.logging.config.dictConfig"
+        ) as mock_dict_config:
             mock_dict_config.side_effect = Exception("Logging config failed")
 
             # Capture stderr output
-            with patch('sys.stderr') as mock_stderr:
+            with patch("sys.stderr") as mock_stderr:
                 result = await initializer.initialize()
 
                 assert result["success"] is False
@@ -216,12 +237,16 @@ class TestMonitoringInitializer:
     async def test_sentry_initialization_failure(self, monitoring_initializer):
         """Test Sentry initialization failure"""
         # Mock sentry_sdk.init to raise exception
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init') as mock_sentry_init:
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+        ) as mock_sentry_init:
             mock_sentry_init.side_effect = Exception("Sentry connection failed")
 
             result = await monitoring_initializer.initialize()
 
-            assert result["success"] is True  # Sentry failure shouldn't fail overall init
+            assert (
+                result["success"] is True
+            )  # Sentry failure shouldn't fail overall init
             assert result["sentry_initialized"] is False
 
     @pytest.mark.asyncio
@@ -231,20 +256,28 @@ class TestMonitoringInitializer:
         initializer = MonitoringInitializer(mock_config)
 
         # Mock _setup_metrics to return False (simulating failure that's caught internally)
-        with patch.object(initializer, '_setup_metrics', return_value=False):
-            with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init'):
+        with patch.object(initializer, "_setup_metrics", return_value=False):
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+            ):
                 result = await initializer.initialize()
 
-                assert result["success"] is True  # Metrics failure shouldn't fail overall
+                assert (
+                    result["success"] is True
+                )  # Metrics failure shouldn't fail overall
                 assert result["metrics_initialized"] is False
 
     @pytest.mark.asyncio
     async def test_shutdown_success(self, monitoring_initializer):
         """Test successful shutdown"""
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init'):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+        ):
             await monitoring_initializer.initialize()
 
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.flush') as mock_flush:
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.flush"
+        ) as mock_flush:
             await monitoring_initializer.shutdown()
 
             # Verify Sentry flush was called
@@ -262,11 +295,15 @@ class TestMonitoringInitializer:
     @pytest.mark.asyncio
     async def test_shutdown_exception_handling(self, monitoring_initializer):
         """Test exception handling during shutdown"""
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init'):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+        ):
             await monitoring_initializer.initialize()
 
         # Mock sentry_sdk.flush to raise exception
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.flush') as mock_flush:
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.flush"
+        ) as mock_flush:
             mock_flush.side_effect = Exception("Flush failed")
 
             # Should not raise exception
@@ -275,7 +312,9 @@ class TestMonitoringInitializer:
     @pytest.mark.asyncio
     async def test_health_check(self, monitoring_initializer):
         """Test health check returns correct status"""
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init'):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+        ):
             await monitoring_initializer.initialize()
 
         health = await monitoring_initializer.health_check()
@@ -292,7 +331,9 @@ class TestMonitoringInitializer:
         mock_config.log_file = temp_log_file
         initializer = MonitoringInitializer(mock_config)
 
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init'):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+        ):
             await initializer.initialize()
 
         health = await initializer.health_check()
@@ -304,12 +345,14 @@ class TestMonitoringInitializer:
         """Test concurrent initialization (idempotency)"""
         initializer = MonitoringInitializer(mock_config)
 
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init'):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+        ):
             # Initialize concurrently
             results = await asyncio.gather(
                 initializer.initialize(),
                 initializer.initialize(),
-                initializer.initialize()
+                initializer.initialize(),
             )
 
             # All should succeed
@@ -342,7 +385,9 @@ class TestMonitoringInitializer:
         mock_config.debug = True
         initializer = MonitoringInitializer(mock_config)
 
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init') as mock_sentry_init:
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+        ) as mock_sentry_init:
             await initializer.initialize()
 
             call_kwargs = mock_sentry_init.call_args[1]
@@ -357,7 +402,9 @@ class TestMonitoringInitializer:
         mock_config.environment = "production"
         initializer = MonitoringInitializer(mock_config)
 
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init') as mock_sentry_init:
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+        ) as mock_sentry_init:
             await initializer.initialize()
 
             call_kwargs = mock_sentry_init.call_args[1]
@@ -369,8 +416,12 @@ class TestMonitoringInitializer:
     @pytest.mark.asyncio
     async def test_log_capture_warnings(self, monitoring_initializer):
         """Test that warnings are captured"""
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init'):
-            with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.logging.captureWarnings') as mock_capture:
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+        ):
+            with patch(
+                "ocr_engine.config.app_bootstrap.initializers.monitoring.logging.captureWarnings"
+            ) as mock_capture:
                 await monitoring_initializer.initialize()
 
                 mock_capture.assert_called_once_with(True)
@@ -382,7 +433,9 @@ class TestMonitoringInitializer:
         mock_config.log_file = str(log_file)
         initializer = MonitoringInitializer(mock_config)
 
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init'):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+        ):
             await initializer.initialize()
 
             assert log_file.parent.exists()
@@ -390,7 +443,9 @@ class TestMonitoringInitializer:
     @pytest.mark.asyncio
     async def test_initialize_returns_dict_structure(self, monitoring_initializer):
         """Test that initialize returns expected dictionary structure"""
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init'):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+        ):
             result = await monitoring_initializer.initialize()
 
             # Check all expected keys are present
@@ -400,7 +455,7 @@ class TestMonitoringInitializer:
                 "log_level",
                 "sentry_initialized",
                 "metrics_initialized",
-                "enable_json_logging"
+                "enable_json_logging",
             }
             assert expected_keys.issubset(result.keys())
 
@@ -418,7 +473,7 @@ class TestMonitoringInitializer:
         initializer = MonitoringInitializer(mock_config)
 
         # Force an exception during initialization
-        with patch.object(initializer, '_setup_logging') as mock_setup:
+        with patch.object(initializer, "_setup_logging") as mock_setup:
             mock_setup.side_effect = Exception("Forced error")
 
             result = await initializer.initialize()
@@ -452,7 +507,9 @@ class TestMonitoringInitializerIntegration:
     @pytest.fixture
     def registry(self):
         """Get infrastructure registry"""
-        from ocr_engine.config.infrastructure.registry import infrastructure_registry
+        from ocr_engine.config.infrastructure.registry import \
+            infrastructure_registry
+
         registry = infrastructure_registry
         registry.clear()  # Clean slate for each test
         return registry
@@ -468,7 +525,9 @@ class TestMonitoringInitializerIntegration:
         assert registry.get("monitoring") == initializer
 
         # Initialize through registry
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init'):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+        ):
             result = await registry.get("monitoring").initialize()
 
             assert result["success"] is True
@@ -502,8 +561,11 @@ class TestMonitoringInitializerPerformance:
         """Test initialization completes within reasonable time"""
         initializer = MonitoringInitializer(mock_config)
 
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init'):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+        ):
             import time
+
             start_time = time.time()
 
             result = await initializer.initialize()
@@ -517,10 +579,13 @@ class TestMonitoringInitializerPerformance:
         """Test shutdown completes quickly"""
         initializer = MonitoringInitializer(mock_config)
 
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init'):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+        ):
             await initializer.initialize()
 
             import time
+
             start_time = time.time()
 
             await initializer.shutdown()
@@ -558,7 +623,9 @@ class TestMonitoringInitializerRealLogging:
         initializer = MonitoringInitializer(mock_config)
 
         # Mock sentry to avoid external calls
-        with patch('ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init'):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.monitoring.sentry_sdk.init"
+        ):
             result = await initializer.initialize()
 
             assert result["success"] is True
@@ -574,7 +641,7 @@ class TestMonitoringInitializerRealLogging:
 
             # Check log file was written to
             if log_file.exists():
-                with open(log_file, 'r') as f:
+                with open(log_file, "r") as f:
                     log_content = f.read()
                     # The message might be there depending on log level
                     # Just verify file was created and has content

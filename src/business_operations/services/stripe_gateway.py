@@ -1,9 +1,10 @@
-import os
 import logging
-from ocr_engine.utils.secrets import read_secret
+import os
 import uuid
-from typing import Optional, Dict, Any, Tuple
+from typing import Any, Dict, Optional, Tuple
+
 from business_operations.services.payment_gateway import PaymentResult
+from ocr_engine.utils.secrets import read_secret
 
 logger = logging.getLogger("business.operations.stripe")
 
@@ -20,7 +21,12 @@ class StripeGateway:
 
     def __init__(self, api_key: Optional[str] = None) -> None:
         # Prefer Docker secret `stripe_secret` then env `STRIPE_SECRET_KEY`
-        self.api_key = api_key or read_secret('stripe_secret') or read_secret('STRIPE_SECRET_KEY') or os.getenv('STRIPE_SECRET_KEY')
+        self.api_key = (
+            api_key
+            or read_secret("stripe_secret")
+            or read_secret("STRIPE_SECRET_KEY")
+            or os.getenv("STRIPE_SECRET_KEY")
+        )
         # Lazy import to make tests easier to monkeypatch
         self._stripe: Optional[Any] = None
 
@@ -36,6 +42,7 @@ class StripeGateway:
         if self._stripe is None:
             try:
                 import stripe  # type: ignore
+
                 stripe.api_key = self.api_key
                 self._stripe = stripe
             except ImportError as e:
@@ -53,33 +60,35 @@ class StripeGateway:
         metadata: Optional[Dict[str, Any]],
     ) -> Dict[str, Any]:
         intent_data: Dict[str, Any] = {
-            'amount': int(round(amount * 100)),  # in minor units
-            'currency': currency.lower(),
-            'metadata': {'user_id': user_id, **(metadata or {})},
-            'confirm': True,
-            'capture_method': 'automatic',
+            "amount": int(round(amount * 100)),  # in minor units
+            "currency": currency.lower(),
+            "metadata": {"user_id": user_id, **(metadata or {})},
+            "confirm": True,
+            "capture_method": "automatic",
         }
         if payment_method:
-            intent_data['payment_method'] = payment_method
+            intent_data["payment_method"] = payment_method
         if customer_id:
-            intent_data['customer'] = customer_id
+            intent_data["customer"] = customer_id
         return intent_data
 
-    def _extract_intent_fields(self, intent: Any) -> Tuple[Optional[str], Optional[str]]:
+    def _extract_intent_fields(
+        self, intent: Any
+    ) -> Tuple[Optional[str], Optional[str]]:
         # Support dicts or stripe objects
-        status = getattr(intent, 'status', None)
-        tx_id = getattr(intent, 'id', None)
+        status = getattr(intent, "status", None)
+        tx_id = getattr(intent, "id", None)
         if status is None and isinstance(intent, dict):
-            status = intent.get('status')
+            status = intent.get("status")
         if tx_id is None and isinstance(intent, dict):
-            tx_id = intent.get('id')
+            tx_id = intent.get("id")
         return status, tx_id
 
     def charge(
         self,
         user_id: str,
         amount: float,
-        currency: str = 'GBP',
+        currency: str = "GBP",
         *,
         payment_method: Optional[str] = None,
         customer_id: Optional[str] = None,
@@ -94,35 +103,55 @@ class StripeGateway:
         """
         stripe = self._get_stripe()
         if not stripe:
-            return {"success": False, "transaction_id": None, "error": "stripe-sdk-not-available"}
+            return {
+                "success": False,
+                "transaction_id": None,
+                "error": "stripe-sdk-not-available",
+            }
 
         if amount <= 0:
             return {"success": False, "transaction_id": None, "error": "invalid-amount"}
 
         try:
-            intent_data = self._build_intent_payload(user_id, amount, currency, payment_method, customer_id, metadata)
-            request_opts: Dict[str, Any] = {'idempotency_key': idempotency_key or f"pi_{user_id}_{uuid.uuid4().hex}"}
+            intent_data = self._build_intent_payload(
+                user_id, amount, currency, payment_method, customer_id, metadata
+            )
+            request_opts: Dict[str, Any] = {
+                "idempotency_key": idempotency_key or f"pi_{user_id}_{uuid.uuid4().hex}"
+            }
 
             # Create a PaymentIntent (tests may stub stripe.PaymentIntent.create)
             intent = stripe.PaymentIntent.create(**intent_data, **request_opts)
             status, tx = self._extract_intent_fields(intent)
 
-            if status in ('succeeded', 'requires_capture'):
+            if status in ("succeeded", "requires_capture"):
                 return {"success": True, "transaction_id": tx, "error": None}
 
-            return {"success": False, "transaction_id": tx, "error": f"unexpected_status:{status}"}
+            return {
+                "success": False,
+                "transaction_id": tx,
+                "error": f"unexpected_status:{status}",
+            }
 
-        except Exception as exc:  # pragma: no cover - defensive guard to avoid leaking stripe exceptions
+        except (
+            Exception
+        ) as exc:  # pragma: no cover - defensive guard to avoid leaking stripe exceptions
             # If stripe SDK defined a specific error type, try to extract human-friendly info
             try:
-                stripe_error_cls = getattr(self._stripe or stripe, 'error', None)
-                StripeError = getattr(stripe_error_cls, 'StripeError') if stripe_error_cls is not None else None
+                stripe_error_cls = getattr(self._stripe or stripe, "error", None)
+                StripeError = (
+                    getattr(stripe_error_cls, "StripeError")
+                    if stripe_error_cls is not None
+                    else None
+                )
             except Exception:
                 StripeError = None
 
             if StripeError is not None and isinstance(exc, StripeError):
                 # StripeError often contains .user_message or .code
-                error_code = getattr(exc, 'code', None) or getattr(exc, 'user_message', None)
+                error_code = getattr(exc, "code", None) or getattr(
+                    exc, "user_message", None
+                )
                 message = error_code or str(exc)
             else:
                 message = str(exc)

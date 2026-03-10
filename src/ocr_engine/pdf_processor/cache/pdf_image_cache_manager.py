@@ -1,8 +1,8 @@
 # pdf_image_cache_manager.py - Updated
-from typing import List, Optional
 import logging
+from typing import List, Optional
 
-logger = logging.getLogger('ocr_engine.pdf_processor.cache.pdf_image_cache_manager')
+logger = logging.getLogger("ocr_engine.pdf_processor.cache.pdf_image_cache_manager")
 
 
 class PDFImageCacheManager:
@@ -25,6 +25,7 @@ class PDFImageCacheManager:
             if self.cache_service is None:
                 # Import here to avoid circular imports
                 from ocr_engine.config.dependencies import get_cache_service
+
                 self.cache_service = await get_cache_service()
 
             if self.cache_service is None:
@@ -46,7 +47,9 @@ class PDFImageCacheManager:
             await self._ensure_initialized()
 
             if self.cache_service._global_cache_disabled:
-                logger.debug(f"Caching disabled, skipping get_cached_images for: {pdf_path}")
+                logger.debug(
+                    f"Caching disabled, skipping get_cached_images for: {pdf_path}"
+                )
                 return None
 
             cached_images = await self.cache_service.get_cached_images(pdf_path)
@@ -62,7 +65,9 @@ class PDFImageCacheManager:
             logger.error(f"Failed to get cached images for {pdf_path}: {e}")
             return None
 
-    async def cache_images(self, pdf_path: str, image_paths: List[str], ttl_days: int = 7) -> bool:
+    async def cache_images(
+        self, pdf_path: str, image_paths: List[str], ttl_days: int = 7
+    ) -> bool:
         """
         Cache images for a PDF file.
 
@@ -82,13 +87,13 @@ class PDFImageCacheManager:
                 return False
 
             success = await self.cache_service.cache_images(
-                pdf_path=pdf_path,
-                image_paths=image_paths,
-                ttl_days=ttl_days
+                pdf_path=pdf_path, image_paths=image_paths, ttl_days=ttl_days
             )
 
             if success:
-                logger.info(f"Cached {len(image_paths)} images for PDF: {pdf_path} (TTL: {ttl_days} days)")
+                logger.info(
+                    f"Cached {len(image_paths)} images for PDF: {pdf_path} (TTL: {ttl_days} days)"
+                )
             else:
                 logger.warning(f"Failed to cache images for PDF: {pdf_path}")
 
@@ -112,7 +117,9 @@ class PDFImageCacheManager:
             await self._ensure_initialized()
 
             if self.cache_service._global_cache_disabled:
-                logger.debug(f"Caching disabled, skipping delete_cached_images for: {pdf_path}")
+                logger.debug(
+                    f"Caching disabled, skipping delete_cached_images for: {pdf_path}"
+                )
                 return False
 
             success = await self.cache_service.delete_cached_images(pdf_path)
@@ -162,7 +169,9 @@ class PDFImageCacheManager:
 
             stats = await self.cache_service.get_namespace_stats("pdf_images")
             stats["manager"] = "PDFImageCacheManager"
-            stats["global_cache_enabled"] = not self.cache_service._global_cache_disabled
+            stats[
+                "global_cache_enabled"
+            ] = not self.cache_service._global_cache_disabled
 
             return stats
 
@@ -172,11 +181,11 @@ class PDFImageCacheManager:
                 "status": "error",
                 "namespace": "pdf_images",
                 "error": str(e),
-                "manager": "PDFImageCacheManager"
+                "manager": "PDFImageCacheManager",
             }
 
     @classmethod
-    async def create(cls) -> 'PDFImageCacheManager':
+    async def create(cls) -> "PDFImageCacheManager":
         """
         Factory method to create a PDFImageCacheManager with initialized dependencies.
 
@@ -185,6 +194,7 @@ class PDFImageCacheManager:
         """
         try:
             from ocr_engine.config.dependencies import get_cache_service
+
             cache_service = await get_cache_service()
 
             manager = cls(cache_service=cache_service)

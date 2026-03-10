@@ -1,9 +1,11 @@
-import pytest
 import asyncio
-from unittest.mock import MagicMock, AsyncMock, call
+from unittest.mock import AsyncMock, MagicMock, call
 
-from business_operations.services.subscription_service import SubscriptionService
+import pytest
+
 from business_operations.models.usage_models import UsageType
+from business_operations.services.subscription_service import \
+    SubscriptionService
 
 
 @pytest.mark.asyncio
@@ -20,12 +22,17 @@ async def test_update_subscription_upserts_quota_limits(monkeypatch):
     class FakeDBService:
         database = db
 
-    monkeypatch.setattr('business_operations.services.subscription_service.get_database_service', lambda: FakeDBService())
+    monkeypatch.setattr(
+        "business_operations.services.subscription_service.get_database_service",
+        lambda: FakeDBService(),
+    )
 
     svc = SubscriptionService()
 
     # Call update_subscription
-    res = await svc.update_subscription('user123', 'starter', monthly_quota=250, monthly_api_credits=50)
+    res = await svc.update_subscription(
+        "user123", "starter", monthly_quota=250, monthly_api_credits=50
+    )
 
     # Ensure subscriptions.update_one was called to upsert subscription
     assert db.subscriptions.update_one.await_count == 1
@@ -34,12 +41,15 @@ async def test_update_subscription_upserts_quota_limits(monkeypatch):
     # and at least twice for API_CALL (seed and ensure update)
     calls = [c.args for c in db.quota_limits.update_one.await_args_list]
     # Normalize to the usage_type found in the first positional arg (filter dict)
-    usage_calls = [call_args[0].get('usage_type') for call_args in calls if isinstance(call_args[0], dict)]
+    usage_calls = [
+        call_args[0].get("usage_type")
+        for call_args in calls
+        if isinstance(call_args[0], dict)
+    ]
 
     assert UsageType.DOCUMENT_PROCESSING in usage_calls
     assert UsageType.API_CALL in usage_calls
 
     # Ensure we didn't return None and returned a Subscription-like object
-    assert hasattr(res, 'user_id')
-    assert res.user_id == 'user123'
-
+    assert hasattr(res, "user_id")
+    assert res.user_id == "user123"

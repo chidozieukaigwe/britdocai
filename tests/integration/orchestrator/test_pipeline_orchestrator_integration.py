@@ -15,24 +15,26 @@ Following industry best practices:
 import asyncio
 import tempfile
 from pathlib import Path
-from unittest.mock import Mock, AsyncMock, patch
-import pytest
+from unittest.mock import AsyncMock, Mock, patch
+
 import pandas as pd
+import pytest
 import pytest_asyncio
 
-from orchestrator.pipeline_orchestrator import PipelineOrchestrator
-from orchestrator.job_manager import JobManager
-from orchestrator.pdf_extractor import PDFExtractor
-from orchestrator.models.job_models import JobStatus
 from ocr_engine.ocr.ocr_cleaner import OCRCleaner
-from uk_invoice_processing.services.uk_invoice_processing_service import UKInvoiceProcessingService
-
+from orchestrator.job_manager import JobManager
+from orchestrator.models.job_models import JobStatus
+from orchestrator.pdf_extractor import PDFExtractor
+from orchestrator.pipeline_orchestrator import PipelineOrchestrator
+from uk_invoice_processing.services.uk_invoice_processing_service import \
+    UKInvoiceProcessingService
 
 # ===== TEST CONFIGURATION =====
 pytestmark = pytest.mark.integration
 
 # Ensure integration tests in this module use the shared test MongoDB client
 import pytest_asyncio
+
 
 @pytest_asyncio.fixture(scope="function", autouse=True)
 async def _enable_test_mongodb(test_mongodb_client):
@@ -48,13 +50,15 @@ async def _enable_test_mongodb(test_mongodb_client):
 
     # best-effort index creation for stability; allow failures
     try:
-        await test_db.jobs.create_index([('job_id', 1)])
+        await test_db.jobs.create_index([("job_id", 1)])
     except Exception:
         pass
 
     yield
 
+
 # ===== INTEGRATION TEST FIXTURES =====
+
 
 @pytest.fixture
 def temp_test_dir():
@@ -93,14 +97,16 @@ def mock_ocr_cleaner():
     def mock_process_document(image_path):
         # Return realistic OCR data
         return {
-            'status': 'success',
-            'data': pd.DataFrame({
-                'text': ['INVOICE', 'Supplier: Test Ltd', 'Total: £120.00'],
-                'confidence': [0.95, 0.92, 0.90],
-                'x': [100, 100, 300],
-                'y': [800, 780, 400],
-                'page': [1, 1, 1]
-            })
+            "status": "success",
+            "data": pd.DataFrame(
+                {
+                    "text": ["INVOICE", "Supplier: Test Ltd", "Total: £120.00"],
+                    "confidence": [0.95, 0.92, 0.90],
+                    "x": [100, 100, 300],
+                    "y": [800, 780, 400],
+                    "page": [1, 1, 1],
+                }
+            ),
         }
 
     cleaner.process_document = Mock(side_effect=mock_process_document)
@@ -121,67 +127,76 @@ def mock_uk_invoice_service():
     async def mock_process_uk_invoice(*args, **kwargs):
         # Return realistic UK invoice processing result
         return {
-            'metadata': {
-                'processing': {'status': 'success', 'timestamp': '2024-01-01T12:00:00Z'},
-                'source': {'type': 'pdf', 'page_count': 1},
-                'validation': {
-                    'hmrc_compliant': True,
-                    'schema_valid': True,
-                    'vat_calculations_correct': True
+            "metadata": {
+                "processing": {
+                    "status": "success",
+                    "timestamp": "2024-01-01T12:00:00Z",
                 },
-                'extraction': {
-                    'confidence': 0.95,
-                    'fields_extracted': 15,
-                    'fields_missing': 0
-                }
+                "source": {"type": "pdf", "page_count": 1},
+                "validation": {
+                    "hmrc_compliant": True,
+                    "schema_valid": True,
+                    "vat_calculations_correct": True,
+                },
+                "extraction": {
+                    "confidence": 0.95,
+                    "fields_extracted": 15,
+                    "fields_missing": 0,
+                },
             },
-            'invoice': {
-                'legal': {
-                    'identification': {'invoice_number': 'INV-001'},
-                    'vat_information': {'vat_number': 'GB123456789', 'is_vat_invoice': True},
-                    'monetary': {
-                        'net_amount': 100.0,
-                        'vat_amount': 20.0,
-                        'total_amount': 120.0,
-                        'currency': 'GBP'
+            "invoice": {
+                "legal": {
+                    "identification": {"invoice_number": "INV-001"},
+                    "vat_information": {
+                        "vat_number": "GB123456789",
+                        "is_vat_invoice": True,
+                    },
+                    "monetary": {
+                        "net_amount": 100.0,
+                        "vat_amount": 20.0,
+                        "total_amount": 120.0,
+                        "currency": "GBP",
+                    },
+                },
+                "entities": {
+                    "supplier": {
+                        "identification": {"name": "Test Supplier Ltd"},
+                        "address": {
+                            "raw": "123 Test St, London, EC1A 1BB",
+                            "components": {
+                                "line1": "123 Test St",
+                                "city": "London",
+                                "postcode": "EC1A 1BB",
+                            },
+                        },
                     }
                 },
-                'entities': {
-                    'supplier': {
-                        'identification': {'name': 'Test Supplier Ltd'},
-                        'address': {
-                            'raw': '123 Test St, London, EC1A 1BB',
-                            'components': {
-                                'line1': '123 Test St',
-                                'city': 'London',
-                                'postcode': 'EC1A 1BB'
-                            }
-                        }
-                    }
+                "transaction": {
+                    "line_items": [],
+                    "summary": {"subtotal": 100.0, "vat_total": 20.0, "total": 120.0},
                 },
-                'transaction': {
-                    'line_items': [],
-                    'summary': {'subtotal': 100.0, 'vat_total': 20.0, 'total': 120.0}
+            },
+            "validation": {
+                "hmrc_compliance": {"status": "compliant", "score": 95},
+                "quality_scores": {
+                    "extraction_confidence": 0.95,
+                    "data_completeness": 95.0,
+                },
+            },
+            "business_intelligence": {
+                "accounting": {"ready_for_export": True},
+                "cash_flow": {"payment_priority": "medium"},
+            },
+            "processing_insights": {
+                "extraction_summary": {"methods_used": ["pattern", "zone", "entity"]}
+            },
+            "transformed": {
+                "mtd_compatible": {
+                    "id": "MTD-123",
+                    "periodKey": "A001",
+                    "totalVatDue": "20.00",
                 }
             },
-            'validation': {
-                'hmrc_compliance': {'status': 'compliant', 'score': 95},
-                'quality_scores': {'extraction_confidence': 0.95, 'data_completeness': 95.0}
-            },
-            'business_intelligence': {
-                'accounting': {'ready_for_export': True},
-                'cash_flow': {'payment_priority': 'medium'}
-            },
-            'processing_insights': {
-                'extraction_summary': {'methods_used': ['pattern', 'zone', 'entity']}
-            },
-            'transformed': {
-                'mtd_compatible': {
-                    'id': 'MTD-123',
-                    'periodKey': 'A001',
-                    'totalVatDue': '20.00'
-                }
-            }
         }
 
     service.process_uk_invoice = AsyncMock(side_effect=mock_process_uk_invoice)
@@ -200,9 +215,7 @@ def sample_pdf_file(temp_test_dir):
 
 @pytest_asyncio.fixture
 async def integration_orchestrator(
-    real_job_manager,
-    real_pdf_extractor,
-    mock_uk_invoice_service
+    real_job_manager, real_pdf_extractor, mock_uk_invoice_service
 ):
     """Create PipelineOrchestrator with real and mocked components.
 
@@ -212,7 +225,9 @@ async def integration_orchestrator(
     orchestrator wired to the test components.
     """
 
-    with patch('orchestrator.pipeline_orchestrator.get_pipeline_dep_factory') as mock_factory:
+    with patch(
+        "orchestrator.pipeline_orchestrator.get_pipeline_dep_factory"
+    ) as mock_factory:
         factory_mock = Mock()
 
         # Make the patched factory return our factory_mock when called
@@ -223,12 +238,18 @@ async def integration_orchestrator(
             real_job_manager.collection
         )
         factory_mock.get_ocr_cleaner.return_value = real_pdf_extractor.ocr_cleaner
-        factory_mock.get_uk_invoice_processing_service.return_value = mock_uk_invoice_service
+        factory_mock.get_uk_invoice_processing_service.return_value = (
+            mock_uk_invoice_service
+        )
 
         # Create orchestrator with patched dependencies
-        with patch('orchestrator.pipeline_orchestrator.JobManager', return_value=real_job_manager), \
-             patch('orchestrator.pipeline_orchestrator.PDFExtractor', return_value=real_pdf_extractor):
-
+        with patch(
+            "orchestrator.pipeline_orchestrator.JobManager",
+            return_value=real_job_manager,
+        ), patch(
+            "orchestrator.pipeline_orchestrator.PDFExtractor",
+            return_value=real_pdf_extractor,
+        ):
             orchestrator = PipelineOrchestrator()
 
             # Replace components with our integration test versions
@@ -240,6 +261,7 @@ async def integration_orchestrator(
 
 
 # ===== INTEGRATION TESTS =====
+
 
 class TestJobManagerIntegration:
     """Integration tests for JobManager with MongoDB."""
@@ -273,9 +295,7 @@ class TestJobManagerIntegration:
 
         # Act 2: Update status
         await real_job_manager.update_status(
-            job_id=job_id,
-            status="processing",
-            current_step="extracting_pdf"
+            job_id=job_id, status="processing", current_step="extracting_pdf"
         )
 
         # Assert 2: Status updated
@@ -286,9 +306,7 @@ class TestJobManagerIntegration:
         # Act 3: Complete job
         result = {"total": 120.0, "vat": 20.0}
         await real_job_manager.update_status(
-            job_id=job_id,
-            status="complete",
-            result=result
+            job_id=job_id, status="complete", result=result
         )
 
         # Assert 3: Job completed
@@ -316,7 +334,7 @@ class TestJobManagerIntegration:
         tasks = [
             update_job_status("processing", "step1"),
             update_job_status("processing", "step2"),
-            update_job_status("complete", "done")
+            update_job_status("complete", "done"),
         ]
 
         await asyncio.gather(*tasks)
@@ -339,7 +357,9 @@ class TestPDFExtractorIntegration:
     """Integration tests for PDFExtractor with OCR cleaner."""
 
     @pytest.mark.asyncio
-    async def test_pdf_extraction_integration(self, real_pdf_extractor, sample_pdf_file, temp_test_dir):
+    async def test_pdf_extraction_integration(
+        self, real_pdf_extractor, sample_pdf_file, temp_test_dir
+    ):
         """Test PDF extraction with mocked OCR cleaner."""
         # Arrange
         output_dir = temp_test_dir / "images"
@@ -350,40 +370,45 @@ class TestPDFExtractorIntegration:
         mock_image_path.write_bytes(b"fake image data")
 
         # Mock PDF to images conversion to return the mock image path
-        with patch.object(real_pdf_extractor, '_pdf_to_images') as mock_pdf_to_images:
+        with patch.object(real_pdf_extractor, "_pdf_to_images") as mock_pdf_to_images:
             mock_pdf_to_images.return_value = [str(mock_image_path)]
 
             # Mock the OCR cleaner to return a proper DataFrame
-            mock_df = pd.DataFrame({
-                'text': ['INVOICE', 'Supplier: Test Ltd', 'Total: £120.00'],
-                'confidence': [0.95, 0.92, 0.90],
-                'x': [100, 100, 300],
-                'y': [800, 780, 400],
-                'page_number': [1, 1, 1]
-            })
+            mock_df = pd.DataFrame(
+                {
+                    "text": ["INVOICE", "Supplier: Test Ltd", "Total: £120.00"],
+                    "confidence": [0.95, 0.92, 0.90],
+                    "x": [100, 100, 300],
+                    "y": [800, 780, 400],
+                    "page_number": [1, 1, 1],
+                }
+            )
 
             # Reset the mock
             real_pdf_extractor.ocr_cleaner.process_document.reset_mock()
             real_pdf_extractor.ocr_cleaner.process_document.return_value = {
-                'status': 'success',
-                'data': mock_df
+                "status": "success",
+                "data": mock_df,
             }
 
             # Act
             result = await real_pdf_extractor.extract_text_from_pdf(
-                sample_pdf_file,
-                output_dir=output_dir
+                sample_pdf_file, output_dir=output_dir
             )
 
             # Debug
             print(f"Result: {len(result)} DataFrames")
-            print(f"OCR cleaner called: {real_pdf_extractor.ocr_cleaner.process_document.called}")
+            print(
+                f"OCR cleaner called: {real_pdf_extractor.ocr_cleaner.process_document.called}"
+            )
 
             # Assert
             assert isinstance(result, list)
-            assert len(result) > 0, f"Expected at least one DataFrame, got {len(result)}"
+            assert (
+                len(result) > 0
+            ), f"Expected at least one DataFrame, got {len(result)}"
             assert isinstance(result[0], pd.DataFrame)
-            assert 'text' in result[0].columns
+            assert "text" in result[0].columns
 
             # Verify OCR cleaner was called
             assert real_pdf_extractor.ocr_cleaner.process_document.called
@@ -396,8 +421,8 @@ class TestPDFExtractorIntegration:
             if call_args:
                 # Check keyword arguments
                 call_kwargs = call_args.kwargs
-                if 'image_path' in call_kwargs:
-                    called_image_path = call_kwargs['image_path']
+                if "image_path" in call_kwargs:
+                    called_image_path = call_kwargs["image_path"]
                     print(f"Called with image_path: {called_image_path}")
                     assert str(mock_image_path) == str(called_image_path)
                 else:
@@ -408,7 +433,9 @@ class TestPDFExtractorIntegration:
                         assert str(mock_image_path) == str(called_image_path)
 
     @pytest.mark.asyncio
-    async def test_pdf_extraction_fallback_integration(self, real_pdf_extractor, sample_pdf_file, temp_test_dir):
+    async def test_pdf_extraction_fallback_integration(
+        self, real_pdf_extractor, sample_pdf_file, temp_test_dir
+    ):
         """Test PDF extraction fallback when PDF service fails."""
         # Arrange
         output_dir = temp_test_dir / "images"
@@ -422,28 +449,32 @@ class TestPDFExtractorIntegration:
         async def mock_pdf_to_images_with_fallback(pdf_path, output_dir):
             # This simulates what happens in the real _pdf_to_images when
             # an exception is caught and fallback is called
-            return await real_pdf_extractor._pdf_to_images_fallback(pdf_path, output_dir)
+            return await real_pdf_extractor._pdf_to_images_fallback(
+                pdf_path, output_dir
+            )
 
-        with patch.object(real_pdf_extractor, '_pdf_to_images', side_effect=mock_pdf_to_images_with_fallback):
+        with patch.object(
+            real_pdf_extractor,
+            "_pdf_to_images",
+            side_effect=mock_pdf_to_images_with_fallback,
+        ):
             # Now mock the fallback itself
-            with patch.object(real_pdf_extractor, '_pdf_to_images_fallback') as mock_fallback:
+            with patch.object(
+                real_pdf_extractor, "_pdf_to_images_fallback"
+            ) as mock_fallback:
                 mock_fallback.return_value = [str(mock_image_path)]
 
                 # Mock OCR cleaner
-                mock_df = pd.DataFrame({
-                    'text': ['Fallback test'],
-                    'page_number': [1]
-                })
+                mock_df = pd.DataFrame({"text": ["Fallback test"], "page_number": [1]})
 
                 real_pdf_extractor.ocr_cleaner.process_document.return_value = {
-                    'status': 'success',
-                    'data': mock_df
+                    "status": "success",
+                    "data": mock_df,
                 }
 
                 # Act
                 result = await real_pdf_extractor.extract_text_from_pdf(
-                    sample_pdf_file,
-                    output_dir=output_dir
+                    sample_pdf_file, output_dir=output_dir
                 )
 
                 # Assert
@@ -462,7 +493,7 @@ class TestPipelineOrchestratorIntegration:
         sample_pdf_file,
         mock_uk_invoice_service,
         real_job_manager,
-        temp_test_dir
+        temp_test_dir,
     ):
         """Test complete pipeline integration with real components."""
         # Arrange
@@ -470,29 +501,31 @@ class TestPipelineOrchestratorIntegration:
         filename = "test_invoice.pdf"
 
         # Mock PDF extraction to return sample data
-        sample_df = pd.DataFrame({
-            "text": ["INVOICE", "Supplier: Test Ltd", "Total: £120.00"],
-            "confidence": [0.95, 0.92, 0.90],
-            "page": [1, 1, 1]
-        })
+        sample_df = pd.DataFrame(
+            {
+                "text": ["INVOICE", "Supplier: Test Ltd", "Total: £120.00"],
+                "confidence": [0.95, 0.92, 0.90],
+                "page": [1, 1, 1],
+            }
+        )
 
         integration_orchestrator.pdf_extractor.extract_text_from_pdf = AsyncMock(
             return_value=[sample_df]
         )
 
         # Mock file operations
-        with patch('shutil.rmtree') as mock_rmtree, \
-             patch('pathlib.Path.mkdir') as mock_mkdir, \
-             patch('pathlib.Path.exists', return_value=True), \
-             patch('pathlib.Path.is_file', return_value=True):
-
+        with patch("shutil.rmtree") as mock_rmtree, patch(
+            "pathlib.Path.mkdir"
+        ) as mock_mkdir, patch("pathlib.Path.exists", return_value=True), patch(
+            "pathlib.Path.is_file", return_value=True
+        ):
             # Mock time for consistent results
-            with patch('time.time', return_value=1000.0):
+            with patch("time.time", return_value=1000.0):
                 # Act 1: Start processing
                 job_id = await integration_orchestrator.process_invoice(
                     pdf_file_path=sample_pdf_file,
                     user_id=user_id,
-                    original_filename=filename
+                    original_filename=filename,
                 )
 
                 # Assert 1: Job created
@@ -531,10 +564,7 @@ class TestPipelineOrchestratorIntegration:
 
     @pytest.mark.asyncio
     async def test_pipeline_error_propagation_integration(
-        self,
-        integration_orchestrator,
-        sample_pdf_file,
-        real_job_manager
+        self, integration_orchestrator, sample_pdf_file, real_job_manager
     ):
         """Test error propagation through pipeline components."""
         # Arrange
@@ -545,14 +575,14 @@ class TestPipelineOrchestratorIntegration:
             side_effect=Exception("PDF extraction failed: Corrupt PDF")
         )
 
-        with patch('pathlib.Path.exists', return_value=True), \
-             patch('pathlib.Path.is_file', return_value=True):
-
+        with patch("pathlib.Path.exists", return_value=True), patch(
+            "pathlib.Path.is_file", return_value=True
+        ):
             # Act
             job_id = await integration_orchestrator.process_invoice(
                 pdf_file_path=sample_pdf_file,
                 user_id=user_id,
-                original_filename="corrupt.pdf"
+                original_filename="corrupt.pdf",
             )
 
             # Wait for error to propagate
@@ -569,34 +599,26 @@ class TestPipelineOrchestratorIntegration:
 
     @pytest.mark.asyncio
     async def test_pipeline_without_uk_service_integration(
-        self,
-        integration_orchestrator,
-        sample_pdf_file,
-        real_job_manager
+        self, integration_orchestrator, sample_pdf_file, real_job_manager
     ):
         """Test pipeline behavior when UK invoice service is unavailable."""
         # Arrange
         integration_orchestrator.uk_invoice_service = None
 
         # Mock successful PDF extraction
-        sample_df = pd.DataFrame({
-            "text": ["INVOICE", "Test data"],
-            "page": [1, 1]
-        })
+        sample_df = pd.DataFrame({"text": ["INVOICE", "Test data"], "page": [1, 1]})
         integration_orchestrator.pdf_extractor.extract_text_from_pdf = AsyncMock(
             return_value=[sample_df]
         )
 
-        with patch('pathlib.Path.exists', return_value=True), \
-             patch('pathlib.Path.is_file', return_value=True), \
-             patch('shutil.rmtree'), \
-             patch('time.time', return_value=1000.0):
-
+        with patch("pathlib.Path.exists", return_value=True), patch(
+            "pathlib.Path.is_file", return_value=True
+        ), patch("shutil.rmtree"), patch("time.time", return_value=1000.0):
             # Act
             job_id = await integration_orchestrator.process_invoice(
                 pdf_file_path=sample_pdf_file,
                 user_id="test_user",
-                original_filename="test.pdf"
+                original_filename="test.pdf",
             )
 
             # Wait for processing (longer timeout for stability)
@@ -611,16 +633,13 @@ class TestPipelineOrchestratorIntegration:
             assert job_doc is not None
 
     @pytest.mark.asyncio
-    async def test_pipeline_file_cleanup_integration(
-            self,
-            integration_orchestrator
-    ):
+    async def test_pipeline_file_cleanup_integration(self, integration_orchestrator):
         """Test that cleanup is attempted during pipeline processing."""
         # Arrange
         job_id = "cleanup_test_job"
 
         # Mock everything to avoid complex setup
-        with patch('orchestrator.pipeline_orchestrator.Path') as MockPathClass:
+        with patch("orchestrator.pipeline_orchestrator.Path") as MockPathClass:
             # Setup mock path that won't break
             mock_path = Mock()
             mock_path.exists.return_value = True
@@ -648,14 +667,15 @@ class TestPipelineOrchestratorIntegration:
             )
 
             # Mock shutil.rmtree
-            with patch('orchestrator.pipeline_orchestrator.shutil.rmtree') as mock_rmtree, \
-                    patch('time.time', return_value=1000.0):
+            with patch(
+                "orchestrator.pipeline_orchestrator.shutil.rmtree"
+            ) as mock_rmtree, patch("time.time", return_value=1000.0):
                 # Act
                 await integration_orchestrator._process_background(
                     job_id=job_id,
                     pdf_file_path="/any/path/test.pdf",  # Doesn't matter, it's mocked
                     user_id="test_user",
-                    original_filename="test.pdf"
+                    original_filename="test.pdf",
                 )
 
                 # Assert: Cleanup was attempted
@@ -666,9 +686,7 @@ class TestPipelineOrchestratorIntegration:
 
     @pytest.mark.asyncio
     async def test_concurrent_pipeline_processing_integration(
-            self,
-            integration_orchestrator,
-            real_job_manager
+        self, integration_orchestrator, real_job_manager
     ):
         """Test concurrent pipeline processing - minimal mocking."""
         # Arrange
@@ -712,9 +730,9 @@ class TestPipelineOrchestratorIntegration:
         integration_orchestrator.job_manager.create_job = tracked_create_job
 
         # Mock Path to return our instance
-        with patch('orchestrator.pipeline_orchestrator.Path') as MockPath, \
-                patch('orchestrator.pipeline_orchestrator.shutil.rmtree'), \
-                patch('time.time', return_value=1000.0):
+        with patch("orchestrator.pipeline_orchestrator.Path") as MockPath, patch(
+            "orchestrator.pipeline_orchestrator.shutil.rmtree"
+        ), patch("time.time", return_value=1000.0):
             # Make Path() return our mock instance
             MockPath.return_value = mock_path_instance
 
@@ -724,7 +742,7 @@ class TestPipelineOrchestratorIntegration:
                 task = integration_orchestrator.process_invoice(
                     pdf_file_path=f"/tmp/invoice_{i}.pdf",
                     user_id=f"user_{i}",
-                    original_filename=f"invoice_{i}.pdf"
+                    original_filename=f"invoice_{i}.pdf",
                 )
                 tasks.append(task)
 
@@ -735,11 +753,16 @@ class TestPipelineOrchestratorIntegration:
 
             # Debug
             print(f"Jobs created: {len(job_ids)}")
-            print(f"UK service calls: {integration_orchestrator.uk_invoice_service.process_uk_invoice.call_count}")
+            print(
+                f"UK service calls: {integration_orchestrator.uk_invoice_service.process_uk_invoice.call_count}"
+            )
 
             # Assert
             assert len(job_ids) == num_invoices
-            assert integration_orchestrator.uk_invoice_service.process_uk_invoice.call_count == num_invoices
+            assert (
+                integration_orchestrator.uk_invoice_service.process_uk_invoice.call_count
+                == num_invoices
+            )
 
 
 class TestEndToEndIntegration:
@@ -752,29 +775,39 @@ class TestEndToEndIntegration:
         mock_ocr_cleaner,
         mock_uk_invoice_service,
         sample_pdf_file,
-        temp_test_dir
+        temp_test_dir,
     ):
         """Test with minimal mocking - closest to real integration."""
         # Arrange - Build orchestrator with real components
-        with patch('orchestrator.pipeline_orchestrator.get_pipeline_dep_factory') as mock_factory:
+        with patch(
+            "orchestrator.pipeline_orchestrator.get_pipeline_dep_factory"
+        ) as mock_factory:
             factory_mock = Mock()
             factory_mock.get_pipeline_orchestrator_mongo_collection.return_value = (
                 real_job_manager.collection
             )
             factory_mock.get_ocr_cleaner.return_value = mock_ocr_cleaner
-            factory_mock.get_uk_invoice_processing_service.return_value = mock_uk_invoice_service
+            factory_mock.get_uk_invoice_processing_service.return_value = (
+                mock_uk_invoice_service
+            )
 
             # Create real PDF extractor
             real_pdf_extractor = PDFExtractor(ocr_cleaner=mock_ocr_cleaner)
 
             # Mock PDF to images conversion
-            with patch.object(real_pdf_extractor, '_pdf_to_images') as mock_pdf_to_images:
+            with patch.object(
+                real_pdf_extractor, "_pdf_to_images"
+            ) as mock_pdf_to_images:
                 mock_pdf_to_images.return_value = [str(temp_test_dir / "page_1.jpg")]
 
-                with patch('cv2.imwrite', return_value=True):
-                    with patch('orchestrator.pipeline_orchestrator.JobManager', return_value=real_job_manager), \
-                         patch('orchestrator.pipeline_orchestrator.PDFExtractor', return_value=real_pdf_extractor):
-
+                with patch("cv2.imwrite", return_value=True):
+                    with patch(
+                        "orchestrator.pipeline_orchestrator.JobManager",
+                        return_value=real_job_manager,
+                    ), patch(
+                        "orchestrator.pipeline_orchestrator.PDFExtractor",
+                        return_value=real_pdf_extractor,
+                    ):
                         orchestrator = PipelineOrchestrator()
 
                         # Replace with our instances
@@ -783,16 +816,16 @@ class TestEndToEndIntegration:
                         orchestrator.uk_invoice_service = mock_uk_invoice_service
 
                         # Mock file operations in background processing
-                        with patch('pathlib.Path.exists', return_value=True), \
-                             patch('pathlib.Path.is_file', return_value=True), \
-                             patch('shutil.rmtree'), \
-                             patch('time.time', return_value=1000.0):
-
+                        with patch("pathlib.Path.exists", return_value=True), patch(
+                            "pathlib.Path.is_file", return_value=True
+                        ), patch("shutil.rmtree"), patch(
+                            "time.time", return_value=1000.0
+                        ):
                             # Act
                             job_id = await orchestrator.process_invoice(
                                 pdf_file_path=sample_pdf_file,
                                 user_id="e2e_test_user",
-                                original_filename="e2e_test.pdf"
+                                original_filename="e2e_test.pdf",
                             )
 
                             # Wait for completion
@@ -814,16 +847,14 @@ class TestEndToEndIntegration:
 
     @pytest.mark.asyncio
     async def test_integration_with_real_pdf_file(
-        self,
-        integration_orchestrator,
-        real_job_manager,
-        temp_test_dir
+        self, integration_orchestrator, real_job_manager, temp_test_dir
     ):
         """Test with a more realistic PDF file."""
         # Create a more realistic test PDF (simplified)
+        import io
+
         from reportlab.lib.pagesizes import A4
         from reportlab.pdfgen import canvas
-        import io
 
         # Generate a simple PDF
         buffer = io.BytesIO()
@@ -842,33 +873,33 @@ class TestEndToEndIntegration:
         pdf_path.write_bytes(pdf_content)
 
         # Mock PDF extraction to return OCR from our PDF content
-        sample_df = pd.DataFrame({
-            "text": [
-                "INVOICE",
-                "Invoice Number: INV-INTEGRATION-001",
-                "Supplier: Integration Test Ltd",
-                "VAT Number: GB999999999",
-                "Total: £150.00"
-            ],
-            "confidence": [0.95, 0.92, 0.91, 0.89, 0.90],
-            "page": [1, 1, 1, 1, 1]
-        })
+        sample_df = pd.DataFrame(
+            {
+                "text": [
+                    "INVOICE",
+                    "Invoice Number: INV-INTEGRATION-001",
+                    "Supplier: Integration Test Ltd",
+                    "VAT Number: GB999999999",
+                    "Total: £150.00",
+                ],
+                "confidence": [0.95, 0.92, 0.91, 0.89, 0.90],
+                "page": [1, 1, 1, 1, 1],
+            }
+        )
 
         integration_orchestrator.pdf_extractor.extract_text_from_pdf = AsyncMock(
             return_value=[sample_df]
         )
 
         # Mock file operations
-        with patch('pathlib.Path.exists', return_value=True), \
-             patch('pathlib.Path.is_file', return_value=True), \
-             patch('shutil.rmtree'), \
-             patch('time.time', return_value=1000.0):
-
+        with patch("pathlib.Path.exists", return_value=True), patch(
+            "pathlib.Path.is_file", return_value=True
+        ), patch("shutil.rmtree"), patch("time.time", return_value=1000.0):
             # Act
             job_id = await integration_orchestrator.process_invoice(
                 pdf_file_path=pdf_path,
                 user_id="real_pdf_user",
-                original_filename="integration_test.pdf"
+                original_filename="integration_test.pdf",
             )
 
             # Wait for completion
@@ -888,10 +919,7 @@ class TestIntegrationEdgeCases:
 
     @pytest.mark.asyncio
     async def test_integration_with_large_pdf(
-            self,
-            integration_orchestrator,
-            real_job_manager,
-            temp_test_dir
+        self, integration_orchestrator, real_job_manager, temp_test_dir
     ):
         """Test integration with large PDF (multi-page)."""
         # Arrange - Simulate multi-page PDF
@@ -900,11 +928,9 @@ class TestIntegrationEdgeCases:
             # Create text list: "Page X content" followed by "Line 0", "Line 1", etc.
             text_list = [f"Page {page + 1} content"] + [f"Line {i}" for i in range(10)]
 
-            df = pd.DataFrame({
-                "text": text_list,
-                "confidence": [0.9] * 11,
-                "page": [page + 1] * 11
-            })
+            df = pd.DataFrame(
+                {"text": text_list, "confidence": [0.9] * 11, "page": [page + 1] * 11}
+            )
             sample_dfs.append(df)
 
         integration_orchestrator.pdf_extractor.extract_text_from_pdf = AsyncMock(
@@ -916,7 +942,7 @@ class TestIntegrationEdgeCases:
         original_mock = integration_orchestrator.uk_invoice_service.process_uk_invoice
 
         async def tracking_mock(*args, **kwargs):
-            call_tracker.append({'args': args, 'kwargs': kwargs})
+            call_tracker.append({"args": args, "kwargs": kwargs})
             return await original_mock(*args, **kwargs)
 
         integration_orchestrator.uk_invoice_service.process_uk_invoice = tracking_mock
@@ -936,15 +962,16 @@ class TestIntegrationEdgeCases:
         mock_parent.__truediv__ = Mock(return_value=mock_images_dir)
         mock_path.parent = mock_parent
 
-        with patch('orchestrator.pipeline_orchestrator.Path', return_value=mock_path), \
-                patch('orchestrator.pipeline_orchestrator.shutil.rmtree'), \
-                patch('time.time', return_value=1000.0):
-
+        with patch(
+            "orchestrator.pipeline_orchestrator.Path", return_value=mock_path
+        ), patch("orchestrator.pipeline_orchestrator.shutil.rmtree"), patch(
+            "time.time", return_value=1000.0
+        ):
             # Act
             job_id = await integration_orchestrator.process_invoice(
                 pdf_file_path="/tmp/large_invoice.pdf",
                 user_id="large_pdf_user",
-                original_filename="large_invoice.pdf"
+                original_filename="large_invoice.pdf",
             )
 
             # Wait for completion
@@ -962,17 +989,19 @@ class TestIntegrationEdgeCases:
             ocr_dataframes = None
 
             # Check positional arguments first
-            if first_call['args'] and len(first_call['args']) > 0:
-                ocr_dataframes = first_call['args'][0]
+            if first_call["args"] and len(first_call["args"]) > 0:
+                ocr_dataframes = first_call["args"][0]
 
             # Check keyword arguments
-            elif 'ocr_dataframes' in first_call['kwargs']:
-                ocr_dataframes = first_call['kwargs']['ocr_dataframes']
+            elif "ocr_dataframes" in first_call["kwargs"]:
+                ocr_dataframes = first_call["kwargs"]["ocr_dataframes"]
 
             # Verify we got the multi-page data
             if ocr_dataframes is not None:
                 print(f"UK service received {len(ocr_dataframes)} pages")
-                assert len(ocr_dataframes) == 3, f"Expected 3 pages, got {len(ocr_dataframes)}"
+                assert (
+                    len(ocr_dataframes) == 3
+                ), f"Expected 3 pages, got {len(ocr_dataframes)}"
             else:
                 # Log for debugging
                 print(f"Call tracker contents: {call_tracker}")
@@ -985,7 +1014,7 @@ class TestIntegrationEdgeCases:
         real_job_manager,
         mock_ocr_cleaner,
         mock_uk_invoice_service,
-        sample_pdf_file
+        sample_pdf_file,
     ):
         """Test that job state persists and can be retrieved after 'restart'."""
         # Arrange - Simulate creating a job, then "restarting" the service
@@ -996,10 +1025,11 @@ class TestIntegrationEdgeCases:
         await real_job_manager.update_status(job_id, "processing", "step1")
 
         # Simulate restart by creating new orchestrator
-        with patch('orchestrator.pipeline_orchestrator.get_pipeline_dep_factory'):
-            with patch('orchestrator.pipeline_orchestrator.JobManager', return_value=real_job_manager), \
-                 patch('orchestrator.pipeline_orchestrator.PDFExtractor'):
-
+        with patch("orchestrator.pipeline_orchestrator.get_pipeline_dep_factory"):
+            with patch(
+                "orchestrator.pipeline_orchestrator.JobManager",
+                return_value=real_job_manager,
+            ), patch("orchestrator.pipeline_orchestrator.PDFExtractor"):
                 new_orchestrator = PipelineOrchestrator()
                 new_orchestrator.job_manager = real_job_manager
 
@@ -1014,18 +1044,12 @@ class TestIntegrationEdgeCases:
 
     @pytest.mark.asyncio
     async def test_integration_partial_failure_recovery(
-        self,
-        integration_orchestrator,
-        real_job_manager,
-        sample_pdf_file
+        self, integration_orchestrator, real_job_manager, sample_pdf_file
     ):
         """Test pipeline behavior with partial failures."""
         # Arrange - Mock partial failure scenario
         # PDF extraction succeeds but UK service fails
-        sample_df = pd.DataFrame({
-            "text": ["Partial success test"],
-            "page": [1]
-        })
+        sample_df = pd.DataFrame({"text": ["Partial success test"], "page": [1]})
 
         integration_orchestrator.pdf_extractor.extract_text_from_pdf = AsyncMock(
             return_value=[sample_df]
@@ -1037,16 +1061,14 @@ class TestIntegrationEdgeCases:
         )
 
         # Mock file operations
-        with patch('pathlib.Path.exists', return_value=True), \
-             patch('pathlib.Path.is_file', return_value=True), \
-             patch('shutil.rmtree'), \
-             patch('time.time', return_value=1000.0):
-
+        with patch("pathlib.Path.exists", return_value=True), patch(
+            "pathlib.Path.is_file", return_value=True
+        ), patch("shutil.rmtree"), patch("time.time", return_value=1000.0):
             # Act
             job_id = await integration_orchestrator.process_invoice(
                 pdf_file_path=sample_pdf_file,
                 user_id="partial_failure_user",
-                original_filename="partial_test.pdf"
+                original_filename="partial_test.pdf",
             )
 
             # Wait for failure
@@ -1065,7 +1087,9 @@ class TestIntegrationEdgeCases:
             # (shutil.rmtree should have been called)
 
     @pytest.mark.asyncio
-    async def test_pdf_extraction_with_ocr_failure(self, real_pdf_extractor, sample_pdf_file, temp_test_dir):
+    async def test_pdf_extraction_with_ocr_failure(
+        self, real_pdf_extractor, sample_pdf_file, temp_test_dir
+    ):
         """Test PDF extraction when OCR fails."""
         # Arrange
         output_dir = temp_test_dir / "images"
@@ -1074,32 +1098,37 @@ class TestIntegrationEdgeCases:
         mock_image_path = output_dir / "page_0001.jpg"
         mock_image_path.write_bytes(b"fake image data")
 
-        with patch.object(real_pdf_extractor, '_pdf_to_images') as mock_pdf_to_images:
+        with patch.object(real_pdf_extractor, "_pdf_to_images") as mock_pdf_to_images:
             mock_pdf_to_images.return_value = [str(mock_image_path)]
 
             # The fixture uses side_effect, so we need to update that
             # Save the original side_effect
-            original_side_effect = real_pdf_extractor.ocr_cleaner.process_document.side_effect
+            original_side_effect = (
+                real_pdf_extractor.ocr_cleaner.process_document.side_effect
+            )
 
             # Set new side_effect that returns error
             def mock_ocr_failure(image_path):
                 return {
-                    'status': 'error',
-                    'error': 'OCR failed',
-                    'data': pd.DataFrame()  # Empty DataFrame
+                    "status": "error",
+                    "error": "OCR failed",
+                    "data": pd.DataFrame(),  # Empty DataFrame
                 }
 
-            real_pdf_extractor.ocr_cleaner.process_document.side_effect = mock_ocr_failure
+            real_pdf_extractor.ocr_cleaner.process_document.side_effect = (
+                mock_ocr_failure
+            )
 
             try:
                 # Act
                 result = await real_pdf_extractor.extract_text_from_pdf(
-                    sample_pdf_file,
-                    output_dir=output_dir
+                    sample_pdf_file, output_dir=output_dir
                 )
 
                 # Debug
-                print(f"OCR mock called: {real_pdf_extractor.ocr_cleaner.process_document.called}")
+                print(
+                    f"OCR mock called: {real_pdf_extractor.ocr_cleaner.process_document.called}"
+                )
                 print(f"Result type: {type(result)}")
                 print(f"Result length: {len(result)}")
                 if result:
@@ -1108,14 +1137,20 @@ class TestIntegrationEdgeCases:
                 # Assert
                 assert isinstance(result, list)
                 # When OCR returns 'error' status, should return empty list
-                assert len(result) == 0, f"Expected empty list for OCR error, got {len(result)} items"
+                assert (
+                    len(result) == 0
+                ), f"Expected empty list for OCR error, got {len(result)} items"
 
             finally:
                 # Restore original side_effect
-                real_pdf_extractor.ocr_cleaner.process_document.side_effect = original_side_effect
+                real_pdf_extractor.ocr_cleaner.process_document.side_effect = (
+                    original_side_effect
+                )
 
     @pytest.mark.asyncio
-    async def test_pdf_extraction_with_empty_ocr_result(self, real_pdf_extractor, sample_pdf_file, temp_test_dir):
+    async def test_pdf_extraction_with_empty_ocr_result(
+        self, real_pdf_extractor, sample_pdf_file, temp_test_dir
+    ):
         """Test PDF extraction when OCR returns empty DataFrame."""
         # Arrange
         output_dir = temp_test_dir / "images"
@@ -1124,25 +1159,28 @@ class TestIntegrationEdgeCases:
         mock_image_path = output_dir / "page_0001.jpg"
         mock_image_path.write_bytes(b"fake image data")
 
-        with patch.object(real_pdf_extractor, '_pdf_to_images') as mock_pdf_to_images:
+        with patch.object(real_pdf_extractor, "_pdf_to_images") as mock_pdf_to_images:
             mock_pdf_to_images.return_value = [str(mock_image_path)]
 
             # Update side_effect for this test
-            original_side_effect = real_pdf_extractor.ocr_cleaner.process_document.side_effect
+            original_side_effect = (
+                real_pdf_extractor.ocr_cleaner.process_document.side_effect
+            )
 
             def mock_ocr_empty_success(image_path):
                 return {
-                    'status': 'success',  # Success status
-                    'data': pd.DataFrame()  # But empty DataFrame
+                    "status": "success",  # Success status
+                    "data": pd.DataFrame(),  # But empty DataFrame
                 }
 
-            real_pdf_extractor.ocr_cleaner.process_document.side_effect = mock_ocr_empty_success
+            real_pdf_extractor.ocr_cleaner.process_document.side_effect = (
+                mock_ocr_empty_success
+            )
 
             try:
                 # Act
                 result = await real_pdf_extractor.extract_text_from_pdf(
-                    sample_pdf_file,
-                    output_dir=output_dir
+                    sample_pdf_file, output_dir=output_dir
                 )
 
                 # Debug
@@ -1151,11 +1189,15 @@ class TestIntegrationEdgeCases:
                 # Assert
                 assert isinstance(result, list)
                 # Empty DataFrame should not be added to results even if status is success
-                assert len(result) == 0, f"Expected empty list for empty DataFrame, got {len(result)}"
+                assert (
+                    len(result) == 0
+                ), f"Expected empty list for empty DataFrame, got {len(result)}"
 
             finally:
                 # Restore original side_effect
-                real_pdf_extractor.ocr_cleaner.process_document.side_effect = original_side_effect
+                real_pdf_extractor.ocr_cleaner.process_document.side_effect = (
+                    original_side_effect
+                )
 
 
 class TestIntegrationPerformance:
@@ -1163,9 +1205,7 @@ class TestIntegrationPerformance:
 
     @pytest.mark.asyncio
     async def test_integration_throughput(
-            self,
-            integration_orchestrator,
-            real_job_manager
+        self, integration_orchestrator, real_job_manager
     ):
         """Test pipeline throughput with multiple concurrent jobs - simplified."""
         # Arrange
@@ -1195,13 +1235,13 @@ class TestIntegrationPerformance:
         mock_path.parent = mock_parent
 
         import time
+
         start_time = time.time()
 
         # Mock Path and other dependencies
-        with patch('orchestrator.pipeline_orchestrator.Path') as MockPath, \
-                patch('orchestrator.pipeline_orchestrator.shutil.rmtree'), \
-                patch('time.time', return_value=1000.0):
-
+        with patch("orchestrator.pipeline_orchestrator.Path") as MockPath, patch(
+            "orchestrator.pipeline_orchestrator.shutil.rmtree"
+        ), patch("time.time", return_value=1000.0):
             # Configure Path mock
             MockPath.return_value = mock_path
 
@@ -1215,16 +1255,16 @@ class TestIntegrationPerformance:
                 async def create_with_retries(idx):
                     for attempt in range(3):
                         try:
-                            return await integration_orchestrator.job_manager.create_job(
-                                user_id=f"user_{idx}",
-                                filename=f"invoice_{idx}.pdf"
+                            return (
+                                await integration_orchestrator.job_manager.create_job(
+                                    user_id=f"user_{idx}", filename=f"invoice_{idx}.pdf"
+                                )
                             )
                         except Exception:
                             await asyncio.sleep(0.05)
                     # final attempt (let exception surface)
                     return await integration_orchestrator.job_manager.create_job(
-                        user_id=f"user_{idx}",
-                        filename=f"invoice_{idx}.pdf"
+                        user_id=f"user_{idx}", filename=f"invoice_{idx}.pdf"
                     )
 
                 tasks.append(create_with_retries(i))
@@ -1245,7 +1285,7 @@ class TestIntegrationPerformance:
                 assert job_doc["status"] == "pending"
 
             # Calculate throughput for job creation only
-            throughput = num_jobs / duration if duration > 0 else float('inf')
+            throughput = num_jobs / duration if duration > 0 else float("inf")
 
             print(f"\nThroughput test (job creation only):")
             print(f"  Jobs: {num_jobs}")
@@ -1256,4 +1296,3 @@ class TestIntegrationPerformance:
             # For integration test, job creation success is sufficient
             # Full processing would require more complex mocking
             assert True  # Test passes if we get here
-

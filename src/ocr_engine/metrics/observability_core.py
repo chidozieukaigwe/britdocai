@@ -1,7 +1,6 @@
 """Core observability metrics used across the app (webhooks, pipeline timings)."""
 from prometheus_client import Counter, Histogram
 
-
 # Webhook verification failures (provider, reason)
 webhook_verification_failures_total = Counter(
     "webhook_verification_failures_total",

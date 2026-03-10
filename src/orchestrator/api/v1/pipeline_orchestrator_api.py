@@ -12,28 +12,32 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from PyPDF2 import PdfReader
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, UploadFile, File, Form, status, Query
+from fastapi import (APIRouter, BackgroundTasks, Depends, File, Form,
+                     HTTPException, Query, UploadFile, status)
 from fastapi.responses import JSONResponse
-from business_operations.api.v1.dependencies import require_api_quota
+from PyPDF2 import PdfReader
 
+from audit_compliance.models.audit_models import AuditAction
+from audit_compliance.services.audit_service import AuditService
+from business_operations.api.v1.dependencies import require_api_quota
+from business_operations.services.feature_policy import (flags_for_tier,
+                                                         max_pages_for_tier)
+from business_operations.services.subscription_service import \
+    SubscriptionService
+from business_operations.services.tier_resolver import resolve_user_tier
+from ocr_engine.config.dependencies import (get_file_virus_scanner,
+                                            get_pipeline_orchestrator)
+from ocr_engine.config.factory import get_config
+from ocr_engine.metrics.feature_gating import feature_gating_block_total
 from ocr_engine.utils.file_path_sanitizer import FilePathSanitizer
 from orchestrator.models.job_models import JobStatusResponse
 from orchestrator.pipeline_orchestrator import PipelineOrchestrator
-from ocr_engine.config.dependencies import get_pipeline_orchestrator, get_file_virus_scanner
-from business_operations.services.subscription_service import SubscriptionService
-from business_operations.services.tier_resolver import resolve_user_tier
-from business_operations.services.feature_policy import flags_for_tier, max_pages_for_tier
-from ocr_engine.config.factory import get_config
-from uk_invoice_processing.services.uk_invoice_processing_service import UKInvoiceProcessingService
-from ocr_engine.metrics.feature_gating import feature_gating_block_total
-from audit_compliance.services.audit_service import AuditService
-from audit_compliance.models.audit_models import AuditAction
-
+from uk_invoice_processing.services.uk_invoice_processing_service import \
+    UKInvoiceProcessingService
 # User management imports
-from user_management.auth.auth import get_current_user, get_current_active_user
-from user_management.models.user_models import UserDB, UserRole
+from user_management.auth.auth import get_current_active_user, get_current_user
 from user_management.models.permissions import Permission
+from user_management.models.user_models import UserDB, UserRole
 
 logger = logging.getLogger("orchestrator.api.v1.pipeline_orchestrator_api")
 
@@ -75,8 +79,7 @@ class PipelinePermissionChecker:
 
         for perm in required_permissions:
             if perm not in user_permissions:
-                logger.warning(
-                    f"User {user.id} missing permission {perm.value}")
+                logger.warning(f"User {user.id} missing permission {perm.value}")
                 return False
         return True
 
@@ -87,8 +90,7 @@ class PipelinePermissionChecker:
 
         for perm in required_permissions:
             if perm not in user_permissions:
-                logger.warning(
-                    f"User {user.id} missing permission {perm.value}")
+                logger.warning(f"User {user.id} missing permission {perm.value}")
                 return False
         return True
 
@@ -101,7 +103,8 @@ class PipelinePermissionChecker:
 
         if requested_user_id and requested_user_id != user.id:
             logger.warning(
-                f"User {user.id} attempted to access user {requested_user_id}'s data")
+                f"User {user.id} attempted to access user {requested_user_id}'s data"
+            )
             return False
 
         return Permission.DOCUMENT_READ_OWN in user_permissions
@@ -109,16 +112,14 @@ class PipelinePermissionChecker:
 
 @router.post("/process-invoice")
 async def process_invoice(
-        background_tasks: BackgroundTasks,
-        file: UploadFile = File(..., description="PDF invoice file"),
-        # Require active user for processing
-        current_user: UserDB = Depends(get_current_active_user),
-        # Route-level quota dependency ensures an atomic reservation of 1 API credit for this processing request
-        quota_ok: bool = Depends(require_api_quota),
-        orchestrator: PipelineOrchestrator = Depends(
-            get_pipeline_orchestrator),
-        subscription_service: SubscriptionService = Depends(
-            get_subscription_service),
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(..., description="PDF invoice file"),
+    # Require active user for processing
+    current_user: UserDB = Depends(get_current_active_user),
+    # Route-level quota dependency ensures an atomic reservation of 1 API credit for this processing request
+    quota_ok: bool = Depends(require_api_quota),
+    orchestrator: PipelineOrchestrator = Depends(get_pipeline_orchestrator),
+    subscription_service: SubscriptionService = Depends(get_subscription_service),
 ):
     """
     Process a PDF invoice through the complete pipeline.
@@ -131,21 +132,18 @@ async def process_invoice(
     if not PipelinePermissionChecker.check_upload_permission(current_user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Insufficient permissions: DOCUMENT_UPLOAD permission required"
+            detail="Insufficient permissions: DOCUMENT_UPLOAD permission required",
         )
 
     if not PipelinePermissionChecker.check_process_permission(current_user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Insufficient permissions: DOCUMENT_PROCESS permission required"
+            detail="Insufficient permissions: DOCUMENT_PROCESS permission required",
         )
 
     # Validate file type (existing code remains)
-    if not file.filename or not file.filename.lower().endswith('.pdf'):
-        raise HTTPException(
-            status_code=400,
-            detail="Only PDF files are supported"
-        )
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
+        raise HTTPException(status_code=400, detail="Only PDF files are supported")
 
     # Validate file size (50MB limit) - existing code remains
     MAX_FILE_SIZE = 50 * 1024 * 1024
@@ -156,14 +154,11 @@ async def process_invoice(
     if file_size > MAX_FILE_SIZE:
         raise HTTPException(
             status_code=413,
-            detail=f"File too large. Maximum size is {MAX_FILE_SIZE // (1024 * 1024)}MB."
+            detail=f"File too large. Maximum size is {MAX_FILE_SIZE // (1024 * 1024)}MB.",
         )
 
     if file_size == 0:
-        raise HTTPException(
-            status_code=400,
-            detail="File is empty"
-        )
+        raise HTTPException(status_code=400, detail="File is empty")
 
     # Initialize temp_path to None
     temp_path = None
@@ -174,8 +169,7 @@ async def process_invoice(
         sanitized_filename = FilePathSanitizer.sanitize_filename(file.filename)
 
         # Create secure temp path
-        temp_path = FilePathSanitizer.create_secure_temp_path(
-            sanitized_filename)
+        temp_path = FilePathSanitizer.create_secure_temp_path(sanitized_filename)
 
         # Save uploaded file to secure location
         content = await file.read()
@@ -185,7 +179,8 @@ async def process_invoice(
         except ValueError as e:
             logger.error(f"Failed to count PDF pages: {e}")
             raise HTTPException(
-                status_code=400, detail="Uploaded file is not a valid PDF")
+                status_code=400, detail="Uploaded file is not a valid PDF"
+            )
 
         # --- Tier-based page-limit enforcement (feature gating) ---
         try:
@@ -217,10 +212,10 @@ async def process_invoice(
             # Increment Prometheus counter for gating events (defensive: swallow metric errors)
             try:
                 feature_gating_block_total.labels(
-                    tier=tier, reason="page_count_exceeds_tier_limit").inc()
+                    tier=tier, reason="page_count_exceeds_tier_limit"
+                ).inc()
             except Exception:
-                logger.debug(
-                    "Failed to increment feature gating metric", exc_info=True)
+                logger.debug("Failed to increment feature gating metric", exc_info=True)
 
             logger.info(
                 "Feature gating: document blocked due to tier page limit",
@@ -258,12 +253,11 @@ async def process_invoice(
                     resource_type="document",
                     details=event,
                     status="failed",
-                    error_message=event.get("reason") or event.get("error")
+                    error_message=event.get("reason") or event.get("error"),
                 )
             except Exception:
                 # Audit failures must not block the main flow
-                logger.debug(
-                    "Failed to write blocked audit event", exc_info=True)
+                logger.debug("Failed to write blocked audit event", exc_info=True)
 
         uk_service_for_job.blocked_audit_hook = _blocked_audit_hook
 
@@ -273,14 +267,18 @@ async def process_invoice(
         if not FilePathSanitizer.validate_file_path(temp_path):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid file path detected"
+                detail="Invalid file path detected",
             )
 
         # VIRUS SCANNING - CRITICAL (existing code remains)
         scan_result = await virus_scanner.scan_file(temp_path)
 
-        scan_status = "PASSED" if scan_result.get("scanned", False) and not scan_result.get("infected",
-                                                                                            False) else "FAILED"
+        scan_status = (
+            "PASSED"
+            if scan_result.get("scanned", False)
+            and not scan_result.get("infected", False)
+            else "FAILED"
+        )
         scan_details = {
             "scanned": scan_result.get("scanned", False),
             "infected": scan_result.get("infected", False),
@@ -288,47 +286,58 @@ async def process_invoice(
             "message": scan_result.get("message", ""),
             "file_size": file_size,
             "filename": sanitized_filename,
-            "user_id": current_user.id
+            "user_id": current_user.id,
         }
 
-        logger.info(f"Virus scan {scan_status} for file: {sanitized_filename}", extra={
-            "scan_result": scan_details,
-            "action": "virus_scan",
-            "user_id": current_user.id,
-        })
+        logger.info(
+            f"Virus scan {scan_status} for file: {sanitized_filename}",
+            extra={
+                "scan_result": scan_details,
+                "action": "virus_scan",
+                "user_id": current_user.id,
+            },
+        )
 
         # Handle different scan outcomes
         if scan_result.get("scanned", False):
             # Scan was performed
             if scan_result.get("infected", False):
                 # File is infected - reject
-                logger.warning(f"File rejected - virus detected: {sanitized_filename}", extra={
-                    "scan_details": scan_result,
-                    "action": "virus_reject",
-                    "user_id": current_user.id
-                })
+                logger.warning(
+                    f"File rejected - virus detected: {sanitized_filename}",
+                    extra={
+                        "scan_details": scan_result,
+                        "action": "virus_reject",
+                        "user_id": current_user.id,
+                    },
+                )
 
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="File failed virus scan. Please upload a clean file."
+                    detail="File failed virus scan. Please upload a clean file.",
                 )
             else:
                 # File is clean - continue
-                logger.info(f"File passed virus scan: {sanitized_filename}", extra={
-                    "scan_details": scan_result,
-                    "action": "virus_pass",
-                    "user_id": current_user.id
-                })
+                logger.info(
+                    f"File passed virus scan: {sanitized_filename}",
+                    extra={
+                        "scan_details": scan_result,
+                        "action": "virus_pass",
+                        "user_id": current_user.id,
+                    },
+                )
         else:
             # Scan could not be performed
             scan_reason = scan_result.get("reason", "unknown")
-            logger.warning(f"Virus scan could not complete: {scan_reason}", extra={
-                "scan_details": scan_result,
-                "action": "virus_skip",
-                "user_id": current_user.id,
-                "file_name": sanitized_filename
-
-            })
+            logger.warning(
+                f"Virus scan could not complete: {scan_reason}",
+                extra={
+                    "scan_details": scan_result,
+                    "action": "virus_skip",
+                    "user_id": current_user.id,
+                    "file_name": sanitized_filename,
+                },
+            )
 
             # Decision: In test environment, we might want to continue
             # In production, you might want to reject or flag for review
@@ -336,11 +345,13 @@ async def process_invoice(
             # For E2E tests, continue processing but log warning
             if "test" in os.environ.get("APP_ENV", "").lower():
                 logger.info(
-                    f"Continuing processing in test mode despite scan issue: {scan_reason}")
+                    f"Continuing processing in test mode despite scan issue: {scan_reason}"
+                )
             else:
                 # In production, consider stricter handling
                 logger.warning(
-                    f"Processing file with incomplete virus scan: {scan_reason}")
+                    f"Processing file with incomplete virus scan: {scan_reason}"
+                )
 
         # Create job-specific temp directory
         job_temp_dir = Path(tempfile.gettempdir()) / f"ocr_jobs"
@@ -359,12 +370,14 @@ async def process_invoice(
 
         # Reserve quota for the user before starting pipeline based on page count
         try:
-            reserve = await subscription_service.check_and_reserve(str(current_user.id), documents=page_count)
+            reserve = await subscription_service.check_and_reserve(
+                str(current_user.id), documents=page_count
+            )
             if not reserve.get("allowed", False) and reserve.get("tier") == "free":
                 # Free tier exceeded - abort and inform client
                 raise HTTPException(
                     status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                    detail="Free-tier quota exceeded. Upgrade to continue processing."
+                    detail="Free-tier quota exceeded. Upgrade to continue processing.",
                 )
         except HTTPException:
             # Re-raise HTTP exceptions
@@ -374,42 +387,56 @@ async def process_invoice(
             # attempt to seed quota_limits from the user's subscription and retry once. This keeps E2E
             # deterministic without relying on environment-specific bootstrapping.
             logger.error(
-                f"Quota reservation failed initially: {e}; attempting to seed quota limits and retry")
+                f"Quota reservation failed initially: {e}; attempting to seed quota limits and retry"
+            )
             try:
                 sub = await subscription_service.get_subscription(str(current_user.id))
                 if sub is not None:
                     # Seed quota limits by calling update_subscription with current subscription values
                     try:
-                        await subscription_service.update_subscription(str(current_user.id), sub.tier, monthly_quota=sub.monthly_quota_documents, monthly_api_credits=sub.monthly_api_credits)
+                        await subscription_service.update_subscription(
+                            str(current_user.id),
+                            sub.tier,
+                            monthly_quota=sub.monthly_quota_documents,
+                            monthly_api_credits=sub.monthly_api_credits,
+                        )
                     except Exception as se:
                         logger.warning(
-                            f"Failed to seed quota_limits during fallback: {se}")
+                            f"Failed to seed quota_limits during fallback: {se}"
+                        )
 
                     # Retry reservation once
                     try:
-                        reserve = await subscription_service.check_and_reserve(str(current_user.id), documents=page_count)
-                        if not reserve.get("allowed", False) and reserve.get("tier") == "free":
+                        reserve = await subscription_service.check_and_reserve(
+                            str(current_user.id), documents=page_count
+                        )
+                        if (
+                            not reserve.get("allowed", False)
+                            and reserve.get("tier") == "free"
+                        ):
                             raise HTTPException(
                                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                                detail="Free-tier quota exceeded. Upgrade to continue processing."
+                                detail="Free-tier quota exceeded. Upgrade to continue processing.",
                             )
                     except HTTPException:
                         raise
                     except Exception as re:
                         logger.error(f"Quota reservation retry failed: {re}")
                         raise HTTPException(
-                            status_code=500, detail="Failed to reserve quota")
+                            status_code=500, detail="Failed to reserve quota"
+                        )
                 else:
                     logger.error(
-                        "Quota reservation failed and no subscription found for user; aborting")
+                        "Quota reservation failed and no subscription found for user; aborting"
+                    )
                     raise HTTPException(
-                        status_code=500, detail="Failed to reserve quota")
+                        status_code=500, detail="Failed to reserve quota"
+                    )
             except HTTPException:
                 raise
             except Exception as ee:
                 logger.error(f"Unexpected error during quota fallback: {ee}")
-                raise HTTPException(
-                    status_code=500, detail="Failed to reserve quota")
+                raise HTTPException(status_code=500, detail="Failed to reserve quota")
 
         # Start pipeline processing with job-specific path
         try:
@@ -423,39 +450,40 @@ async def process_invoice(
         except Exception as e:
             # Log full exception with stack trace for debugging failing E2E tests
             logger.exception(
-                f"Orchestrator failed to start processing for user {current_user.id}, file {sanitized_filename}: {e}")
+                f"Orchestrator failed to start processing for user {current_user.id}, file {sanitized_filename}: {e}"
+            )
             raise
 
         # Add cleanup task for job_temp_path
-        background_tasks.add_task(
-            orchestrator.cleanup_job_file,
-            job_temp_path,
-            job_id
+        background_tasks.add_task(orchestrator.cleanup_job_file, job_temp_path, job_id)
+
+        logger.info(
+            f"Invoice processing job started",
+            extra={
+                "job_id": job_id,
+                "user_id": current_user.id,
+                "user_email": current_user.email,
+                "user_role": current_user.role.value,
+                "file_name": sanitized_filename,
+                "file_size": file_size,
+                "virus_scan": scan_result,
+            },
         )
 
-        logger.info(f"Invoice processing job started", extra={
-            "job_id": job_id,
-            "user_id": current_user.id,
-            "user_email": current_user.email,
-            "user_role": current_user.role.value,
-            "file_name": sanitized_filename,
-            "file_size": file_size,
-            "virus_scan": scan_result
-        })
-
-        return JSONResponse({
-            "job_id": job_id,
-            "status": "processing_started",
-            "message": f"Use job_id to check status"
-        })
+        return JSONResponse(
+            {
+                "job_id": job_id,
+                "status": "processing_started",
+                "message": f"Use job_id to check status",
+            }
+        )
 
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Failed to start invoice processing: {str(e)}")
         raise HTTPException(
-            status_code=500,
-            detail=f"Failed to start processing: {str(e)}"
+            status_code=500, detail=f"Failed to start processing: {str(e)}"
         )
     finally:
         # Clean up initial temp file ONLY (job_temp_path cleaned separately)
@@ -469,11 +497,10 @@ async def process_invoice(
 
 @router.get("/jobs/{job_id}/status")
 async def get_job_status(
-        job_id: str,
-        # Use non-strict current-user dependency to align with E2E test behavior
-        current_user: UserDB = Depends(get_current_active_user),
-        orchestrator: PipelineOrchestrator = Depends(
-            get_pipeline_orchestrator),
+    job_id: str,
+    # Use non-strict current-user dependency to align with E2E test behavior
+    current_user: UserDB = Depends(get_current_active_user),
+    orchestrator: PipelineOrchestrator = Depends(get_pipeline_orchestrator),
 ):
     """
     Get current status of a pipeline job.
@@ -485,25 +512,26 @@ async def get_job_status(
         job_status = await orchestrator.get_job_status(job_id)
 
         if not job_status:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Job {job_id} not found"
-            )
+            raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
 
         # Only check user_id for non-admin/internal users
-        if (job_status['user_id'] != current_user.id and
-                current_user.role not in [UserRole.ADMIN, UserRole.INTERNAL]):
+        if job_status["user_id"] != current_user.id and current_user.role not in [
+            UserRole.ADMIN,
+            UserRole.INTERNAL,
+        ]:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Access denied to job {job_id}"
+                detail=f"Access denied to job {job_id}",
             )
 
         # Check if user has permission to view this job
-        job_user_id = job_status.get('user_id')  # Use .get() for dict
-        if not PipelinePermissionChecker.check_read_permission(current_user, job_user_id):
+        job_user_id = job_status.get("user_id")  # Use .get() for dict
+        if not PipelinePermissionChecker.check_read_permission(
+            current_user, job_user_id
+        ):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="You don't have permission to view this job"
+                detail="You don't have permission to view this job",
             )
 
         response_model = JobStatusResponse.from_mongo_doc(job_status)
@@ -519,10 +547,9 @@ async def get_job_status(
 
 @router.get("/jobs/{job_id}/result")
 async def get_job_result(
-        job_id: str,
-        current_user: UserDB = Depends(get_current_active_user),
-        orchestrator: PipelineOrchestrator = Depends(
-            get_pipeline_orchestrator),
+    job_id: str,
+    current_user: UserDB = Depends(get_current_active_user),
+    orchestrator: PipelineOrchestrator = Depends(get_pipeline_orchestrator),
 ):
     """
     Get final result of a completed pipeline job.
@@ -532,41 +559,34 @@ async def get_job_result(
     """
 
     try:
-
         job_status = await orchestrator.get_job_status(job_id)
 
         if not job_status:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Job {job_id} not found"
-            )
+            raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
 
-        if job_status['user_id'] != current_user.id:
+        if job_status["user_id"] != current_user.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Access denied to job {job_id}"
+                detail=f"Access denied to job {job_id}",
             )
 
         result = await orchestrator.get_job_result(job_id)
 
         if not result:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Job {job_id} not found"
+                status_code=status.HTTP_404_NOT_FOUND, detail=f"Job {job_id} not found"
             )
 
         if result.get("status") != "complete":
             if result.get("status") == "failed":
-                return JSONResponse({
-                    "job_id": job_id,
-                    "status": "failed",
-                    "error": result.get("error")
-                })
+                return JSONResponse(
+                    {"job_id": job_id, "status": "failed", "error": result.get("error")}
+                )
             else:
                 raise HTTPException(
                     status_code=202,
                     detail="Job is still processing",
-                    headers={"Retry-After": "5"}
+                    headers={"Retry-After": "5"},
                 )
 
         serialized_result = serialize_for_json(result)

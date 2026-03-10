@@ -1,18 +1,23 @@
-import time
-import io
 import asyncio
+import io
+import time
 from pathlib import Path
+
 import pytest
 from fastapi import status
 
 from tests.e2e.conftest import sample_pdf_bytes
 
-
 pytestmark = pytest.mark.e2e
 
 
 @pytest.mark.asyncio
-async def test_feature_gating_increments_metrics(initialize_infrastructure, authenticated_async_client, test_user_data, test_mongodb_client):
+async def test_feature_gating_increments_metrics(
+    initialize_infrastructure,
+    authenticated_async_client,
+    test_user_data,
+    test_mongodb_client,
+):
     """E2E: upload a PDF that exceeds subscription max pages, expect 402, then check /metrics increments."""
     client = authenticated_async_client
     user = test_user_data
@@ -28,7 +33,11 @@ async def test_feature_gating_increments_metrics(initialize_infrastructure, auth
     print("--- END METRICS BEFORE UPLOAD ---")
     before = 0.0
     for line in metrics_text.splitlines():
-        if line.startswith('feature_gating_block_total') and 'tier="free"' in line and 'reason="page_count_exceeds_tier_limit"' in line:
+        if (
+            line.startswith("feature_gating_block_total")
+            and 'tier="free"' in line
+            and 'reason="page_count_exceeds_tier_limit"' in line
+        ):
             try:
                 before = float(line.split()[-1])
             except Exception:
@@ -37,8 +46,14 @@ async def test_feature_gating_increments_metrics(initialize_infrastructure, auth
     # Ensure subscription metadata override exists (set to 2 pages)
     db = test_mongodb_client
     user_id = user["user_id"]
-    await db.subscriptions.update_one({"user_id": user_id}, {"$set": {"user_id": user_id, "tier": "free"}}, upsert=True)
-    await db.subscriptions.update_one({"user_id": user_id}, {"$set": {"metadata.max_pages_per_document": "2"}})
+    await db.subscriptions.update_one(
+        {"user_id": user_id},
+        {"$set": {"user_id": user_id, "tier": "free"}},
+        upsert=True,
+    )
+    await db.subscriptions.update_one(
+        {"user_id": user_id}, {"$set": {"metadata.max_pages_per_document": "2"}}
+    )
 
     # Create a 3-page PDF that will exceed the max_pages override
     pdf_bytes = sample_pdf_bytes(pages=3)
@@ -62,7 +77,11 @@ async def test_feature_gating_increments_metrics(initialize_infrastructure, auth
         print(metrics_text)
         print("--- END METRICS POLL ---")
         for line in metrics_text.splitlines():
-            if line.startswith('feature_gating_block_total') and 'tier="free"' in line and 'reason="page_count_exceeds_tier_limit"' in line:
+            if (
+                line.startswith("feature_gating_block_total")
+                and 'tier="free"' in line
+                and 'reason="page_count_exceeds_tier_limit"' in line
+            ):
                 try:
                     after = float(line.split()[-1])
                 except Exception:

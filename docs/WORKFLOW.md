@@ -27,4 +27,3 @@ Notes
 
 - Keep commits focused and aim for 1-3 logical changes per commit.
 - Do not mix unrelated formatting or linting changes in the same commit as functional changes.
-

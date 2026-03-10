@@ -1,13 +1,14 @@
 """
 Validators for UK invoice compliance and data quality.
 """
+import logging
 import re
 from datetime import datetime
 from decimal import Decimal
-from typing import Dict, List, Any, Optional, Tuple
-import logging
+from typing import Any, Dict, List, Optional, Tuple
 
-from uk_invoice_processing.models.models import UKInvoiceData, HMRCComplianceResult, UKAddress
+from uk_invoice_processing.models.models import (HMRCComplianceResult,
+                                                 UKAddress, UKInvoiceData)
 
 logger = logging.getLogger(__name__)
 
@@ -19,40 +20,40 @@ class HMRCValidator:
 
     # HMRC required fields for VAT invoices
     REQUIRED_FIELDS = [
-        'invoice_number',
-        'invoice_date',
-        'supplier_name',
-        'supplier_address',
-        'supplier_vat_number',
-        'customer_name',
-        'customer_address',
-        'description_of_goods_services',
-        'net_amount_for_each_vat_rate',
-        'vat_amount_for_each_vat_rate',
-        'total_excluding_vat',
-        'total_vat_amount',
-        'total_including_vat'
+        "invoice_number",
+        "invoice_date",
+        "supplier_name",
+        "supplier_address",
+        "supplier_vat_number",
+        "customer_name",
+        "customer_address",
+        "description_of_goods_services",
+        "net_amount_for_each_vat_rate",
+        "vat_amount_for_each_vat_rate",
+        "total_excluding_vat",
+        "total_vat_amount",
+        "total_including_vat",
     ]
 
     # VAT number validation rules
     VAT_NUMBER_RULES = {
-        'format': r'^GB\d{9}$|^GB\d{12}$|^GBGD\d{3}$|^GBHA\d{3}$',
-        'checksum_validation': True,
-        'allow_test_numbers': True
+        "format": r"^GB\d{9}$|^GB\d{12}$|^GBGD\d{3}$|^GBHA\d{3}$",
+        "checksum_validation": True,
+        "allow_test_numbers": True,
     }
 
     # Time of supply (tax point) rules
     TAX_POINT_RULES = {
-        'required': True,
-        'must_be_before_or_equal_to_invoice_date': True,
-        'continuous_supply_special_rules': False
+        "required": True,
+        "must_be_before_or_equal_to_invoice_date": True,
+        "continuous_supply_special_rules": False,
     }
 
     # Currency rules
     CURRENCY_RULES = {
-        'allowed_currencies': ['GBP'],
-        'foreign_currency_allowed': False,
-        'exchange_rate_required_if_foreign': True
+        "allowed_currencies": ["GBP"],
+        "foreign_currency_allowed": False,
+        "exchange_rate_required_if_foreign": True,
     }
 
     def validate_invoice(self, invoice_data: UKInvoiceData) -> HMRCComplianceResult:
@@ -69,33 +70,38 @@ class HMRCValidator:
         # Validate VAT number
         vat_number_valid = self._validate_vat_number(invoice_data.vat_number)
         if not vat_number_valid and invoice_data.vat_number:
-            validation_errors.append({
-                'field': 'vat_number',
-                'error': 'Invalid VAT number format',
-                'value': invoice_data.vat_number
-            })
+            validation_errors.append(
+                {
+                    "field": "vat_number",
+                    "error": "Invalid VAT number format",
+                    "value": invoice_data.vat_number,
+                }
+            )
 
         # Validate tax point date
         tax_point_valid = self._validate_tax_point(
-            invoice_data.tax_point_date,
-            invoice_data.invoice_date
+            invoice_data.tax_point_date, invoice_data.invoice_date
         )
         if not tax_point_valid and invoice_data.tax_point_date:
-            validation_errors.append({
-                'field': 'tax_point_date',
-                'error': 'Tax point date must be on or before invoice date',
-                'tax_point': invoice_data.tax_point_date,
-                'invoice_date': invoice_data.invoice_date
-            })
+            validation_errors.append(
+                {
+                    "field": "tax_point_date",
+                    "error": "Tax point date must be on or before invoice date",
+                    "tax_point": invoice_data.tax_point_date,
+                    "invoice_date": invoice_data.invoice_date,
+                }
+            )
 
         # Validate currency
         currency_valid = self._validate_currency(invoice_data.currency)
         if not currency_valid:
-            validation_errors.append({
-                'field': 'currency',
-                'error': f'Currency must be GBP, got {invoice_data.currency}',
-                'value': invoice_data.currency
-            })
+            validation_errors.append(
+                {
+                    "field": "currency",
+                    "error": f"Currency must be GBP, got {invoice_data.currency}",
+                    "value": invoice_data.currency,
+                }
+            )
 
         # Check amounts consistency
         amount_warnings = self._validate_amounts(invoice_data)
@@ -103,11 +109,11 @@ class HMRCValidator:
 
         # Determine if passed
         passed = (
-                len(missing_fields) == 0 and
-                len(validation_errors) == 0 and
-                vat_number_valid and
-                tax_point_valid and
-                currency_valid
+            len(missing_fields) == 0
+            and len(validation_errors) == 0
+            and vat_number_valid
+            and tax_point_valid
+            and currency_valid
         )
 
         return HMRCComplianceResult(
@@ -117,7 +123,7 @@ class HMRCValidator:
             warnings=warnings,
             tax_point_valid=tax_point_valid,
             vat_number_valid=vat_number_valid,
-            currency_valid=currency_valid
+            currency_valid=currency_valid,
         )
 
     def _check_required_fields(self, invoice_data: UKInvoiceData) -> List[str]:
@@ -126,19 +132,29 @@ class HMRCValidator:
 
         # Map invoice data to required fields
         field_checks = {
-            'invoice_number': invoice_data.invoice_number,
-            'invoice_date': invoice_data.invoice_date,
-            'supplier_name': invoice_data.supplier.name if invoice_data.supplier else None,
-            'supplier_address': invoice_data.supplier.address.to_string() if invoice_data.supplier and invoice_data.supplier.address else None,
-            'supplier_vat_number': invoice_data.supplier.vat_number if invoice_data.supplier else None,
-            'customer_name': invoice_data.customer.name if invoice_data.customer else None,
-            'customer_address': invoice_data.customer.address.to_string() if invoice_data.customer and invoice_data.customer.address else None,
-            'description_of_goods_services': bool(invoice_data.line_items),
-            'net_amount_for_each_vat_rate': bool(invoice_data.net_amount),
-            'vat_amount_for_each_vat_rate': bool(invoice_data.vat_amount),
-            'total_excluding_vat': bool(invoice_data.net_amount),
-            'total_vat_amount': bool(invoice_data.vat_amount),
-            'total_including_vat': bool(invoice_data.total_amount)
+            "invoice_number": invoice_data.invoice_number,
+            "invoice_date": invoice_data.invoice_date,
+            "supplier_name": invoice_data.supplier.name
+            if invoice_data.supplier
+            else None,
+            "supplier_address": invoice_data.supplier.address.to_string()
+            if invoice_data.supplier and invoice_data.supplier.address
+            else None,
+            "supplier_vat_number": invoice_data.supplier.vat_number
+            if invoice_data.supplier
+            else None,
+            "customer_name": invoice_data.customer.name
+            if invoice_data.customer
+            else None,
+            "customer_address": invoice_data.customer.address.to_string()
+            if invoice_data.customer and invoice_data.customer.address
+            else None,
+            "description_of_goods_services": bool(invoice_data.line_items),
+            "net_amount_for_each_vat_rate": bool(invoice_data.net_amount),
+            "vat_amount_for_each_vat_rate": bool(invoice_data.vat_amount),
+            "total_excluding_vat": bool(invoice_data.net_amount),
+            "total_vat_amount": bool(invoice_data.vat_amount),
+            "total_including_vat": bool(invoice_data.total_amount),
         }
 
         for field, value in field_checks.items():
@@ -153,18 +169,20 @@ class HMRCValidator:
             return False
 
         # Clean the VAT number
-        vat_number = vat_number.replace(' ', '').upper()
+        vat_number = vat_number.replace(" ", "").upper()
 
         # Check format
-        if not re.match(self.VAT_NUMBER_RULES['format'], vat_number):
+        if not re.match(self.VAT_NUMBER_RULES["format"], vat_number):
             return False
 
         # Skip checksum for test numbers
-        if self.VAT_NUMBER_RULES['allow_test_numbers'] and vat_number.startswith('GB999'):
+        if self.VAT_NUMBER_RULES["allow_test_numbers"] and vat_number.startswith(
+            "GB999"
+        ):
             return True
 
         # Perform checksum validation (mod97 check)
-        if self.VAT_NUMBER_RULES['checksum_validation']:
+        if self.VAT_NUMBER_RULES["checksum_validation"]:
             return self._validate_vat_checksum(vat_number)
 
         return True
@@ -174,14 +192,14 @@ class HMRCValidator:
         Validate VAT number using ISO 7064 mod 97-10 checksum.
         UK VAT numbers use this validation.
         """
-        if not vat_number.startswith('GB'):
+        if not vat_number.startswith("GB"):
             return False
 
         # Remove GB prefix
         number_part = vat_number[2:]
 
         # Convert letters to numbers (A=10, B=11, ..., Z=35)
-        converted = ''
+        converted = ""
         for char in number_part:
             if char.isdigit():
                 converted += char
@@ -198,18 +216,16 @@ class HMRCValidator:
             return False
 
     def _validate_tax_point(
-            self,
-            tax_point_date: Optional[datetime],
-            invoice_date: Optional[datetime]
+        self, tax_point_date: Optional[datetime], invoice_date: Optional[datetime]
     ) -> bool:
         """Validate tax point date."""
-        if not self.TAX_POINT_RULES['required']:
+        if not self.TAX_POINT_RULES["required"]:
             return True
 
         if not tax_point_date or not invoice_date:
             return False
 
-        if self.TAX_POINT_RULES['must_be_before_or_equal_to_invoice_date']:
+        if self.TAX_POINT_RULES["must_be_before_or_equal_to_invoice_date"]:
             return tax_point_date.date() <= invoice_date.date()
 
         return True
@@ -218,40 +234,56 @@ class HMRCValidator:
         """Validate currency."""
         if not currency:
             return False
-        return currency.upper() in self.CURRENCY_RULES['allowed_currencies']
+        return currency.upper() in self.CURRENCY_RULES["allowed_currencies"]
 
     def _validate_amounts(self, invoice_data: UKInvoiceData) -> List[Dict[str, Any]]:
         """Validate amount consistency."""
         warnings = []
 
-        if invoice_data.net_amount and invoice_data.vat_amount and invoice_data.total_amount:
+        if (
+            invoice_data.net_amount
+            and invoice_data.vat_amount
+            and invoice_data.total_amount
+        ):
             calculated_total = invoice_data.net_amount + invoice_data.vat_amount
 
             # Allow small rounding differences
-            tolerance = Decimal('0.01')
+            tolerance = Decimal("0.01")
             if abs(calculated_total - invoice_data.total_amount) > tolerance:
-                warnings.append({
-                    'field': 'amounts',
-                    'warning': f'Amounts don\'t add up: {invoice_data.net_amount} + {invoice_data.vat_amount} = {calculated_total}, but total is {invoice_data.total_amount}',
-                    'difference': float(abs(calculated_total - invoice_data.total_amount))
-                })
+                warnings.append(
+                    {
+                        "field": "amounts",
+                        "warning": f"Amounts don't add up: {invoice_data.net_amount} + {invoice_data.vat_amount} = {calculated_total}, but total is {invoice_data.total_amount}",
+                        "difference": float(
+                            abs(calculated_total - invoice_data.total_amount)
+                        ),
+                    }
+                )
 
         # Check line items sum matches totals
         if invoice_data.line_items:
             total_net = sum(item.net_amount for item in invoice_data.line_items)
             total_vat = sum(item.vat_amount for item in invoice_data.line_items)
 
-            if invoice_data.net_amount and abs(total_net - invoice_data.net_amount) > Decimal('0.01'):
-                warnings.append({
-                    'field': 'line_items',
-                    'warning': f'Line items net total ({total_net}) doesn\'t match invoice net amount ({invoice_data.net_amount})'
-                })
+            if invoice_data.net_amount and abs(
+                total_net - invoice_data.net_amount
+            ) > Decimal("0.01"):
+                warnings.append(
+                    {
+                        "field": "line_items",
+                        "warning": f"Line items net total ({total_net}) doesn't match invoice net amount ({invoice_data.net_amount})",
+                    }
+                )
 
-            if invoice_data.vat_amount and abs(total_vat - invoice_data.vat_amount) > Decimal('0.01'):
-                warnings.append({
-                    'field': 'line_items',
-                    'warning': f'Line items VAT total ({total_vat}) doesn\'t match invoice VAT amount ({invoice_data.vat_amount})'
-                })
+            if invoice_data.vat_amount and abs(
+                total_vat - invoice_data.vat_amount
+            ) > Decimal("0.01"):
+                warnings.append(
+                    {
+                        "field": "line_items",
+                        "warning": f"Line items VAT total ({total_vat}) doesn't match invoice VAT amount ({invoice_data.vat_amount})",
+                    }
+                )
 
         return warnings
 
@@ -263,31 +295,128 @@ class UKAddressParser:
 
     # UK postcode areas
     POSTCODE_AREAS = {
-        'LONDON': ['E', 'EC', 'N', 'NW', 'SE', 'SW', 'W', 'WC'],
-        'SCOTLAND': ['AB', 'DD', 'DG', 'EH', 'FK', 'G', 'HS', 'IV', 'KA',
-                     'KW', 'KY', 'ML', 'PA', 'PH', 'TD', 'ZE'],
-        'WALES': ['CF', 'LD', 'LL', 'NP', 'SA', 'SY'],
-        'NORTHERN_IRELAND': ['BT'],
-        'ENGLAND': [
-            'AL', 'B', 'BA', 'BB', 'BD', 'BH', 'BL', 'BN', 'BR', 'BS',
-            'CA', 'CB', 'CH', 'CM', 'CO', 'CR', 'CT', 'CV', 'CW', 'DA',
-            'DE', 'DH', 'DL', 'DN', 'DT', 'DY', 'EN', 'EX', 'FY', 'GL',
-            'GU', 'GY', 'HA', 'HD', 'HG', 'HP', 'HR', 'HU', 'HX', 'IG',
-            'IP', 'JE', 'KT', 'L', 'LA', 'LE', 'LN', 'LS', 'LU', 'M',
-            'ME', 'MK', 'NE', 'NG', 'NN', 'NR', 'OL', 'OX', 'PE', 'PL',
-            'PO', 'PR', 'RG', 'RH', 'RM', 'S', 'SK', 'SL', 'SM', 'SN',
-            'SO', 'SP', 'SR', 'SS', 'ST', 'SW', 'TA', 'TF', 'TN', 'TQ',
-            'TR', 'TS', 'TW', 'UB', 'WA', 'WF', 'WN', 'WR', 'WS', 'WV',
-            'YO'
-        ]
+        "LONDON": ["E", "EC", "N", "NW", "SE", "SW", "W", "WC"],
+        "SCOTLAND": [
+            "AB",
+            "DD",
+            "DG",
+            "EH",
+            "FK",
+            "G",
+            "HS",
+            "IV",
+            "KA",
+            "KW",
+            "KY",
+            "ML",
+            "PA",
+            "PH",
+            "TD",
+            "ZE",
+        ],
+        "WALES": ["CF", "LD", "LL", "NP", "SA", "SY"],
+        "NORTHERN_IRELAND": ["BT"],
+        "ENGLAND": [
+            "AL",
+            "B",
+            "BA",
+            "BB",
+            "BD",
+            "BH",
+            "BL",
+            "BN",
+            "BR",
+            "BS",
+            "CA",
+            "CB",
+            "CH",
+            "CM",
+            "CO",
+            "CR",
+            "CT",
+            "CV",
+            "CW",
+            "DA",
+            "DE",
+            "DH",
+            "DL",
+            "DN",
+            "DT",
+            "DY",
+            "EN",
+            "EX",
+            "FY",
+            "GL",
+            "GU",
+            "GY",
+            "HA",
+            "HD",
+            "HG",
+            "HP",
+            "HR",
+            "HU",
+            "HX",
+            "IG",
+            "IP",
+            "JE",
+            "KT",
+            "L",
+            "LA",
+            "LE",
+            "LN",
+            "LS",
+            "LU",
+            "M",
+            "ME",
+            "MK",
+            "NE",
+            "NG",
+            "NN",
+            "NR",
+            "OL",
+            "OX",
+            "PE",
+            "PL",
+            "PO",
+            "PR",
+            "RG",
+            "RH",
+            "RM",
+            "S",
+            "SK",
+            "SL",
+            "SM",
+            "SN",
+            "SO",
+            "SP",
+            "SR",
+            "SS",
+            "ST",
+            "SW",
+            "TA",
+            "TF",
+            "TN",
+            "TQ",
+            "TR",
+            "TS",
+            "TW",
+            "UB",
+            "WA",
+            "WF",
+            "WN",
+            "WR",
+            "WS",
+            "WV",
+            "YO",
+        ],
     }
 
     # Common UK address patterns
     ADDRESS_PATTERNS = {
-        'building_number_street': r'^(\d+[A-Z]?)\s+(.+)$',
-        'po_box': r'^(P\.?O\.?\s+Box\s+\d+|POBOX\d+)$',
-        'flat_number': r'^(Flat\s+\d+[A-Z]?|Apartment\s+\d+[A-Z]?)$',
-        'house_name': r'^(.+?)\s+(House|Cottage|Lodge|Farm|Manor|Hall|Rectory|Villa|Bungalow|Court|Mews)$'
+        "building_number_street": r"^(\d+[A-Z]?)\s+(.+)$",
+        "po_box": r"^(P\.?O\.?\s+Box\s+\d+|POBOX\d+)$",
+        "flat_number": r"^(Flat\s+\d+[A-Z]?|Apartment\s+\d+[A-Z]?)$",
+        "house_name": r"^(.+?)\s+(House|Cottage|Lodge|Farm|Manor|Hall|Rectory|Villa|Bungalow|Court|Mews)$",
     }
 
     def parse_address(self, address_text: str) -> UKAddress:
@@ -315,25 +444,31 @@ class UKAddressParser:
         # Remove postcode from address for further parsing
         address_without_postcode = cleaned_text
         if postcode:
-            address_without_postcode = address_without_postcode.replace(postcode, '').strip()
+            address_without_postcode = address_without_postcode.replace(
+                postcode, ""
+            ).strip()
 
         # Split into lines
-        lines = [line.strip() for line in address_without_postcode.split('\n') if line.strip()]
+        lines = [
+            line.strip()
+            for line in address_without_postcode.split("\n")
+            if line.strip()
+        ]
 
         # Parse address components
         components = self._parse_address_lines(lines)
 
         # Create UKAddress object with ORIGINAL text
         address = UKAddress(
-            building_number=components.get('building_number'),
-            building_name=components.get('building_name'),
-            street=components.get('street'),
-            locality=components.get('locality'),
-            town_city=components.get('town_city'),
-            county=components.get('county'),
+            building_number=components.get("building_number"),
+            building_name=components.get("building_name"),
+            street=components.get("street"),
+            locality=components.get("locality"),
+            town_city=components.get("town_city"),
+            county=components.get("county"),
             postcode=postcode,
-            country=components.get('country'),  # Add country field if model has it
-            raw_address=original_text  # Store ORIGINAL, not cleaned
+            country=components.get("country"),  # Add country field if model has it
+            raw_address=original_text,  # Store ORIGINAL, not cleaned
         )
 
         return address
@@ -344,37 +479,37 @@ class UKAddressParser:
             return text
 
         # First, normalize line separators
-        text = re.sub(r'[,\|]', '\n', text)
+        text = re.sub(r"[,\|]", "\n", text)
 
         # Split into lines and clean each one
         lines = []
-        for line in text.split('\n'):
+        for line in text.split("\n"):
             line = line.strip()
             if not line:
                 continue
 
             # Remove common prefixes
-            prefixes = ['Address:', 'Addr:', 'Location:']
+            prefixes = ["Address:", "Addr:", "Location:"]
             for prefix in prefixes:
                 if line.startswith(prefix):
-                    line = line[len(prefix):].strip()
+                    line = line[len(prefix) :].strip()
 
             # Collapse multiple spaces within the line
-            line = re.sub(r'\s+', ' ', line)
+            line = re.sub(r"\s+", " ", line)
 
             if line:
                 lines.append(line)
 
-        return '\n'.join(lines)
+        return "\n".join(lines)
 
     def _extract_postcode(self, text: str) -> Optional[str]:
         """Extract UK postcode from text."""
         # UK postcode patterns
         patterns = [
-            r'([A-Z]{1,2}[0-9][A-Z0-9]?\s*[0-9][A-Z]{2})',  # Standard
-            r'(GIR\s*0AA)',  # Girobank
-            r'(BF1\s*[A-Z]{2})',  # British Forces
-            r'(BFPO\s*[0-9]{1,4})'  # British Forces Post Office
+            r"([A-Z]{1,2}[0-9][A-Z0-9]?\s*[0-9][A-Z]{2})",  # Standard
+            r"(GIR\s*0AA)",  # Girobank
+            r"(BF1\s*[A-Z]{2})",  # British Forces
+            r"(BFPO\s*[0-9]{1,4})",  # British Forces Post Office
         ]
 
         for pattern in patterns:
@@ -397,16 +532,16 @@ class UKAddressParser:
             return ""
 
         # Special handling for BFPO codes
-        if postcode.startswith('BFPO'):
+        if postcode.startswith("BFPO"):
             # BFPO codes: "BFPO 1234" or "BFPO1234"
             # Remove all spaces, then add space after "BFPO"
-            postcode = postcode.replace(' ', '')
+            postcode = postcode.replace(" ", "")
             if len(postcode) > 4:
                 return f"BFPO {postcode[4:]}"
             return "BFPO"
 
         # For standard postcodes, remove spaces and reformat
-        postcode = postcode.replace(' ', '')
+        postcode = postcode.replace(" ", "")
 
         if len(postcode) < 5:
             return postcode
@@ -423,10 +558,16 @@ class UKAddressParser:
             return components
 
         # Check if last line is a country
-        common_countries = ['UNITED KINGDOM', 'UK', 'ENGLAND', 'SCOTLAND',
-                            'WALES', 'NORTHERN IRELAND']
+        common_countries = [
+            "UNITED KINGDOM",
+            "UK",
+            "ENGLAND",
+            "SCOTLAND",
+            "WALES",
+            "NORTHERN IRELAND",
+        ]
         if lines and lines[-1].upper() in common_countries:
-            components['country'] = lines[-1]
+            components["country"] = lines[-1]
             lines = lines[:-1]
 
         if not lines:
@@ -437,14 +578,16 @@ class UKAddressParser:
             single_line = lines[0]
             # Check if it looks like a town/city
             if self._looks_like_town_city(single_line):
-                components['town_city'] = single_line
+                components["town_city"] = single_line
             else:
                 # Try parsing as building/street
                 first_line_components = self._parse_building_street(single_line)
                 components.update(first_line_components)
                 # If we got a street but it looks like a town, swap
-                if components.get('street') and self._looks_like_town_city(components['street']):
-                    components['town_city'] = components.pop('street')
+                if components.get("street") and self._looks_like_town_city(
+                    components["street"]
+                ):
+                    components["town_city"] = components.pop("street")
             return components
 
         # Parse first line for building/street (original logic for longer addresses)
@@ -453,10 +596,12 @@ class UKAddressParser:
 
         # SPECIAL CASE: If first line gave us a building name but no street,
         # and we have at least 2 lines, then second line is likely the street
-        if (components.get('building_name') and
-                not components.get('street') and
-                len(lines) > 1):
-            components['street'] = lines[1]
+        if (
+            components.get("building_name")
+            and not components.get("street")
+            and len(lines) > 1
+        ):
+            components["street"] = lines[1]
             # Remove the street line from further processing
             lines = [lines[0]] + lines[2:] if len(lines) > 2 else [lines[0]]
 
@@ -479,14 +624,14 @@ class UKAddressParser:
                     before_last = remaining[:-1]
                     if before_last:
                         # Join all lines before the last as locality
-                        components['locality'] = ' '.join(before_last)
+                        components["locality"] = " ".join(before_last)
 
         return components
 
     def _looks_like_town_city(self, text: str) -> bool:
         """Check if text looks like a town or city name."""
         # Simple check - town/city names are usually 1-3 capitalized words
-        if not re.match(r'^[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*$', text):
+        if not re.match(r"^[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*$", text):
             return False
 
         words = text.split()
@@ -497,18 +642,18 @@ class UKAddressParser:
         components = {}
 
         # Check for building number + street pattern
-        match = re.match(self.ADDRESS_PATTERNS['building_number_street'], text)
+        match = re.match(self.ADDRESS_PATTERNS["building_number_street"], text)
         if match:
-            components['building_number'] = match.group(1)
-            components['street'] = match.group(2)
+            components["building_number"] = match.group(1)
+            components["street"] = match.group(2)
         else:
             # Check for house name
-            match = re.match(self.ADDRESS_PATTERNS['house_name'], text, re.IGNORECASE)
+            match = re.match(self.ADDRESS_PATTERNS["house_name"], text, re.IGNORECASE)
             if match:
-                components['building_name'] = match.group(1) + ' ' + match.group(2)
+                components["building_name"] = match.group(1) + " " + match.group(2)
             else:
                 # Assume entire line is street
-                components['street'] = text
+                components["street"] = text
 
         return components
 
@@ -517,18 +662,18 @@ class UKAddressParser:
         components = {}
 
         # Split by comma if present
-        parts = [part.strip() for part in text.split(',')]
+        parts = [part.strip() for part in text.split(",")]
 
         if len(parts) >= 2:
-            components['town_city'] = parts[0]
-            components['county'] = parts[1]
+            components["town_city"] = parts[0]
+            components["county"] = parts[1]
         else:
             # Check if it's just a town/city
-            if re.match(r'^[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*$', text):
-                components['town_city'] = text
+            if re.match(r"^[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*$", text):
+                components["town_city"] = text
             else:
                 # Might be county or other
-                components['locality'] = text
+                components["locality"] = text
 
         return components
 
@@ -543,7 +688,7 @@ class UKAddressParser:
             return False, None
 
         # Extract area code (first part before space)
-        area_code = postcode.split(' ')[0] if ' ' in postcode else postcode[:2]
+        area_code = postcode.split(" ")[0] if " " in postcode else postcode[:2]
 
         # Check which region the area code belongs to
         for region, areas in self.POSTCODE_AREAS.items():

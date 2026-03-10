@@ -1,11 +1,11 @@
 # services/cache.py - Updated with base caching logic
+import asyncio
+import hashlib
 import json
 import logging
 import pickle
-import hashlib
-import asyncio
-from typing import Any, Optional, Dict, Union, List
 from pathlib import Path
+from typing import Any, Dict, List, Optional, Union
 
 import pandas as pd
 from tenacity import retry, stop_after_attempt, wait_exponential
@@ -68,29 +68,33 @@ class CacheService:
             try:
                 if source_path.is_file():
                     # Hash file contents
-                    with open(source_path, 'rb') as f:
-                        for chunk in iter(lambda: f.read(4096), b''):
+                    with open(source_path, "rb") as f:
+                        for chunk in iter(lambda: f.read(4096), b""):
                             hash_object.update(chunk)
                 else:
                     # Hash the string itself
-                    hash_object.update(str(source).encode('utf-8'))
+                    hash_object.update(str(source).encode("utf-8"))
             except (FileNotFoundError, IsADirectoryError, OSError) as e:
-                logger.debug(f"Could not hash file {source}, hashing string instead: {e}")
-                hash_object.update(str(source).encode('utf-8'))
+                logger.debug(
+                    f"Could not hash file {source}, hashing string instead: {e}"
+                )
+                hash_object.update(str(source).encode("utf-8"))
         elif isinstance(source, pd.DataFrame):
             # Case 2: Pandas DataFrame
             try:
                 # Hash DataFrame content
                 for col in source.columns:
                     try:
-                        hash_object.update(pd.util.hash_pandas_object(source[col]).values.tobytes())
+                        hash_object.update(
+                            pd.util.hash_pandas_object(source[col]).values.tobytes()
+                        )
                     except:
                         # Fallback for non-hashable columns
-                        hash_object.update(str(source[col].values).encode('utf-8'))
+                        hash_object.update(str(source[col].values).encode("utf-8"))
             except Exception as e:
                 logger.warning(f"Could not hash DataFrame properly: {e}")
                 # Fallback: hash string representation
-                hash_object.update(str(source).encode('utf-8'))
+                hash_object.update(str(source).encode("utf-8"))
         elif isinstance(source, (bytes, bytearray)):
             # Case 3: Raw bytes
             hash_object.update(source)
@@ -102,7 +106,7 @@ class CacheService:
             except Exception as e:
                 logger.warning(f"Could not pickle and hash object: {e}")
                 # Final fallback
-                hash_object.update(str(source).encode('utf-8'))
+                hash_object.update(str(source).encode("utf-8"))
 
         return hash_object.hexdigest()
 
@@ -140,12 +144,7 @@ class CacheService:
             logger.error(f"Failed to get from cache for key {key}: {e}")
             return None
 
-    async def set(
-            self,
-            key: str,
-            value: Any,
-            ttl: Optional[int] = None
-    ) -> bool:
+    async def set(self, key: str, value: Any, ttl: Optional[int] = None) -> bool:
         """Set value in cache"""
         if self._global_cache_disabled:
             logger.debug(f"Caching disabled, skipping set for key: {key}")
@@ -167,7 +166,9 @@ class CacheService:
                 try:
                     serialized_value = pickle.dumps(value)
                 except Exception as pickle_error:
-                    logger.error(f"Failed to pickle value for key {key}: {pickle_error}")
+                    logger.error(
+                        f"Failed to pickle value for key {key}: {pickle_error}"
+                    )
                     return False
         else:
             # Complex objects - pickle
@@ -181,11 +182,7 @@ class CacheService:
         actual_ttl = ttl if ttl is not None else self.default_ttl
 
         try:
-            result = await self.client.setex(
-                full_key,
-                actual_ttl,
-                serialized_value
-            )
+            result = await self.client.setex(full_key, actual_ttl, serialized_value)
             return bool(result)
         except Exception as e:
             logger.error(f"Failed to set cache for key {key}: {e}")
@@ -208,14 +205,13 @@ class CacheService:
     # ============ NAMESPACE-BASED CACHING ============
 
     @retry(
-        stop=stop_after_attempt(2),
-        wait=wait_exponential(multiplier=1, min=1, max=3)
+        stop=stop_after_attempt(2), wait=wait_exponential(multiplier=1, min=1, max=3)
     )
     async def get_from_namespace(
-            self,
-            namespace: str,
-            source: Union[str, Path, pd.DataFrame, bytes, Any],
-            ttl_days: int = 7
+        self,
+        namespace: str,
+        source: Union[str, Path, pd.DataFrame, bytes, Any],
+        ttl_days: int = 7,
     ) -> Optional[Any]:
         """Get value from cache using namespace and source hashing"""
         if self._global_cache_disabled:
@@ -248,15 +244,14 @@ class CacheService:
             raise  # This is key for retry to work
 
     @retry(
-        stop=stop_after_attempt(2),
-        wait=wait_exponential(multiplier=1, min=1, max=3)
+        stop=stop_after_attempt(2), wait=wait_exponential(multiplier=1, min=1, max=3)
     )
     async def set_in_namespace(
-            self,
-            namespace: str,
-            source: Union[str, Path, pd.DataFrame, bytes, Any],
-            data: Any,
-            ttl_days: int = 7
+        self,
+        namespace: str,
+        source: Union[str, Path, pd.DataFrame, bytes, Any],
+        data: Any,
+        ttl_days: int = 7,
     ) -> bool:
         """Set value in cache using namespace and source hashing"""
         if self._global_cache_disabled:
@@ -284,13 +279,13 @@ class CacheService:
             return False
 
     async def delete_from_namespace(
-            self,
-            namespace: str,
-            source: Union[str, Path, pd.DataFrame, bytes, Any]
+        self, namespace: str, source: Union[str, Path, pd.DataFrame, bytes, Any]
     ) -> bool:
         """Delete value from namespace cache"""
         if self._global_cache_disabled:
-            logger.debug(f"Caching disabled, skipping delete from namespace: {namespace}")
+            logger.debug(
+                f"Caching disabled, skipping delete from namespace: {namespace}"
+            )
             return False
 
         try:
@@ -374,38 +369,20 @@ class CacheService:
     # ============ SPECIFIC CACHE TYPES ============
 
     async def cache_images(
-            self,
-            pdf_path: str,
-            image_paths: List[str],
-            ttl_days: int = 7
+        self, pdf_path: str, image_paths: List[str], ttl_days: int = 7
     ) -> bool:
         """Cache PDF images"""
         return await self.set_in_namespace(
-            namespace="pdf_images",
-            source=pdf_path,
-            data=image_paths,
-            ttl_days=ttl_days
+            namespace="pdf_images", source=pdf_path, data=image_paths, ttl_days=ttl_days
         )
 
-    async def get_cached_images(
-            self,
-            pdf_path: str
-    ) -> Optional[List[str]]:
+    async def get_cached_images(self, pdf_path: str) -> Optional[List[str]]:
         """Get cached PDF images"""
-        return await self.get_from_namespace(
-            namespace="pdf_images",
-            source=pdf_path
-        )
+        return await self.get_from_namespace(namespace="pdf_images", source=pdf_path)
 
-    async def delete_cached_images(
-            self,
-            pdf_path: str
-    ) -> bool:
+    async def delete_cached_images(self, pdf_path: str) -> bool:
         """Delete cached PDF images"""
-        return await self.delete_from_namespace(
-            namespace="pdf_images",
-            source=pdf_path
-        )
+        return await self.delete_from_namespace(namespace="pdf_images", source=pdf_path)
 
     # ============ UTILITY METHODS ============
 
@@ -476,7 +453,7 @@ class CacheService:
                 namespace_test = await self.cache_images(
                     pdf_path="test.pdf",
                     image_paths=["image1.jpg", "image2.jpg"],
-                    ttl_days=1
+                    ttl_days=1,
                 )
             except Exception as e:
                 logger.error(f"Health check namespace set failed: {e}")
@@ -503,10 +480,17 @@ class CacheService:
             return {
                 "healthy": True,
                 "message": "Cache business operations healthy",
-                "operations_tested": ["set", "get", "delete", "namespace_set", "namespace_get"],
+                "operations_tested": [
+                    "set",
+                    "get",
+                    "delete",
+                    "namespace_set",
+                    "namespace_get",
+                ],
                 "basic_cache_working": set_result and (retrieved == test_value),
-                "namespace_cache_working": namespace_test and (cached_images is not None),
-                "global_cache_enabled": not self._global_cache_disabled
+                "namespace_cache_working": namespace_test
+                and (cached_images is not None),
+                "global_cache_enabled": not self._global_cache_disabled,
             }
 
         except Exception as e:
@@ -514,5 +498,5 @@ class CacheService:
                 "healthy": False,
                 "message": f"Cache business operations failed: {str(e)}",
                 "error": str(e),
-                "global_cache_enabled": not self._global_cache_disabled
+                "global_cache_enabled": not self._global_cache_disabled,
             }

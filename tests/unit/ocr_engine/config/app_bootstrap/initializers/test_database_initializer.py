@@ -1,13 +1,17 @@
 # tests/unit/bootstrap/initializers/test_database.py
-import pytest
 import asyncio
 from unittest.mock import AsyncMock, Mock, patch
+
+import pytest
 from motor.motor_asyncio import AsyncIOMotorClient
+
 from ocr_engine.config.app_bootstrap.base import ComponentInitializer
+from ocr_engine.config.app_bootstrap.initializers.database import \
+    DatabaseInitializer
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
-from ocr_engine.config.app_bootstrap.initializers.database import DatabaseInitializer
 
 pytestmark = pytest.mark.unit
+
 
 # Module-level fixtures (available to all tests)
 @pytest.fixture
@@ -59,11 +63,15 @@ class TestDatabaseInitializer:
     """Test suite for DatabaseInitializer class"""
 
     @pytest.mark.asyncio
-    async def test_initialize_success(self, initializer, mock_config, mock_client, mock_database, mock_collection):
+    async def test_initialize_success(
+        self, initializer, mock_config, mock_client, mock_database, mock_collection
+    ):
         """Test successful initialization"""
         # Mock the MongoDB client creation - patch the imported alias
-        with patch('ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient',
-                   return_value=mock_client) as mock_mongo_client:
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient",
+            return_value=mock_client,
+        ) as mock_mongo_client:
             # Mock the database
             mock_client.__getitem__.return_value = mock_database
 
@@ -80,7 +88,9 @@ class TestDatabaseInitializer:
 
             # Assertions
             assert result["success"] is True
-            assert result["message"] == f"MongoDB connected to {mock_config.database_name}"
+            assert (
+                result["message"] == f"MongoDB connected to {mock_config.database_name}"
+            )
             assert result["database"] == mock_config.database_name
             assert initializer.initialized is True
 
@@ -89,11 +99,11 @@ class TestDatabaseInitializer:
                 mock_config.uri,
                 maxPoolSize=mock_config.max_pool_size,
                 minPoolSize=mock_config.min_pool_size,
-                maxIdleTimeMS=mock_config.max_idle_time_ms
+                maxIdleTimeMS=mock_config.max_idle_time_ms,
             )
 
             # Verify connection test
-            mock_client.admin.command.assert_called_once_with('ping')
+            mock_client.admin.command.assert_called_once_with("ping")
 
             # Verify database access
             mock_client.__getitem__.assert_called_once_with(mock_config.database_name)
@@ -104,9 +114,11 @@ class TestDatabaseInitializer:
                 ("document_id", {"unique": True}),
                 ("status", {}),
                 ("created_at", {}),
-                ("user_id", {})
+                ("user_id", {}),
             ]
-            for call, (field, kwargs) in zip(mock_collection.create_index.call_args_list, expected_indexes):
+            for call, (field, kwargs) in zip(
+                mock_collection.create_index.call_args_list, expected_indexes
+            ):
                 assert call[0][0] == field
                 if kwargs:
                     assert call[1] == kwargs
@@ -118,8 +130,10 @@ class TestDatabaseInitializer:
     @pytest.mark.asyncio
     async def test_initialize_connection_failure(self, initializer, mock_config):
         """Test initialization when connection fails"""
-        with patch('ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient',
-                   side_effect=Exception("Connection refused")):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient",
+            side_effect=Exception("Connection refused"),
+        ):
             result = await initializer.initialize()
 
             assert result["success"] is False
@@ -134,9 +148,14 @@ class TestDatabaseInitializer:
     @pytest.mark.asyncio
     async def test_initialize_ping_failure(self, initializer, mock_config, mock_client):
         """Test initialization when ping command fails"""
-        with patch('ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient', return_value=mock_client):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient",
+            return_value=mock_client,
+        ):
             mock_client.admin = AsyncMock()
-            mock_client.admin.command = AsyncMock(side_effect=Exception("Authentication failed"))
+            mock_client.admin.command = AsyncMock(
+                side_effect=Exception("Authentication failed")
+            )
 
             result = await initializer.initialize()
 
@@ -145,17 +164,23 @@ class TestDatabaseInitializer:
             assert initializer.initialized is False
 
     @pytest.mark.asyncio
-    async def test_initialize_index_creation_failure(self, initializer, mock_config, mock_client, mock_database,
-                                                     mock_collection):
+    async def test_initialize_index_creation_failure(
+        self, initializer, mock_config, mock_client, mock_database, mock_collection
+    ):
         """Test initialization when index creation fails but connection succeeds"""
-        with patch('ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient', return_value=mock_client):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient",
+            return_value=mock_client,
+        ):
             mock_client.__getitem__.return_value = mock_database
             mock_client.admin = AsyncMock()
             mock_client.admin.command = AsyncMock()
 
             # Mock index creation failure
             mock_database.documents = mock_collection
-            mock_collection.create_index = AsyncMock(side_effect=Exception("Index creation error"))
+            mock_collection.create_index = AsyncMock(
+                side_effect=Exception("Index creation error")
+            )
 
             result = await initializer.initialize()
 
@@ -168,7 +193,9 @@ class TestDatabaseInitializer:
             assert infrastructure_registry.get("mongodb_database") == mock_database
 
     @pytest.mark.asyncio
-    async def test_create_indexes_success(self, initializer, mock_database, mock_collection):
+    async def test_create_indexes_success(
+        self, initializer, mock_database, mock_collection
+    ):
         """Test successful index creation"""
         mock_database.documents = mock_collection
         mock_collection.create_index = AsyncMock()
@@ -180,7 +207,7 @@ class TestDatabaseInitializer:
             ("document_id", {"unique": True}),
             ("status", {}),
             ("created_at", {}),
-            ("user_id", {})
+            ("user_id", {}),
         ]
 
         for i, (field, kwargs) in enumerate(expected_calls):
@@ -190,10 +217,14 @@ class TestDatabaseInitializer:
                 assert call_args[1] == kwargs
 
     @pytest.mark.asyncio
-    async def test_create_indexes_with_exception(self, initializer, mock_database, mock_collection, caplog):
+    async def test_create_indexes_with_exception(
+        self, initializer, mock_database, mock_collection, caplog
+    ):
         """Test index creation with exception"""
         mock_database.documents = mock_collection
-        mock_collection.create_index = AsyncMock(side_effect=Exception("Permission denied"))
+        mock_collection.create_index = AsyncMock(
+            side_effect=Exception("Permission denied")
+        )
 
         await initializer._create_indexes(mock_database)
 
@@ -226,7 +257,9 @@ class TestDatabaseInitializer:
         """Test shutdown when closing connection raises exception"""
         infrastructure_registry.register("mongodb_client", mock_client)
 
-        mock_client.close = AsyncMock(side_effect=Exception("Connection already closed"))
+        mock_client.close = AsyncMock(
+            side_effect=Exception("Connection already closed")
+        )
 
         await initializer.shutdown()
 
@@ -249,7 +282,7 @@ class TestDatabaseInitializer:
         assert "MongoDB infrastructure is healthy" in result["message"]
         assert result["database"] == initializer.config.database_name
 
-        mock_client.admin.command.assert_called_once_with('ping')
+        mock_client.admin.command.assert_called_once_with("ping")
 
     @pytest.mark.asyncio
     async def test_health_check_no_client(self, initializer):
@@ -277,15 +310,18 @@ class TestDatabaseInitializer:
     async def test_inheritance_from_component_initializer(self, initializer):
         """Test that DatabaseInitializer properly inherits from ComponentInitializer"""
         assert isinstance(initializer, ComponentInitializer)
-        assert hasattr(initializer, 'initialize')
-        assert hasattr(initializer, 'shutdown')
-        assert hasattr(initializer, 'health_check')
-        assert hasattr(initializer, 'initialized')
+        assert hasattr(initializer, "initialize")
+        assert hasattr(initializer, "shutdown")
+        assert hasattr(initializer, "health_check")
+        assert hasattr(initializer, "initialized")
 
     @pytest.mark.asyncio
     async def test_registry_integration(self, initializer, mock_config, mock_client):
         """Test integration with infrastructure registry"""
-        with patch('ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient', return_value=mock_client):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient",
+            return_value=mock_client,
+        ):
             mock_client.admin = AsyncMock()
             mock_client.admin.command = AsyncMock()
 
@@ -308,7 +344,10 @@ class TestDatabaseInitializer:
         mock_client.admin = AsyncMock()
         mock_client.admin.command = AsyncMock()
 
-        with patch('ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient', return_value=mock_client):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient",
+            return_value=mock_client,
+        ):
             # Run multiple initializations concurrently
             tasks = [initializer.initialize() for _ in range(3)]
             results = await asyncio.gather(*tasks, return_exceptions=True)
@@ -317,17 +356,24 @@ class TestDatabaseInitializer:
             assert all(isinstance(r, dict) and r["success"] for r in results)
 
     @pytest.mark.asyncio
-    async def test_reinitialization_after_failure(self, initializer, mock_config, mock_client):
+    async def test_reinitialization_after_failure(
+        self, initializer, mock_config, mock_client
+    ):
         """Test reinitialization after a previous failure"""
         # First attempt: fail
-        with patch('ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient',
-                   side_effect=Exception("First attempt failed")):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient",
+            side_effect=Exception("First attempt failed"),
+        ):
             result1 = await initializer.initialize()
             assert result1["success"] is False
             assert initializer.initialized is False
 
         # Second attempt: succeed
-        with patch('ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient', return_value=mock_client):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient",
+            return_value=mock_client,
+        ):
             mock_client.admin = AsyncMock()
             mock_client.admin.command = AsyncMock()
             mock_client.__getitem__.return_value = AsyncMock()
@@ -347,8 +393,10 @@ class TestErrorScenarios:
         mock_config.database_name = ""
         initializer = DatabaseInitializer(config=mock_config)
 
-        with patch('ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient',
-                   side_effect=Exception("Invalid database name")):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient",
+            side_effect=Exception("Invalid database name"),
+        ):
             result = await initializer.initialize()
             assert result["success"] is False
 
@@ -358,8 +406,10 @@ class TestErrorScenarios:
         mock_config.uri = "invalid://uri"
         initializer = DatabaseInitializer(config=mock_config)
 
-        with patch('ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient',
-                   side_effect=Exception("Invalid URI")):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient",
+            side_effect=Exception("Invalid URI"),
+        ):
             result = await initializer.initialize()
             assert result["success"] is False
 
@@ -380,7 +430,9 @@ class TestErrorScenarios:
         mock_client.close.assert_called_once()
 
         # Now simulate that ping fails after shutdown
-        mock_client.admin.command = AsyncMock(side_effect=Exception("Connection closed"))
+        mock_client.admin.command = AsyncMock(
+            side_effect=Exception("Connection closed")
+        )
 
         # Health check should fail
         result = await initializer.health_check()
@@ -413,7 +465,9 @@ class TestErrorScenarios:
         assert mock_client.close.call_count == 2
 
     @pytest.mark.asyncio
-    async def test_shutdown_twice_with_exception_on_second(self, initializer, mock_client, caplog):
+    async def test_shutdown_twice_with_exception_on_second(
+        self, initializer, mock_client, caplog
+    ):
         """Test calling shutdown twice where second close raises exception"""
         infrastructure_registry.register("mongodb_client", mock_client)
 
@@ -441,9 +495,14 @@ class TestLogging:
     """Test logging behavior"""
 
     @pytest.mark.asyncio
-    async def test_logging_on_successful_init(self, initializer, mock_config, mock_client, caplog):
+    async def test_logging_on_successful_init(
+        self, initializer, mock_config, mock_client, caplog
+    ):
         """Test logging on successful initialization"""
-        with patch('ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient', return_value=mock_client):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient",
+            return_value=mock_client,
+        ):
             mock_client.admin = AsyncMock()
             mock_client.admin.command = AsyncMock()
             mock_client.__getitem__.return_value = AsyncMock()
@@ -452,14 +511,22 @@ class TestLogging:
             await initializer.initialize()
 
             # Check for initialization logs
-            assert f"Initializing MongoDB connection to {mock_config.database_name}" in caplog.text
-            assert f"MongoDB connection established to '{mock_config.database_name}'" in caplog.text
+            assert (
+                f"Initializing MongoDB connection to {mock_config.database_name}"
+                in caplog.text
+            )
+            assert (
+                f"MongoDB connection established to '{mock_config.database_name}'"
+                in caplog.text
+            )
 
     @pytest.mark.asyncio
     async def test_logging_on_failed_init(self, initializer, mock_config, caplog):
         """Test logging on failed initialization"""
-        with patch('ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient',
-                   side_effect=Exception("Connection failed")):
+        with patch(
+            "ocr_engine.config.app_bootstrap.initializers.database.AsyncMongoClient",
+            side_effect=Exception("Connection failed"),
+        ):
             caplog.set_level("ERROR")
             await initializer.initialize()
 

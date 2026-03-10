@@ -726,4 +726,3 @@ npm run build
 ---
 
 For more details, see `FRONTEND_ARCHITECTURE.md`
-

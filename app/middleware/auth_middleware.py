@@ -1,8 +1,11 @@
-from typing import Optional
 import logging
+from typing import Optional
+
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
-from user_management.auth.auth import decode_jwt_token  # decode helper from auth module
+
+from user_management.auth.auth import \
+    decode_jwt_token  # decode helper from auth module
 from user_management.services.user_service import UserService
 
 logger = logging.getLogger("app.middleware.auth")
@@ -19,28 +22,36 @@ async def _attach_subscription_loaders(user):
         return
 
     try:
-        from business_operations.services.subscription_service import SubscriptionService
-        from business_operations.services.tier_resolver import resolve_user_tier
+        from business_operations.services.subscription_service import \
+            SubscriptionService
+        from business_operations.services.tier_resolver import \
+            resolve_user_tier
     except Exception:
-        logger.debug("AuthParsingMiddleware: SubscriptionService or resolver not available; skipping loaders")
+        logger.debug(
+            "AuthParsingMiddleware: SubscriptionService or resolver not available; skipping loaders"
+        )
         return
 
     async def _load_subscription():
         try:
             sub_svc = SubscriptionService()
-            sub = await sub_svc.get_subscription(str(getattr(user, 'id', getattr(user, 'user_id', None))))
+            sub = await sub_svc.get_subscription(
+                str(getattr(user, "id", getattr(user, "user_id", None)))
+            )
             if sub is not None:
                 # subscription may be a pydantic model; store the dict for tests/consumers
                 try:
                     sub_dict = sub.model_dump()
                 except Exception:
-                    sub_dict = sub.__dict__ if hasattr(sub, '__dict__') else dict(sub)
-                setattr(user, 'subscription', sub_dict)
+                    sub_dict = sub.__dict__ if hasattr(sub, "__dict__") else dict(sub)
+                setattr(user, "subscription", sub_dict)
                 # expose tier as a top-level attribute for convenience
-                setattr(user, 'tier', sub_dict.get('tier'))
-            return getattr(user, 'subscription', None)
+                setattr(user, "tier", sub_dict.get("tier"))
+            return getattr(user, "subscription", None)
         except Exception:
-            logger.debug("AuthParsingMiddleware: subscription load failed", exc_info=True)
+            logger.debug(
+                "AuthParsingMiddleware: subscription load failed", exc_info=True
+            )
             return None
 
     async def _resolve_tier():
@@ -48,19 +59,21 @@ async def _attach_subscription_loaders(user):
             sub_svc = SubscriptionService()
             t = await resolve_user_tier(user, subscription_service=sub_svc)
             if t:
-                setattr(user, 'tier', t)
-            return getattr(user, 'tier', None)
+                setattr(user, "tier", t)
+            return getattr(user, "tier", None)
         except Exception:
             logger.debug("AuthParsingMiddleware: resolve_tier failed", exc_info=True)
             return None
 
     # Attach loader helpers to the user object
     try:
-        setattr(user, 'load_subscription', _load_subscription)
-        setattr(user, 'resolve_tier', _resolve_tier)
+        setattr(user, "load_subscription", _load_subscription)
+        setattr(user, "resolve_tier", _resolve_tier)
     except Exception:
         # If the user object doesn't allow attribute setting, ignore.
-        logger.debug("AuthParsingMiddleware: unable to attach subscription loaders to user")
+        logger.debug(
+            "AuthParsingMiddleware: unable to attach subscription loaders to user"
+        )
 
 
 class AuthParsingMiddleware(BaseHTTPMiddleware):
@@ -102,13 +115,16 @@ class AuthParsingMiddleware(BaseHTTPMiddleware):
                             request.state.current_user = user
                             # Also expose stable convenience fields for middleware/tests
                             try:
-                                uid = getattr(user, 'user_id', None) or getattr(user, 'id', None)
+                                uid = getattr(user, "user_id", None) or getattr(
+                                    user, "id", None
+                                )
                                 if uid:
                                     request.state.current_user_id = str(uid)
                                     # a lightweight safe dict for 3rd-party tools
                                     request.state.current_user_safe = {
-                                        'user_id': str(uid),
-                                        'email': getattr(user, 'email', None) or getattr(user, 'username', None)
+                                        "user_id": str(uid),
+                                        "email": getattr(user, "email", None)
+                                        or getattr(user, "username", None),
                                     }
                             except Exception:
                                 # be defensive: do not break request flow
@@ -122,13 +138,19 @@ class AuthParsingMiddleware(BaseHTTPMiddleware):
                             try:
                                 await _attach_subscription_loaders(user)
                             except Exception:
-                                logger.debug("AuthParsingMiddleware: SubscriptionService not available; skipping lazy loader")
+                                logger.debug(
+                                    "AuthParsingMiddleware: SubscriptionService not available; skipping lazy loader"
+                                )
 
                     except Exception as e:
                         # Do not raise here; route deps should enforce auth.
-                        logger.debug(f"Auth parsing middleware: token decode failed: {e}")
+                        logger.debug(
+                            f"Auth parsing middleware: token decode failed: {e}"
+                        )
                 else:
-                    logger.debug("Auth parsing middleware: malformed authorization header")
+                    logger.debug(
+                        "Auth parsing middleware: malformed authorization header"
+                    )
 
         except Exception as e:
             logger.exception(f"Unexpected error in AuthParsingMiddleware: {e}")
@@ -171,12 +193,15 @@ async def auth_middleware(request: Request, call_next):
 
                         # Also expose stable convenience fields for middleware/tests
                         try:
-                            uid = getattr(user, 'user_id', None) or getattr(user, 'id', None)
+                            uid = getattr(user, "user_id", None) or getattr(
+                                user, "id", None
+                            )
                             if uid:
                                 request.state.current_user_id = str(uid)
                                 request.state.current_user_safe = {
-                                    'user_id': str(uid),
-                                    'email': getattr(user, 'email', None) or getattr(user, 'username', None)
+                                    "user_id": str(uid),
+                                    "email": getattr(user, "email", None)
+                                    or getattr(user, "username", None),
                                 }
                         except Exception:
                             request.state.current_user_id = None
@@ -185,7 +210,9 @@ async def auth_middleware(request: Request, call_next):
                         try:
                             await _attach_subscription_loaders(user)
                         except Exception:
-                            logger.debug("auth_middleware: SubscriptionService not available; skipping lazy loader")
+                            logger.debug(
+                                "auth_middleware: SubscriptionService not available; skipping lazy loader"
+                            )
 
                 except Exception as e:
                     # Do not raise here; route deps should enforce auth.

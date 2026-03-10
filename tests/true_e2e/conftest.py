@@ -1,27 +1,29 @@
 """
 E2E test fixtures using REAL services (not mocks)
 """
-from unittest.mock import patch, MagicMock, Mock
-
-import httpx
-import logging
-import pytest
-import pytest_asyncio
 import asyncio
-from pathlib import Path
-import tempfile
+import logging
 import os
+import tempfile
 import uuid
 from datetime import datetime, timedelta
+from pathlib import Path
+from unittest.mock import MagicMock, Mock, patch
+
+import httpx
+import pytest
+import pytest_asyncio
+
 try:
     import jwt as _pyjwt
 
     def _encode_jwt(payload, secret, algorithm="HS256"):
         return _pyjwt.encode(payload, secret, algorithm=algorithm)
+
 except Exception:
     import base64
-    import hmac
     import hashlib
+    import hmac
     import json
 
     def _b64url(data: bytes):
@@ -30,75 +32,96 @@ except Exception:
     def _encode_jwt(payload, secret, algorithm="HS256"):
         header = {"alg": algorithm, "typ": "JWT"}
         segs = [
-            _b64url(json.dumps(header, separators=(",", ":"), sort_keys=True).encode("utf-8")),
-            _b64url(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")),
+            _b64url(
+                json.dumps(header, separators=(",", ":"), sort_keys=True).encode(
+                    "utf-8"
+                )
+            ),
+            _b64url(
+                json.dumps(payload, separators=(",", ":"), sort_keys=True).encode(
+                    "utf-8"
+                )
+            ),
         ]
         signing_input = (".").join(segs).encode("ascii")
         if algorithm.upper().startswith("HS"):
-            hash_name = "sha256" if algorithm.upper() == "HS256" else "sha384" if algorithm.upper() == "HS384" else "sha512"
-            sig = hmac.new(secret.encode("utf-8"), signing_input, getattr(hashlib, hash_name)).digest()
+            hash_name = (
+                "sha256"
+                if algorithm.upper() == "HS256"
+                else "sha384"
+                if algorithm.upper() == "HS384"
+                else "sha512"
+            )
+            sig = hmac.new(
+                secret.encode("utf-8"), signing_input, getattr(hashlib, hash_name)
+            ).digest()
             segs.append(_b64url(sig))
             return ".".join(segs)
         # Unsupported algorithm: return unsigned token
         segs.append("")
         return ".".join(segs)
+
+
 import re
 
 # Determine if we're running a pure E2E run (external API / Dockerized E2E).
 # If so, avoid overriding import-time environment flags so the app initializes
 # middleware in a production-like manner. For local/unit tests we keep the
 # existing behavior of setting test-mode overrides at import-time.
-E2E_MODE = os.environ.get('E2E_ONLY', 'false').lower() == 'true' or bool(os.environ.get('USE_EXTERNAL_API')) or bool(os.environ.get('API_URL'))
+E2E_MODE = (
+    os.environ.get("E2E_ONLY", "false").lower() == "true"
+    or bool(os.environ.get("USE_EXTERNAL_API"))
+    or bool(os.environ.get("API_URL"))
+)
 # Opt-in strict mode: when TRUE_E2E is set, require production-like behavior
-TRUE_E2E = os.environ.get('TRUE_E2E', 'false').lower() == 'true'
+TRUE_E2E = os.environ.get("TRUE_E2E", "false").lower() == "true"
 
 if not E2E_MODE:
     # Force test environment to control auth middleware behaviour for non-E2E runs.
     # Use explicit assignments (not setdefault) so CI / container env vars don't unexpectedly enable global auth
     # during import-time app initialization. Unit/integration tests expect middleware to be disabled or lenient.
-    os.environ['AUTH_MIDDLEWARE_GLOBAL'] = 'false'
-    os.environ['AUTH_MIDDLEWARE_STRICT'] = 'false'
+    os.environ["AUTH_MIDDLEWARE_GLOBAL"] = "false"
+    os.environ["AUTH_MIDDLEWARE_STRICT"] = "false"
     # Whitelist API paths so middleware (if registered) will allow test requests to /api/ endpoints
-    os.environ['AUTH_MIDDLEWARE_WHITELIST'] = '/api/'
+    os.environ["AUTH_MIDDLEWARE_WHITELIST"] = "/api/"
     # Ensure application config treats this as a testing import-time environment so middleware like
     # api_quota_middleware is not registered during import. This prevents double-reserving quota
     # (middleware + route-dependency) in non-E2E tests.
-    os.environ['APP_ENV'] = 'testing'
+    os.environ["APP_ENV"] = "testing"
 
-from business_operations.services.subscription_service import SubscriptionService
+from business_operations.services.subscription_service import \
+    SubscriptionService
 
 # Force test environment to control auth middleware behaviour for non-E2E and non-TRUE_E2E runs.
 if not E2E_MODE and not TRUE_E2E:
     # Use explicit assignments (not setdefault) so CI / container env vars don't unexpectedly enable global auth
     # during import-time app initialization. Tests expect middleware to be disabled or lenient.
-    os.environ['AUTH_MIDDLEWARE_GLOBAL'] = 'false'
-    os.environ['AUTH_MIDDLEWARE_STRICT'] = 'false'
+    os.environ["AUTH_MIDDLEWARE_GLOBAL"] = "false"
+    os.environ["AUTH_MIDDLEWARE_STRICT"] = "false"
     # Whitelist API paths so middleware (if registered) will allow test requests to /api/ endpoints
-    os.environ['AUTH_MIDDLEWARE_WHITELIST'] = '/api/'
+    os.environ["AUTH_MIDDLEWARE_WHITELIST"] = "/api/"
     # Ensure application config treats this as a testing import-time environment so middleware like
     # api_quota_middleware is not registered during import. This prevents double-reserving quota
     # (middleware + route-dependency) in non-E2E tests. Setting APP_ENV here mirrors how the
     # initialize_infrastructure fixture sets it later but ensures import-time behavior is correct.
-    os.environ['APP_ENV'] = 'testing'
+    os.environ["APP_ENV"] = "testing"
 
-from fastapi.testclient import TestClient
-from motor.motor_asyncio import AsyncIOMotorClient
 import boto3
 from botocore.client import Config
+from fastapi.testclient import TestClient
+from motor.motor_asyncio import AsyncIOMotorClient
 
+from app.main import app  # Your FastAPI application
+from ocr_engine.config.dependencies import (get_database_service,
+                                            get_file_virus_scanner,
+                                            get_pipeline_orchestrator,
+                                            get_storage_service)
 # Import real services
 from ocr_engine.config.factory import get_config
-from ocr_engine.config.dependencies import (
-    get_database_service,
-    get_storage_service,
-    get_pipeline_orchestrator,
-    get_file_virus_scanner
-)
 from user_management.auth.auth import get_current_user, get_password_hash
 from user_management.models.user_models import UserRole, UserStatus
-from user_management.services.user_service import UserService
 from user_management.services.auth_service import AuthService
-from app.main import app  # Your FastAPI application
+from user_management.services.user_service import UserService
 
 logger = logging.getLogger(__name__)
 
@@ -118,10 +141,14 @@ TEST_CONFIG = {
 
 # Regex to extract verification link from MailDev-captured email bodies.
 # Match either the API path (/api/auth/verify-email?token=...) or the frontend path (/verify-email?token=...)
-VERIFICATION_LINK_RE = re.compile(r"https?://[^\s'\"<>]+/(?:api/auth/verify-email|verify-email)\?token=[A-Za-z0-9._%-]+")
+VERIFICATION_LINK_RE = re.compile(
+    r"https?://[^\s'\"<>]+/(?:api/auth/verify-email|verify-email)\?token=[A-Za-z0-9._%-]+"
+)
 
 
-async def fetch_verification_link_for_email(email: str, timeout: int = 120, poll_interval: float = 1.0):
+async def fetch_verification_link_for_email(
+    email: str, timeout: int = 120, poll_interval: float = 1.0
+):
     """Poll mail capture API for an outgoing verification email for `email`.
     Prefer MailDev API (common in the test stack); do not use MailHog.
     Returns the first verification link found or None on timeout.
@@ -190,6 +217,7 @@ def test_config():
     """Get test configuration"""
     return TEST_CONFIG
 
+
 @pytest_asyncio.fixture(scope="session")
 async def test_mongodb_client(test_config):
     """Create test MongoDB client"""
@@ -201,6 +229,7 @@ async def test_mongodb_client(test_config):
     # Cleanup: drop database with retry to avoid transient
     # 'DatabaseDropPending' errors when Mongo is still finalizing
     import time
+
     from pymongo.errors import OperationFailure
 
     max_attempts = 30
@@ -210,7 +239,7 @@ async def test_mongodb_client(test_config):
             break
         except Exception as e:
             # motor wraps pymongo exceptions; check code when available
-            code = getattr(e, 'code', None)
+            code = getattr(e, "code", None)
             if isinstance(e, OperationFailure) or code == 215:
                 if attempt == max_attempts:
                     raise
@@ -228,12 +257,12 @@ async def test_mongodb_client(test_config):
 def test_s3_client(test_config):
     """Create test S3 client (using MinIO)"""
     s3_client = boto3.client(
-        's3',
+        "s3",
         endpoint_url=test_config["s3_endpoint"],
         aws_access_key_id=test_config["s3_access_key"],
         aws_secret_access_key=test_config["s3_secret_key"],
-        config=Config(signature_version='s3v4'),
-        region_name='us-east-1'
+        config=Config(signature_version="s3v4"),
+        region_name="us-east-1",
     )
 
     # Create test bucket
@@ -247,12 +276,9 @@ def test_s3_client(test_config):
     # Cleanup - delete all objects
     try:
         objects = s3_client.list_objects_v2(Bucket=test_config["s3_bucket"])
-        if 'Contents' in objects:
-            for obj in objects['Contents']:
-                s3_client.delete_object(
-                    Bucket=test_config["s3_bucket"],
-                    Key=obj['Key']
-                )
+        if "Contents" in objects:
+            for obj in objects["Contents"]:
+                s3_client.delete_object(Bucket=test_config["s3_bucket"], Key=obj["Key"])
         s3_client.delete_bucket(Bucket=test_config["s3_bucket"])
     except Exception:
         pass
@@ -263,8 +289,9 @@ async def initialize_infrastructure(test_config, test_mongodb_client, test_s3_cl
     """
     Initialize infrastructure registry for E2E tests using real services
     """
-    from ocr_engine.config.infrastructure.registry import infrastructure_registry
     from ocr_engine.config.factory import get_config, reload_config
+    from ocr_engine.config.infrastructure.registry import \
+        infrastructure_registry
 
     # Clear any existing registry
     infrastructure_registry.clear()
@@ -280,10 +307,15 @@ async def initialize_infrastructure(test_config, test_mongodb_client, test_s3_cl
 
         # Override config for test environment (only set APP_ENV for non-E2E runs)
         import os
+
         try:
             E2E_MODE
         except NameError:
-            E2E_MODE = os.environ.get('E2E_ONLY', 'false').lower() == 'true' or bool(os.environ.get('USE_EXTERNAL_API')) or bool(os.environ.get('API_URL'))
+            E2E_MODE = (
+                os.environ.get("E2E_ONLY", "false").lower() == "true"
+                or bool(os.environ.get("USE_EXTERNAL_API"))
+                or bool(os.environ.get("API_URL"))
+            )
 
         if not E2E_MODE:
             os.environ["APP_ENV"] = "testing"
@@ -297,7 +329,9 @@ async def initialize_infrastructure(test_config, test_mongodb_client, test_s3_cl
         # Ensure a test internal API token exists so admin endpoints protected by
         # X-INTERNAL-TOKEN will accept requests made from the test process.
         # We set a default here but allow CI to override via environment if desired.
-        os.environ["INTERNAL_API_TOKEN"] = os.environ.get("INTERNAL_API_TOKEN", "test_internal_api_token")
+        os.environ["INTERNAL_API_TOKEN"] = os.environ.get(
+            "INTERNAL_API_TOKEN", "test_internal_api_token"
+        )
 
         # Reload config with test values
         config = reload_config()
@@ -308,9 +342,13 @@ async def initialize_infrastructure(test_config, test_mongodb_client, test_s3_cl
         bootstrap_result = await bootstrap.initialize()
 
         if not bootstrap_result["success"]:
-            logger.error(f"Test infrastructure bootstrap failed: {bootstrap_result['errors']}")
+            logger.error(
+                f"Test infrastructure bootstrap failed: {bootstrap_result['errors']}"
+            )
             # For E2E tests, we need real infrastructure, so we should fail
-            raise RuntimeError(f"Infrastructure bootstrap failed: {bootstrap_result['errors']}")
+            raise RuntimeError(
+                f"Infrastructure bootstrap failed: {bootstrap_result['errors']}"
+            )
 
         logger.info("Infrastructure initialized successfully")
 
@@ -320,7 +358,7 @@ async def initialize_infrastructure(test_config, test_mongodb_client, test_s3_cl
         await bootstrap.shutdown()
         # Remove test log handler if we attached one
         try:
-            if hasattr(bootstrap, '_test_log_handler'):
+            if hasattr(bootstrap, "_test_log_handler"):
                 logging.getLogger().removeHandler(bootstrap._test_log_handler)
         except Exception:
             pass
@@ -333,12 +371,14 @@ async def initialize_infrastructure(test_config, test_mongodb_client, test_s3_cl
         logger.error(f"Failed to initialize infrastructure: {e}")
         raise
 
+
 @pytest_asyncio.fixture(scope="function", autouse=True)
 async def ensure_infrastructure_ready(initialize_infrastructure):
     """
     Ensure infrastructure is ready before each test
     """
-    from ocr_engine.config.infrastructure.registry import infrastructure_registry
+    from ocr_engine.config.infrastructure.registry import \
+        infrastructure_registry
 
     if not infrastructure_registry.is_initialized():
         logger.warning("Infrastructure not initialized, trying to re-initialize...")
@@ -355,7 +395,9 @@ async def ensure_infrastructure_ready(initialize_infrastructure):
                     raise RuntimeError(f"Reinitialization failed: {result}")
             else:
                 # If the fixture did not provide a bootstrap instance, raise a clear error
-                raise RuntimeError("initialize_infrastructure fixture did not provide ApplicationBootstrap instance")
+                raise RuntimeError(
+                    "initialize_infrastructure fixture did not provide ApplicationBootstrap instance"
+                )
         except Exception as e:
             logger.error(f"Failed to reinitialize infrastructure: {e}")
             raise
@@ -369,11 +411,12 @@ async def ensure_infrastructure_ready(initialize_infrastructure):
 @pytest_asyncio.fixture(scope="session")
 async def real_virus_scanner(test_config):
     """Get real virus scanner for E2E tests"""
-    from ocr_engine.utils.virus_scanner import FileVirusScanner
     import os
     import shutil
     import socket
     import time
+
+    from ocr_engine.utils.virus_scanner import FileVirusScanner
 
     # Prefer clamd (daemon) when CLAMD_HOST is provided; fall back to configured path
     clamd_host = os.environ.get("CLAMD_HOST") or test_config.get("CLAMD_HOST")
@@ -398,7 +441,9 @@ async def real_virus_scanner(test_config):
                 time.sleep(1)
 
         if not reachable:
-            logger.warning(f"CLAMD_HOST={clamd_host} not reachable; virus scanner may fallback to clamscan")
+            logger.warning(
+                f"CLAMD_HOST={clamd_host} not reachable; virus scanner may fallback to clamscan"
+            )
 
         # Prefer clamdscan binary when daemon is present
         clamdscan_path = shutil.which("clamdscan") or "/usr/bin/clamdscan"
@@ -425,6 +470,7 @@ async def real_virus_scanner(test_config):
         )
 
     return scanner
+
 
 @pytest.fixture
 def api_base_url():

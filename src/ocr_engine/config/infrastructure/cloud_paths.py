@@ -2,12 +2,14 @@
 """
 Cloud-agnostic path management service
 """
-from typing import Optional, Union
-from pathlib import Path
-from urllib.parse import urlparse
 import os
-from ocr_engine.config.factory import get_config, CloudProvider
+from pathlib import Path
+from typing import Optional, Union
+from urllib.parse import urlparse
+
+from ocr_engine.config.factory import CloudProvider, get_config
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
+
 
 class CloudPathService:
     """
@@ -22,7 +24,7 @@ class CloudPathService:
         self.base_path = self.storage_config.base_path
 
         # Template paths for different file types
-        #@todo find out how this would work
+        # @todo find out how this would work
         self.path_templates = {
             "raw_documents": "documents/raw/{uuid}/{filename}",
             "processed_documents": "documents/processed/{document_id}/{filename}",
@@ -30,7 +32,7 @@ class CloudPathService:
             "models": "models/{model_name}/{version}/{filename}",
             "training_data": "training/{dataset_name}/{filename}",
             "ocr_results": "ocr/results/{document_id}/{filename}",
-            "exports": "exports/{user_id}/{timestamp}/{filename}"
+            "exports": "exports/{user_id}/{timestamp}/{filename}",
         }
 
     def generate_path(self, path_type: str, **kwargs) -> str:
@@ -38,7 +40,9 @@ class CloudPathService:
         Generate cloud storage path based on template
         """
         if path_type not in self.path_templates:
-            raise ValueError(f"Unknown path type: {path_type}. Available: {list(self.path_templates.keys())}")
+            raise ValueError(
+                f"Unknown path type: {path_type}. Available: {list(self.path_templates.keys())}"
+            )
 
         template = self.path_templates[path_type]
 
@@ -73,9 +77,9 @@ class CloudPathService:
             raise RuntimeError("Storage client not initialized")
 
         return storage_client.generate_presigned_url(
-            'get_object',
-            Params={'Bucket': self.bucket, 'Key': object_key},
-            ExpiresIn=expiry
+            "get_object",
+            Params={"Bucket": self.bucket, "Key": object_key},
+            ExpiresIn=expiry,
         )
 
     def parse_s3_uri(self, s3_uri: str) -> tuple[str, str]:
@@ -84,11 +88,11 @@ class CloudPathService:
         s3://bucket-name/path/to/file -> ('bucket-name', 'path/to/file')
         """
         parsed = urlparse(s3_uri)
-        if parsed.scheme != 's3':
+        if parsed.scheme != "s3":
             raise ValueError(f"Not an S3 URI: {s3_uri}")
 
         bucket = parsed.netloc
-        key = parsed.path.lstrip('/')
+        key = parsed.path.lstrip("/")
         return bucket, key
 
     def get_local_cache_path(self, cloud_path: str) -> Path:
@@ -102,6 +106,7 @@ class CloudPathService:
 
         # Create deterministic local path
         import hashlib
+
         path_hash = hashlib.md5(cloud_path.encode()).hexdigest()
         return cache_root / path_hash
 
@@ -110,7 +115,7 @@ class CloudPathService:
         if path is None:
             return False
         parsed = urlparse(str(path))
-        return parsed.scheme in ['s3', 'gs', 'az', 'minio']
+        return parsed.scheme in ["s3", "gs", "az", "minio"]
 
     def get_path_for_environment(self, path_type: str, **kwargs) -> str:
         """
@@ -118,7 +123,10 @@ class CloudPathService:
         - Development: local paths
         - Production: cloud paths
         """
-        if self.config.environment == "development" and self.storage_config.provider == CloudProvider.LOCAL:
+        if (
+            self.config.environment == "development"
+            and self.storage_config.provider == CloudProvider.LOCAL
+        ):
             # Use local paths in development
             local_base = Path("/app/data")
             local_path = local_base / self.generate_path(path_type, **kwargs)

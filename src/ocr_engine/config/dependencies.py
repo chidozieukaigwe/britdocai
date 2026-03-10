@@ -1,24 +1,23 @@
 import logging
+from typing import Optional
+
 from fastapi import HTTPException, status
 
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
 from ocr_engine.ocr.ocr_engine import TesseractOCREngine
-from orchestrator.pipeline_orchestrator import PipelineOrchestrator
-
-from services.database import DatabaseService
-from services.cache import CacheService
-from services.storage import StorageService
-
+from ocr_engine.pdf_processor.services.pdf_processing_service import \
+    PDFProcessingService
 from ocr_engine.utils.virus_scanner import FileVirusScanner
-from ocr_engine.pdf_processor.services.pdf_processing_service import PDFProcessingService
-
-from typing import Optional
-
+from orchestrator.pipeline_orchestrator import PipelineOrchestrator
+from services.cache import CacheService
+from services.database import DatabaseService
+from services.storage import StorageService
 
 logger = logging.getLogger("config.dependencies")
 
 # Module-level cache for expensive-to-create service singletons
 _database_service_singleton: Optional[DatabaseService] = None
+
 
 # Dependency for infrastructure health
 def get_infrastructure_health():
@@ -26,8 +25,9 @@ def get_infrastructure_health():
     if not infrastructure_registry.is_initialized():
         raise HTTPException(
             status_code=503,
-            detail="Infrastructure not initialized. Service unavailable."
+            detail="Infrastructure not initialized. Service unavailable.",
         )
+
 
 # Dependency factories for business services
 def get_database_service() -> DatabaseService:
@@ -53,9 +53,9 @@ def get_database_service() -> DatabaseService:
         logger.error(f"DatabaseService creation failed: {e}", exc_info=True)
 
         raise HTTPException(
-            status_code=503,
-            detail="Database service temporarily unavailable"
+            status_code=503, detail="Database service temporarily unavailable"
         )
+
 
 async def get_cache_service() -> CacheService:
     """Create CacheService instance - business logic only"""
@@ -69,8 +69,9 @@ async def get_cache_service() -> CacheService:
         logger.error(f"CacheService creation failed: {e}")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Cache service temporarily unavailable"
+            detail="Cache service temporarily unavailable",
         )
+
 
 def get_storage_service() -> StorageService:
     """Create StorageService instance - business logic only"""
@@ -80,13 +81,18 @@ def get_storage_service() -> StorageService:
         return StorageService()
     except RuntimeError as e:
         logger.error(f"StorageService creation failed: {e}")
-        raise HTTPException(status_code=503, detail="Storage service temporarily unavailable")
+        raise HTTPException(
+            status_code=503, detail="Storage service temporarily unavailable"
+        )
+
 
 def get_ocr_engine():
     return TesseractOCREngine()
 
+
 def get_pdf_processing_service() -> PDFProcessingService:
     return PDFProcessingService()
+
 
 async def get_pipeline_orchestrator() -> PipelineOrchestrator:
     """
@@ -102,6 +108,7 @@ async def get_pipeline_orchestrator() -> PipelineOrchestrator:
     except Exception as e:
         logger.error(f"Failed to create PipelineOrchestrator: {e}")
         raise
+
 
 def get_file_virus_scanner() -> FileVirusScanner:
     try:

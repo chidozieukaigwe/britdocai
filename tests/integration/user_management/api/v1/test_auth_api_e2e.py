@@ -3,13 +3,13 @@
 Integration tests for Authentication API with real services.
 These tests require MongoDB, Redis, and other services to be running.
 """
+import json
 import os
+import time
+from datetime import datetime, timedelta
 
 import pytest
-import time
 import requests
-from datetime import datetime, timedelta
-import json
 
 # Mark all tests in this file as integration tests
 pytestmark = pytest.mark.integration
@@ -17,19 +17,20 @@ pytestmark = pytest.mark.integration
 # In test_auth_api_e2e.py:
 import os
 
+
 # Detect if running inside Docker
 def get_base_url():
     # Check if we're inside a Docker container
-    if os.path.exists('/.dockerenv') or os.getenv('DOCKER_CONTAINER'):
+    if os.path.exists("/.dockerenv") or os.getenv("DOCKER_CONTAINER"):
         return "http://test-api:8000/api/auth"
     else:
         return os.getenv("API_URL", "http://localhost:8001/api/auth")
+
 
 class TestAuthAPIIntegration:
     """Integration tests for Authentication API endpoints"""
 
     BASE_URL = get_base_url()
-
 
     @pytest.fixture
     def cleanup_user(self):
@@ -54,13 +55,11 @@ class TestAuthAPIIntegration:
             "password": "IntegrationTest123!",
             "full_name": "Integration Test User",
             "company": "Test Company",
-            "role": "end_user"
+            "role": "end_user",
         }
 
         response = requests.post(
-            f"{self.BASE_URL}/register",
-            json=register_data,
-            timeout=10
+            f"{self.BASE_URL}/register", json=register_data, timeout=10
         )
 
         assert response.status_code == 201, f"Registration failed: {response.text}"
@@ -93,13 +92,11 @@ class TestAuthAPIIntegration:
             "email": test_email,
             "password": "AuthFlowTest123!",
             "full_name": "Auth Flow Test",
-            "role": "end_user"
+            "role": "end_user",
         }
 
         register_response = requests.post(
-            f"{self.BASE_URL}/register",
-            json=register_data,
-            timeout=10
+            f"{self.BASE_URL}/register", json=register_data, timeout=10
         )
 
         assert register_response.status_code == 201
@@ -108,11 +105,8 @@ class TestAuthAPIIntegration:
         # Step 2: Login
         login_response = requests.post(
             f"{self.BASE_URL}/login",
-            json={
-                "email": test_email,
-                "password": "AuthFlowTest123!"
-            },
-            timeout=10
+            json={"email": test_email, "password": "AuthFlowTest123!"},
+            timeout=10,
         )
 
         # Note: Login might fail if email verification is required
@@ -127,9 +121,7 @@ class TestAuthAPIIntegration:
             # Step 3: Get profile with access token
             headers = {"Authorization": f"Bearer {access_token}"}
             profile_response = requests.get(
-                f"{self.BASE_URL}/me",
-                headers=headers,
-                timeout=10
+                f"{self.BASE_URL}/me", headers=headers, timeout=10
             )
 
             assert profile_response.status_code == 200
@@ -138,18 +130,14 @@ class TestAuthAPIIntegration:
 
             # Step 4: Logout
             logout_response = requests.post(
-                f"{self.BASE_URL}/logout",
-                headers=headers,
-                timeout=10
+                f"{self.BASE_URL}/logout", headers=headers, timeout=10
             )
 
             assert logout_response.status_code == 200
 
             # Step 5: Verify token is invalidated by trying to use it again
             invalid_profile_response = requests.get(
-                f"{self.BASE_URL}/me",
-                headers=headers,
-                timeout=10
+                f"{self.BASE_URL}/me", headers=headers, timeout=10
             )
 
             # This should fail (401 or 403)
@@ -158,7 +146,9 @@ class TestAuthAPIIntegration:
             print(f"✓ Complete auth flow tested for: {test_email}")
         else:
             # If login fails due to email verification, log and continue
-            print(f"Note: Login failed for {test_email} (likely due to unverified email)")
+            print(
+                f"Note: Login failed for {test_email} (likely due to unverified email)"
+            )
 
     @pytest.mark.integration
     @pytest.mark.docker
@@ -172,16 +162,14 @@ class TestAuthAPIIntegration:
             "email": test_email,
             "password": "OriginalPass123!",
             "full_name": "Reset Test User",
-            "role": "end_user"
+            "role": "end_user",
         }
 
         requests.post(f"{self.BASE_URL}/register", json=register_data, timeout=10)
 
         # Request password reset
         reset_request = requests.post(
-            f"{self.BASE_URL}/forgot-password",
-            json={"email": test_email},
-            timeout=10
+            f"{self.BASE_URL}/forgot-password", json={"email": test_email}, timeout=10
         )
 
         # Should always return 200 (for security, even if email doesn't exist)
@@ -206,7 +194,7 @@ class TestAuthAPIIntegration:
             "email": test_email,
             "password": "RefreshTest123!",
             "full_name": "Refresh Test",
-            "role": "end_user"
+            "role": "end_user",
         }
 
         requests.post(f"{self.BASE_URL}/register", json=register_data, timeout=10)
@@ -215,7 +203,7 @@ class TestAuthAPIIntegration:
         login_response = requests.post(
             f"{self.BASE_URL}/login",
             json={"email": test_email, "password": "RefreshTest123!"},
-            timeout=10
+            timeout=10,
         )
 
         if login_response.status_code == 200:
@@ -226,7 +214,7 @@ class TestAuthAPIIntegration:
             refresh_response = requests.post(
                 f"{self.BASE_URL}/refresh",
                 json={"refresh_token": refresh_token},
-                timeout=10
+                timeout=10,
             )
 
             # This might fail if email verification is required
@@ -250,7 +238,7 @@ class TestAuthAPIIntegration:
             "email": test_email,
             "password": "ConcurrentTest123!",
             "full_name": "Concurrent Test",
-            "role": "end_user"
+            "role": "end_user",
         }
 
         requests.post(f"{self.BASE_URL}/register", json=register_data, timeout=10)
@@ -262,13 +250,15 @@ class TestAuthAPIIntegration:
             return requests.post(
                 f"{self.BASE_URL}/login",
                 json={"email": test_email, "password": "ConcurrentTest123!"},
-                timeout=5
+                timeout=5,
             )
 
         # Run 3 concurrent login attempts
         with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
             futures = [executor.submit(attempt_login) for _ in range(3)]
-            results = [future.result() for future in concurrent.futures.as_completed(futures)]
+            results = [
+                future.result() for future in concurrent.futures.as_completed(futures)
+            ]
 
         # Check results
         success_count = sum(1 for r in results if r.status_code == 200)
@@ -287,7 +277,7 @@ class TestAuthAPIIntegration:
             response = requests.post(
                 f"{self.BASE_URL}/login",
                 json={"email": test_email, "password": f"wrong{i}"},
-                timeout=5
+                timeout=5,
             )
             responses.append(response)
             time.sleep(0.1)  # Small delay between requests
@@ -309,7 +299,7 @@ class TestAuthAPIIntegration:
             "/health",
             "/ready",
             "/live",
-            "/api/auth/health"  # If you have auth-specific health endpoint
+            "/api/auth/health",  # If you have auth-specific health endpoint
         ]
 
         base_url = get_base_url()
@@ -341,11 +331,7 @@ class TestAuthAPISecurity:
         ]
 
         for attempt in sql_injection_attempts:
-            response = requests.post(
-                f"{self.BASE_URL}/login",
-                json=attempt,
-                timeout=5
-            )
+            response = requests.post(f"{self.BASE_URL}/login", json=attempt, timeout=5)
 
             # Should not crash and should return proper error
             assert response.status_code in [401, 422, 400]
@@ -370,13 +356,11 @@ class TestAuthAPISecurity:
                 "email": test_email,
                 "password": "XssTest123!",
                 "full_name": payload,  # Try XSS in name field
-                "role": "end_user"
+                "role": "end_user",
             }
 
             response = requests.post(
-                f"{self.BASE_URL}/register",
-                json=register_data,
-                timeout=5
+                f"{self.BASE_URL}/register", json=register_data, timeout=5
             )
 
             # Should accept or reject with validation error, not crash
@@ -403,13 +387,11 @@ class TestAuthAPISecurity:
                 "email": test_email,
                 "password": password,
                 "full_name": "Weak Password Test",
-                "role": "end_user"
+                "role": "end_user",
             }
 
             response = requests.post(
-                f"{self.BASE_URL}/register",
-                json=register_data,
-                timeout=5
+                f"{self.BASE_URL}/register", json=register_data, timeout=5
             )
 
             # Weak passwords should be rejected

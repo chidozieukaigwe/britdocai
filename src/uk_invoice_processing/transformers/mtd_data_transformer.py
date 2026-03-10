@@ -1,11 +1,11 @@
 """
 Transformer for Making Tax Digital (MTD) compatible output.
 """
+import logging
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Dict, List, Any, Optional
-import logging
+from typing import Any, Dict, List, Optional
 
 from uk_invoice_processing.models.models import UKInvoiceData
 
@@ -38,7 +38,7 @@ class MTDDataTransformer:
             "totalAcquisitionsExVAT": self._calculate_box_9(invoice_data),
             "finalised": True,
             "source": "ocr_pipeline",
-            "submissionTimestamp": datetime.now().isoformat()
+            "submissionTimestamp": datetime.now().isoformat(),
         }
 
         # Add invoice-level data if available
@@ -47,9 +47,11 @@ class MTDDataTransformer:
 
         # Add validation data
         mtd_data["validation"] = {
-            "hmrcCompliant": invoice_data.hmrc_compliance.passed if invoice_data.hmrc_compliance else False,
+            "hmrcCompliant": invoice_data.hmrc_compliance.passed
+            if invoice_data.hmrc_compliance
+            else False,
             "vatNumberValid": invoice_data.vat_number_validated,
-            "dataCompleteness": invoice_data.data_completeness_score
+            "dataCompleteness": invoice_data.data_completeness_score,
         }
 
         return mtd_data
@@ -117,23 +119,23 @@ class MTDDataTransformer:
 
         for item in line_items:
             mtd_item = {
-                "itemNumber": getattr(item, 'line_number', 0),
-                "description": getattr(item, 'description', ''),
-                "quantity": float(getattr(item, 'quantity', Decimal('0'))),
-                "unitPrice": float(getattr(item, 'unit_price', Decimal('0'))),
-                "netAmount": float(getattr(item, 'net_amount', Decimal('0'))),
-                "vatAmount": float(getattr(item, 'vat_amount', Decimal('0'))),
-                "lineTotal": float(getattr(item, 'line_total', Decimal('0')))
+                "itemNumber": getattr(item, "line_number", 0),
+                "description": getattr(item, "description", ""),
+                "quantity": float(getattr(item, "quantity", Decimal("0"))),
+                "unitPrice": float(getattr(item, "unit_price", Decimal("0"))),
+                "netAmount": float(getattr(item, "net_amount", Decimal("0"))),
+                "vatAmount": float(getattr(item, "vat_amount", Decimal("0"))),
+                "lineTotal": float(getattr(item, "line_total", Decimal("0"))),
             }
 
             # Add VAT rate if available
-            if hasattr(item, 'vat_rate') and item.vat_rate:
+            if hasattr(item, "vat_rate") and item.vat_rate:
                 vat_rate = item.vat_rate
                 mtd_item["vatRate"] = {
-                    "rateType": getattr(vat_rate, 'rate_type', '').value if hasattr(getattr(vat_rate, 'rate_type', ''),
-                                                                                    'value') else str(
-                        getattr(vat_rate, 'rate_type', '')),
-                    "percentage": float(getattr(vat_rate, 'percentage', Decimal('0')))
+                    "rateType": getattr(vat_rate, "rate_type", "").value
+                    if hasattr(getattr(vat_rate, "rate_type", ""), "value")
+                    else str(getattr(vat_rate, "rate_type", "")),
+                    "percentage": float(getattr(vat_rate, "percentage", Decimal("0"))),
                 }
 
             mtd_items.append(mtd_item)
@@ -157,19 +159,21 @@ class MTDDataTransformer:
             "metadata": {
                 "invoiceCount": len(invoices),
                 "processingMethod": "ocr_pipeline",
-                "softwareVersion": "1.0.0"
-            }
+                "softwareVersion": "1.0.0",
+            },
         }
 
         return submission
 
-    def _calculate_submission_totals(self, invoices: List[UKInvoiceData]) -> Dict[str, float]:
+    def _calculate_submission_totals(
+        self, invoices: List[UKInvoiceData]
+    ) -> Dict[str, float]:
         """Calculate totals for submission."""
         totals = {
             "totalNetAmount": 0.0,
             "totalVatAmount": 0.0,
             "totalAmount": 0.0,
-            "invoiceCount": len(invoices)
+            "invoiceCount": len(invoices),
         }
 
         for invoice in invoices:

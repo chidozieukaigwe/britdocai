@@ -3,16 +3,17 @@ Complete UK VAT invoice data model for IDP OCR MVP.
 HMRC compliant with MTD compatibility.
 """
 import dataclasses
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import List, Optional, Dict, Any, Literal
 from enum import Enum
-import re
+from typing import Any, Dict, List, Literal, Optional
 
 
 class VATRateType(Enum):
     """UK VAT rate types as per HMRC."""
+
     STANDARD = "STANDARD"  # 20%
     REDUCED = "REDUCED"  # 5%
     ZERO = "ZERO"  # 0%
@@ -24,6 +25,7 @@ class VATRateType(Enum):
 @dataclass
 class VATRate:
     """UK VAT rate information with validation."""
+
     rate_type: VATRateType
     percentage: Decimal  # e.g., 20.0, 5.0, 0.0
     description: str
@@ -31,23 +33,26 @@ class VATRate:
     def __post_init__(self):
         """Validate VAT rate percentage."""
         valid_percentages = {
-            VATRateType.STANDARD: Decimal('20.0'),
-            VATRateType.REDUCED: Decimal('5.0'),
-            VATRateType.ZERO: Decimal('0.0'),
-            VATRateType.EXEMPT: Decimal('0.0'),
-            VATRateType.OUT_OF_SCOPE: Decimal('0.0'),
-            VATRateType.REVERSE_CHARGE: Decimal('0.0')
+            VATRateType.STANDARD: Decimal("20.0"),
+            VATRateType.REDUCED: Decimal("5.0"),
+            VATRateType.ZERO: Decimal("0.0"),
+            VATRateType.EXEMPT: Decimal("0.0"),
+            VATRateType.OUT_OF_SCOPE: Decimal("0.0"),
+            VATRateType.REVERSE_CHARGE: Decimal("0.0"),
         }
 
         if self.rate_type in valid_percentages:
             expected = valid_percentages[self.rate_type]
             if self.percentage != expected:
-                raise ValueError(f"VAT rate {self.rate_type.value} must be {expected}%, got {self.percentage}%")
+                raise ValueError(
+                    f"VAT rate {self.rate_type.value} must be {expected}%, got {self.percentage}%"
+                )
 
 
 @dataclass
 class UKAddress:
     """Parsed UK address with postcode validation."""
+
     building_name: Optional[str] = None
     building_number: Optional[str] = None
     street: Optional[str] = None
@@ -66,7 +71,11 @@ class UKAddress:
             self.postcode = self._clean_postcode(self.postcode)
             self.postcode_valid = self._validate_postcode_format(self.postcode)
             if self.postcode_valid:
-                self.postcode_area = self.postcode.split(' ')[0] if ' ' in self.postcode else self.postcode[:2]
+                self.postcode_area = (
+                    self.postcode.split(" ")[0]
+                    if " " in self.postcode
+                    else self.postcode[:2]
+                )
 
     @staticmethod
     def _clean_postcode(postcode: str) -> str:
@@ -78,7 +87,7 @@ class UKAddress:
         postcode = postcode.strip().upper()
 
         # Insert space if missing in correct position
-        if len(postcode) > 3 and ' ' not in postcode:
+        if len(postcode) > 3 and " " not in postcode:
             # Format: A9 9AA, A99 9AA, AA9 9AA, AA99 9AA, A9A 9AA, AA9A 9AA
             inward_code_start = -3  # Last 3 characters are inward code
             if postcode[-4].isdigit():  # Handle A9A 9AA format
@@ -95,7 +104,7 @@ class UKAddress:
             return False
 
         # Remove spaces for validation
-        clean_postcode = postcode.replace(' ', '').upper()
+        clean_postcode = postcode.replace(" ", "").upper()
 
         # Check length
         if len(clean_postcode) < 5 or len(clean_postcode) > 7:
@@ -103,10 +112,10 @@ class UKAddress:
 
         # Official UK postcode format
         patterns = [
-            r'^[A-Z]{1,2}[0-9][A-Z0-9]?[0-9][A-Z]{2}$',  # Standard
-            r'^GIR0AA$',  # Girobank
-            r'^BF1[A-Z]{2}$',  # British Forces
-            r'^BFPO[0-9]{1,4}$'  # British Forces Post Office
+            r"^[A-Z]{1,2}[0-9][A-Z0-9]?[0-9][A-Z]{2}$",  # Standard
+            r"^GIR0AA$",  # Girobank
+            r"^BF1[A-Z]{2}$",  # British Forces
+            r"^BFPO[0-9]{1,4}$",  # British Forces Post Office
         ]
 
         return any(re.match(pattern, clean_postcode) for pattern in patterns)
@@ -138,6 +147,7 @@ class UKAddress:
 @dataclass
 class ContactInfo:
     """Contact information for business entities."""
+
     email: Optional[str] = None
     phone: Optional[str] = None
     website: Optional[str] = None
@@ -146,7 +156,7 @@ class ContactInfo:
         """Validate email format."""
         if not self.email:
             return False
-        pattern = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
+        pattern = r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$"
         return bool(re.match(pattern, self.email))
 
     def validate_phone(self) -> bool:
@@ -155,23 +165,23 @@ class ContactInfo:
             return False
 
         # Remove all non-digit characters except leading +
-        clean_phone = re.sub(r'[^\d\+]', '', self.phone)
+        clean_phone = re.sub(r"[^\d\+]", "", self.phone)
 
         # Remove leading zeros after country code (common in UK formatting)
-        clean_phone = re.sub(r'^\+440', '+44', clean_phone)
+        clean_phone = re.sub(r"^\+440", "+44", clean_phone)
 
         # UK phone patterns
         patterns = [
-            r'^\+44\d{10}$',  # International format: +44 followed by 10 digits
-            r'^0\d{10}$',  # National format: 0 followed by 10 digits
-            r'^0\d{9}$',  # Some numbers are 10 digits including 0
-            r'^\+44\d{9}$',  # International format for shorter numbers
-            r'^0\d{8}$',  # 9-digit numbers including 0
-            r'^\+44\d{8}$',  # International 8-digit
-            r'^0800\d{6,7}$',  # Freephone numbers
-            r'^0845\d{6,7}$',  # Local rate numbers
-            r'^0870\d{6,7}$',  # National rate numbers
-            r'^09\d{8,9}$',  # Premium rate numbers
+            r"^\+44\d{10}$",  # International format: +44 followed by 10 digits
+            r"^0\d{10}$",  # National format: 0 followed by 10 digits
+            r"^0\d{9}$",  # Some numbers are 10 digits including 0
+            r"^\+44\d{9}$",  # International format for shorter numbers
+            r"^0\d{8}$",  # 9-digit numbers including 0
+            r"^\+44\d{8}$",  # International 8-digit
+            r"^0800\d{6,7}$",  # Freephone numbers
+            r"^0845\d{6,7}$",  # Local rate numbers
+            r"^0870\d{6,7}$",  # National rate numbers
+            r"^09\d{8,9}$",  # Premium rate numbers
         ]
 
         return any(re.match(pattern, clean_phone) for pattern in patterns)
@@ -180,6 +190,7 @@ class ContactInfo:
 @dataclass
 class UKBusinessEntity:
     """UK business entity with Companies House compatibility."""
+
     name: Optional[str] = None
     trading_name: Optional[str] = None
     company_number: Optional[str] = None  # Companies House number
@@ -203,10 +214,10 @@ class UKBusinessEntity:
             return ""
 
         # Remove spaces, convert to uppercase
-        vat_number = vat_number.replace(' ', '').upper()
+        vat_number = vat_number.replace(" ", "").upper()
 
         # Ensure starts with GB
-        if not vat_number.startswith('GB'):
+        if not vat_number.startswith("GB"):
             vat_number = f"GB{vat_number}"
 
         return vat_number
@@ -218,11 +229,13 @@ class UKBusinessEntity:
             return ""
 
         # Remove spaces and common prefixes
-        company_number = re.sub(r'[\s\-]', '', company_number.upper())
-        company_number = re.sub(r'^(CRN|COMPANYNO|COMPANYNUMBER|NO)', '', company_number)
+        company_number = re.sub(r"[\s\-]", "", company_number.upper())
+        company_number = re.sub(
+            r"^(CRN|COMPANYNO|COMPANYNUMBER|NO)", "", company_number
+        )
 
         # Should be 8 digits (or 2 letters + 6 digits for older companies)
-        if re.match(r'^(\d{8}|[A-Z]{2}\d{6})$', company_number):
+        if re.match(r"^(\d{8}|[A-Z]{2}\d{6})$", company_number):
             return company_number
 
         return company_number
@@ -233,13 +246,14 @@ class UKBusinessEntity:
             return False
 
         # Basic format validation
-        pattern = r'^GB\d{9}$|^GB\d{12}$|^GBGD\d{3}$|^GBHA\d{3}$'
+        pattern = r"^GB\d{9}$|^GB\d{12}$|^GBGD\d{3}$|^GBHA\d{3}$"
         return bool(re.match(pattern, self.vat_number))
 
 
 @dataclass
 class InvoiceLineItem:
     """Individual invoice line item with VAT analysis."""
+
     line_number: int
     description: str
     quantity: Decimal
@@ -255,21 +269,28 @@ class InvoiceLineItem:
         """Validate line item calculations."""
         # Verify calculations match
         calculated_net = self.quantity * self.unit_price
-        if abs(calculated_net - self.net_amount) > Decimal('0.01'):
-            raise ValueError(f"Net amount mismatch: {calculated_net} != {self.net_amount}")
+        if abs(calculated_net - self.net_amount) > Decimal("0.01"):
+            raise ValueError(
+                f"Net amount mismatch: {calculated_net} != {self.net_amount}"
+            )
 
-        calculated_vat = self.net_amount * (self.vat_rate.percentage / Decimal('100'))
-        if abs(calculated_vat - self.vat_amount) > Decimal('0.01'):
-            raise ValueError(f"VAT amount mismatch: {calculated_vat} != {self.vat_amount}")
+        calculated_vat = self.net_amount * (self.vat_rate.percentage / Decimal("100"))
+        if abs(calculated_vat - self.vat_amount) > Decimal("0.01"):
+            raise ValueError(
+                f"VAT amount mismatch: {calculated_vat} != {self.vat_amount}"
+            )
 
         calculated_total = self.net_amount + self.vat_amount
-        if abs(calculated_total - self.line_total) > Decimal('0.01'):
-            raise ValueError(f"Line total mismatch: {calculated_total} != {self.line_total}")
+        if abs(calculated_total - self.line_total) > Decimal("0.01"):
+            raise ValueError(
+                f"Line total mismatch: {calculated_total} != {self.line_total}"
+            )
 
 
 @dataclass
 class HMRCComplianceResult:
     """HMRC VAT Notice 700/12 compliance results."""
+
     passed: bool
     missing_required_fields: List[str]
     validation_errors: List[Dict[str, Any]]
@@ -281,28 +302,30 @@ class HMRCComplianceResult:
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
         return {
-            'passed': self.passed,
-            'missing_required_fields': self.missing_required_fields,
-            'validation_errors': self.validation_errors,
-            'warnings': self.warnings,
-            'tax_point_valid': self.tax_point_valid,
-            'vat_number_valid': self.vat_number_valid,
-            'currency_valid': self.currency_valid,
-            'overall_score': self._calculate_score()
+            "passed": self.passed,
+            "missing_required_fields": self.missing_required_fields,
+            "validation_errors": self.validation_errors,
+            "warnings": self.warnings,
+            "tax_point_valid": self.tax_point_valid,
+            "vat_number_valid": self.vat_number_valid,
+            "currency_valid": self.currency_valid,
+            "overall_score": self._calculate_score(),
         }
 
     def _calculate_score(self) -> float:
         """Calculate compliance score (0-100)."""
         total_checks = 7
-        passed_checks = sum([
-            self.passed,
-            self.tax_point_valid,
-            self.vat_number_valid,
-            self.currency_valid,
-            len(self.missing_required_fields) == 0,
-            len(self.validation_errors) == 0,
-            len(self.warnings) < 3  # Allow some warnings
-        ])
+        passed_checks = sum(
+            [
+                self.passed,
+                self.tax_point_valid,
+                self.vat_number_valid,
+                self.currency_valid,
+                len(self.missing_required_fields) == 0,
+                len(self.validation_errors) == 0,
+                len(self.warnings) < 3,  # Allow some warnings
+            ]
+        )
 
         return (passed_checks / total_checks) * 100
 
@@ -353,15 +376,17 @@ class UKInvoiceData:
     page_count: int = 1
 
     # Validation Results
-    hmrc_compliance: HMRCComplianceResult = field(default_factory=lambda: HMRCComplianceResult(
-        passed=False,
-        missing_required_fields=[],
-        validation_errors=[],
-        warnings=[],
-        tax_point_valid=False,
-        vat_number_valid=False,
-        currency_valid=False
-    ))
+    hmrc_compliance: HMRCComplianceResult = field(
+        default_factory=lambda: HMRCComplianceResult(
+            passed=False,
+            missing_required_fields=[],
+            validation_errors=[],
+            warnings=[],
+            tax_point_valid=False,
+            vat_number_valid=False,
+            currency_valid=False,
+        )
+    )
 
     # MTD Compatibility
     mtd_compatible_data: Dict[str, Any] = field(default_factory=dict)
@@ -401,7 +426,10 @@ class UKInvoiceData:
         if not self.vat_rates_present and self.line_items:
             unique_rates = {}
             for item in self.line_items:
-                rate_key = (item.vat_rate.rate_type.value, float(item.vat_rate.percentage))
+                rate_key = (
+                    item.vat_rate.rate_type.value,
+                    float(item.vat_rate.percentage),
+                )
                 if rate_key not in unique_rates:
                     unique_rates[rate_key] = item.vat_rate
             self.vat_rates_present = list(unique_rates.values())
@@ -412,16 +440,19 @@ class UKInvoiceData:
             self.invoice_number,
             self.invoice_date,
             self.supplier.name if self.supplier else None,
-            self.supplier.address.to_string() if self.supplier and self.supplier.address else None,
+            self.supplier.address.to_string()
+            if self.supplier and self.supplier.address
+            else None,
             self.customer.name if self.customer else None,
             self.total_amount,
             self.vat_amount,
-            self.net_amount
+            self.net_amount,
         ]
 
         # Count fields that are not None AND not empty string
-        filled_fields = sum(1 for field in required_fields
-                            if field is not None and field != "")
+        filled_fields = sum(
+            1 for field in required_fields if field is not None and field != ""
+        )
 
         self.data_completeness_score = (filled_fields / len(required_fields)) * 100
 
@@ -430,26 +461,38 @@ class UKInvoiceData:
         return {
             "invoice": {
                 "invoiceNumber": self.invoice_number,
-                "invoiceDate": self.invoice_date.isoformat() if self.invoice_date else None,
-                "taxPointDate": self.tax_point_date.isoformat() if self.tax_point_date else None,
+                "invoiceDate": self.invoice_date.isoformat()
+                if self.invoice_date
+                else None,
+                "taxPointDate": self.tax_point_date.isoformat()
+                if self.tax_point_date
+                else None,
                 "currency": self.currency,
-                "invoiceType": "vat_invoice" if self.is_vat_invoice else "invoice"
+                "invoiceType": "vat_invoice" if self.is_vat_invoice else "invoice",
             },
             "supplier": {
                 "name": self.supplier.name,
                 "tradingName": self.supplier.trading_name,
                 "companyNumber": self.supplier.company_number,
                 "vatNumber": self.supplier.vat_number,
-                "address": self.supplier.address.to_dict() if hasattr(self.supplier.address, 'to_dict') else {},
-                "contact": self.supplier.contact.to_dict() if hasattr(self.supplier.contact, 'to_dict') else {}
+                "address": self.supplier.address.to_dict()
+                if hasattr(self.supplier.address, "to_dict")
+                else {},
+                "contact": self.supplier.contact.to_dict()
+                if hasattr(self.supplier.contact, "to_dict")
+                else {},
             },
             "customer": {
                 "name": self.customer.name,
                 "tradingName": self.customer.trading_name,
                 "companyNumber": self.customer.company_number,
                 "vatNumber": self.customer.vat_number,
-                "address": self.customer.address.to_dict() if hasattr(self.customer.address, 'to_dict') else {},
-                "contact": self.customer.contact.to_dict() if hasattr(self.customer.contact, 'to_dict') else {}
+                "address": self.customer.address.to_dict()
+                if hasattr(self.customer.address, "to_dict")
+                else {},
+                "contact": self.customer.contact.to_dict()
+                if hasattr(self.customer.contact, "to_dict")
+                else {},
             },
             "financials": {
                 "netAmount": float(self.net_amount) if self.net_amount else None,
@@ -457,7 +500,7 @@ class UKInvoiceData:
                 "totalAmount": float(self.total_amount) if self.total_amount else None,
                 "amountPaid": float(self.amount_paid) if self.amount_paid else None,
                 "amountDue": float(self.amount_due) if self.amount_due else None,
-                "currency": self.currency
+                "currency": self.currency,
             },
             "lineItems": [
                 {
@@ -469,29 +512,35 @@ class UKInvoiceData:
                     "vatRate": {
                         "rateType": item.vat_rate.rate_type.value,
                         "percentage": float(item.vat_rate.percentage),
-                        "description": item.vat_rate.description
+                        "description": item.vat_rate.description,
                     },
                     "vatAmount": float(item.vat_amount),
-                    "lineTotal": float(item.line_total)
+                    "lineTotal": float(item.line_total),
                 }
                 for item in self.line_items
             ],
-            "compliance": self.hmrc_compliance.to_dict() if self.hmrc_compliance else {},
+            "compliance": self.hmrc_compliance.to_dict()
+            if self.hmrc_compliance
+            else {},
             "metadata": {
                 "processingTimestamp": self.processing_timestamp.isoformat(),
                 "sourceFilename": self.source_filename,
                 "extractionConfidence": self.extraction_confidence,
                 "dataCompleteness": self.data_completeness_score,
-                "validationScore": self.validation_score
-            }
+                "validationScore": self.validation_score,
+            },
         }
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
         return {
             "invoice_number": self.invoice_number,
-            "invoice_date": self.invoice_date.isoformat() if self.invoice_date else None,
-            "tax_point_date": self.tax_point_date.isoformat() if self.tax_point_date else None,
+            "invoice_date": self.invoice_date.isoformat()
+            if self.invoice_date
+            else None,
+            "tax_point_date": self.tax_point_date.isoformat()
+            if self.tax_point_date
+            else None,
             "vat_number": self.vat_number,
             "vat_number_validated": self.vat_number_validated,
             "supplier": {
@@ -500,8 +549,8 @@ class UKInvoiceData:
                 "address": self.supplier.address.to_string(),
                 "contact": {
                     "email": self.supplier.contact.email,
-                    "phone": self.supplier.contact.phone
-                }
+                    "phone": self.supplier.contact.phone,
+                },
             },
             "customer": {
                 "name": self.customer.name,
@@ -509,28 +558,32 @@ class UKInvoiceData:
                 "address": self.customer.address.to_string(),
                 "contact": {
                     "email": self.customer.contact.email,
-                    "phone": self.customer.contact.phone
-                }
+                    "phone": self.customer.contact.phone,
+                },
             },
             "line_items": self.line_items,
             "amounts": {
                 "net": float(self.net_amount) if self.net_amount else None,
                 "vat": float(self.vat_amount) if self.vat_amount else None,
                 "total": float(self.total_amount) if self.total_amount else None,
-                "currency": self.currency
+                "currency": self.currency,
             },
             "line_item_count": len(self.line_items),
-            "hmrc_compliance": self.hmrc_compliance.to_dict() if self.hmrc_compliance else {},
+            "hmrc_compliance": self.hmrc_compliance.to_dict()
+            if self.hmrc_compliance
+            else {},
             "extraction_confidence": self.extraction_confidence,
-            "data_completeness": self.data_completeness_score
+            "data_completeness": self.data_completeness_score,
         }
 
 
 ####### Consolidated UK Invoice Model/Data Structure ######
 
+
 @dataclass
 class InvoiceProcessingMetadata:
     """Metadata about the processing job."""
+
     job_id: str
     user_id: str
     status: str  # success/partial/failed
@@ -540,12 +593,15 @@ class InvoiceProcessingMetadata:
     source_filename: Optional[str] = None
     page_count: int = 1
     processing_time_ms: Optional[float] = None
-    extraction_methods_used: List[str] = field(default_factory=lambda: ["pattern_matching"])
+    extraction_methods_used: List[str] = field(
+        default_factory=lambda: ["pattern_matching"]
+    )
 
 
 @dataclass
 class UKAddressEnhanced:
     """Enhanced UK address with parsing results."""
+
     raw: Optional[str] = None
     formatted: Optional[str] = None
     validated: bool = False
@@ -553,44 +609,47 @@ class UKAddressEnhanced:
     geocoded: Optional[Dict[str, Any]] = None
 
     @classmethod
-    def from_uk_address(cls, address: Optional[UKAddress]) -> 'UKAddressEnhanced':
+    def from_uk_address(cls, address: Optional[UKAddress]) -> "UKAddressEnhanced":
         """Convert from basic UKAddress to enhanced version."""
         if not address:
             return cls()
 
         components = {}
         if address.building_number:
-            components['building_number'] = address.building_number
+            components["building_number"] = address.building_number
         if address.building_name:
-            components['building_name'] = address.building_name
+            components["building_name"] = address.building_name
         if address.street:
-            components['street'] = address.street
+            components["street"] = address.street
         if address.locality:
-            components['locality'] = address.locality
+            components["locality"] = address.locality
         if address.town_city:
-            components['town_city'] = address.town_city
+            components["town_city"] = address.town_city
         if address.county:
-            components['county'] = address.county
+            components["county"] = address.county
         if address.postcode:
-            components['postcode'] = address.postcode
-            components['postcode_valid'] = address.postcode_valid
-            components['postcode_area'] = address.postcode_area
+            components["postcode"] = address.postcode
+            components["postcode_valid"] = address.postcode_valid
+            components["postcode_area"] = address.postcode_area
         if address.country:
-            components['country'] = address.country
+            components["country"] = address.country
 
-        formatted = address.to_string() if hasattr(address, 'to_string') else None
+        formatted = address.to_string() if hasattr(address, "to_string") else None
 
         return cls(
             raw=address.raw_address,
             formatted=formatted,
-            validated=address.postcode_valid if hasattr(address, 'postcode_valid') else False,
-            components=components
+            validated=address.postcode_valid
+            if hasattr(address, "postcode_valid")
+            else False,
+            components=components,
         )
 
 
 @dataclass
 class ContactInfoEnhanced:
     """Enhanced contact information."""
+
     email: Optional[str] = None
     phone: Optional[str] = None
     website: Optional[str] = None
@@ -598,7 +657,7 @@ class ContactInfoEnhanced:
     phone_valid: Optional[bool] = None
 
     @classmethod
-    def from_contact_info(cls, contact: Optional[ContactInfo]) -> 'ContactInfoEnhanced':
+    def from_contact_info(cls, contact: Optional[ContactInfo]) -> "ContactInfoEnhanced":
         """Convert from basic ContactInfo to enhanced version."""
         if not contact:
             return cls()
@@ -607,48 +666,66 @@ class ContactInfoEnhanced:
             email=contact.email,
             phone=contact.phone,
             website=contact.website,
-            email_valid=contact.validate_email() if hasattr(contact, 'validate_email') else None,
-            phone_valid=contact.validate_phone() if hasattr(contact, 'validate_phone') else None
+            email_valid=contact.validate_email()
+            if hasattr(contact, "validate_email")
+            else None,
+            phone_valid=contact.validate_phone()
+            if hasattr(contact, "validate_phone")
+            else None,
         )
 
 
 @dataclass
 class UKBusinessEntityEnhanced:
     """Enhanced UK business entity with verification data."""
+
     identification: Dict[str, Any] = field(default_factory=dict)
     address: UKAddressEnhanced = field(default_factory=UKAddressEnhanced)
     contact: ContactInfoEnhanced = field(default_factory=ContactInfoEnhanced)
     verification: Dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def from_uk_business_entity(cls, entity: Optional[UKBusinessEntity]) -> 'UKBusinessEntityEnhanced':
+    def from_uk_business_entity(
+        cls, entity: Optional[UKBusinessEntity]
+    ) -> "UKBusinessEntityEnhanced":
         """Convert from basic UKBusinessEntity to enhanced version."""
         if not entity:
             return cls()
 
         identification = {
-            'name': entity.name,
-            'trading_name': entity.trading_name,
-            'company_number': entity.company_number,
-            'vat_number': entity.vat_number,
-            'entity_type': entity.entity_type,
-            'vat_registered': entity.is_vat_registered() if hasattr(entity, 'is_vat_registered') else False
+            "name": entity.name,
+            "trading_name": entity.trading_name,
+            "company_number": entity.company_number,
+            "vat_number": entity.vat_number,
+            "entity_type": entity.entity_type,
+            "vat_registered": entity.is_vat_registered()
+            if hasattr(entity, "is_vat_registered")
+            else False,
         }
 
-        address = UKAddressEnhanced.from_uk_address(entity.address) if entity.address else UKAddressEnhanced()
-        contact = ContactInfoEnhanced.from_contact_info(entity.contact) if entity.contact else ContactInfoEnhanced()
+        address = (
+            UKAddressEnhanced.from_uk_address(entity.address)
+            if entity.address
+            else UKAddressEnhanced()
+        )
+        contact = (
+            ContactInfoEnhanced.from_contact_info(entity.contact)
+            if entity.contact
+            else ContactInfoEnhanced()
+        )
 
         return cls(
             identification=identification,
             address=address,
             contact=contact,
-            verification={}  # Will be populated by external services
+            verification={},  # Will be populated by external services
         )
 
 
 @dataclass
 class InvoiceLineItemEnhanced:
     """Enhanced invoice line item."""
+
     id: str
     position: int
     description: str
@@ -657,10 +734,14 @@ class InvoiceLineItemEnhanced:
     price: Dict[str, Any] = field(default_factory=dict)
     vat: Dict[str, Any] = field(default_factory=dict)
     totals: Dict[str, Any] = field(default_factory=dict)
-    extraction: Dict[str, Any] = field(default_factory=lambda: {"confidence": 0.0, "source": "unknown"})
+    extraction: Dict[str, Any] = field(
+        default_factory=lambda: {"confidence": 0.0, "source": "unknown"}
+    )
 
     @classmethod
-    def from_invoice_line_item(cls, item: InvoiceLineItem, position: int) -> 'InvoiceLineItemEnhanced':
+    def from_invoice_line_item(
+        cls, item: InvoiceLineItem, position: int
+    ) -> "InvoiceLineItemEnhanced":
         """Convert from basic InvoiceLineItem to enhanced version."""
         return cls(
             id=f"line_{position}",
@@ -669,34 +750,35 @@ class InvoiceLineItemEnhanced:
             parsed_description={
                 "raw": item.description,
                 "category": None,  # To be determined by ML/categorization
-                "keywords": []
+                "keywords": [],
             },
             quantity={
                 "value": float(item.quantity),
                 "unit": item.unit_of_measure or "each",
-                "unit_normalized": item.unit_of_measure or "unit"
+                "unit_normalized": item.unit_of_measure or "unit",
             },
             price={
                 "unit": float(item.unit_price),
                 "currency": "GBP",  # Assuming GBP for UK invoices
-                "per_unit": True
+                "per_unit": True,
             },
             vat={
                 "rate": float(item.vat_rate.percentage),
                 "amount": float(item.vat_amount),
-                "type": item.vat_rate.rate_type.value if hasattr(item.vat_rate.rate_type, 'value') else str(
-                    item.vat_rate.rate_type),
-                "description": item.vat_rate.description
+                "type": item.vat_rate.rate_type.value
+                if hasattr(item.vat_rate.rate_type, "value")
+                else str(item.vat_rate.rate_type),
+                "description": item.vat_rate.description,
             },
             totals={
                 "net": float(item.net_amount),
                 "vat": float(item.vat_amount),
-                "gross": float(item.line_total)
+                "gross": float(item.line_total),
             },
             extraction={
                 "confidence": 0.85,  # Default confidence
-                "source": "table_extraction"
-            }
+                "source": "table_extraction",
+            },
         )
 
 
@@ -717,17 +799,23 @@ class UKInvoiceDataEnhanced:
     original_data: Optional[UKInvoiceData] = None
 
     @classmethod
-    def from_uk_invoice_data(cls, invoice_data: UKInvoiceData) -> 'UKInvoiceDataEnhanced':
+    def from_uk_invoice_data(
+        cls, invoice_data: UKInvoiceData
+    ) -> "UKInvoiceDataEnhanced":
         """Convert from basic UKInvoiceData to enhanced consolidated version."""
 
         # Tier 1: Legal Requirements
         legal = {
             "identification": {
                 "invoice_number": invoice_data.invoice_number,
-                "invoice_date": invoice_data.invoice_date.isoformat() if invoice_data.invoice_date else None,
-                "tax_point_date": invoice_data.tax_point_date.isoformat() if invoice_data.tax_point_date else None,
+                "invoice_date": invoice_data.invoice_date.isoformat()
+                if invoice_data.invoice_date
+                else None,
+                "tax_point_date": invoice_data.tax_point_date.isoformat()
+                if invoice_data.tax_point_date
+                else None,
                 "order_number": invoice_data.order_number,
-                "reference": invoice_data.reference
+                "reference": invoice_data.reference,
             },
             "vat_information": {
                 "vat_number": invoice_data.vat_number,
@@ -736,27 +824,45 @@ class UKInvoiceDataEnhanced:
                 "vat_scheme": invoice_data.vat_scheme,
                 "vat_rates_present": [
                     {
-                        "rate_type": rate.rate_type.value if hasattr(rate.rate_type, 'value') else str(rate.rate_type),
+                        "rate_type": rate.rate_type.value
+                        if hasattr(rate.rate_type, "value")
+                        else str(rate.rate_type),
                         "percentage": float(rate.percentage),
-                        "description": rate.description
+                        "description": rate.description,
                     }
                     for rate in invoice_data.vat_rates_present
-                ] if invoice_data.vat_rates_present else []
+                ]
+                if invoice_data.vat_rates_present
+                else [],
             },
             "monetary": {
-                "total_amount": float(invoice_data.total_amount) if invoice_data.total_amount else None,
-                "vat_amount": float(invoice_data.vat_amount) if invoice_data.vat_amount else None,
-                "net_amount": float(invoice_data.net_amount) if invoice_data.net_amount else None,
-                "amount_paid": float(invoice_data.amount_paid) if invoice_data.amount_paid else None,
-                "amount_due": float(invoice_data.amount_due) if invoice_data.amount_due else None,
-                "currency": invoice_data.currency
-            }
+                "total_amount": float(invoice_data.total_amount)
+                if invoice_data.total_amount
+                else None,
+                "vat_amount": float(invoice_data.vat_amount)
+                if invoice_data.vat_amount
+                else None,
+                "net_amount": float(invoice_data.net_amount)
+                if invoice_data.net_amount
+                else None,
+                "amount_paid": float(invoice_data.amount_paid)
+                if invoice_data.amount_paid
+                else None,
+                "amount_due": float(invoice_data.amount_due)
+                if invoice_data.amount_due
+                else None,
+                "currency": invoice_data.currency,
+            },
         }
 
         # Tier 2: Business Entities
         entities = {
-            "supplier": UKBusinessEntityEnhanced.from_uk_business_entity(invoice_data.supplier),
-            "customer": UKBusinessEntityEnhanced.from_uk_business_entity(invoice_data.customer)
+            "supplier": UKBusinessEntityEnhanced.from_uk_business_entity(
+                invoice_data.supplier
+            ),
+            "customer": UKBusinessEntityEnhanced.from_uk_business_entity(
+                invoice_data.customer
+            ),
         }
 
         # Tier 3: Transaction Details
@@ -771,35 +877,42 @@ class UKInvoiceDataEnhanced:
                 "item_count": len(invoice_data.line_items),
                 "vat_rates_present": [
                     {
-                        "rate_type": rate.rate_type.value if hasattr(rate.rate_type, 'value') else str(rate.rate_type),
-                        "percentage": float(rate.percentage)
+                        "rate_type": rate.rate_type.value
+                        if hasattr(rate.rate_type, "value")
+                        else str(rate.rate_type),
+                        "percentage": float(rate.percentage),
                     }
                     for rate in invoice_data.vat_rates_present
-                ] if invoice_data.vat_rates_present else []
+                ]
+                if invoice_data.vat_rates_present
+                else [],
             },
             "payment": {
                 "terms": invoice_data.payment_terms,
-                "due_date": invoice_data.due_date.isoformat() if invoice_data.due_date else None,
+                "due_date": invoice_data.due_date.isoformat()
+                if invoice_data.due_date
+                else None,
                 "method": invoice_data.payment_method,
-                "bank_details": invoice_data.bank_details
+                "bank_details": invoice_data.bank_details,
             },
             "references": {
                 "order_number": invoice_data.order_number,
-                "customer_reference": invoice_data.reference
-            }
+                "customer_reference": invoice_data.reference,
+            },
         }
 
         return cls(
             legal=legal,
             entities=entities,
             transaction=transaction,
-            original_data=invoice_data
+            original_data=invoice_data,
         )
 
 
 @dataclass
 class ValidationResults:
     """Consolidated validation results."""
+
     hmrc_compliance: Dict[str, Any] = field(default_factory=dict)
     quality_scores: Dict[str, float] = field(default_factory=dict)
     issues: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
@@ -807,10 +920,10 @@ class ValidationResults:
 
     @classmethod
     def from_hmrc_compliance_and_invoice(
-            cls,
-            hmrc_compliance: Optional[HMRCComplianceResult],
-            invoice_data: UKInvoiceData
-    ) -> 'ValidationResults':
+        cls,
+        hmrc_compliance: Optional[HMRCComplianceResult],
+        invoice_data: UKInvoiceData,
+    ) -> "ValidationResults":
         """Create validation results from HMRC compliance and invoice data."""
 
         # HMRC Compliance
@@ -818,27 +931,33 @@ class ValidationResults:
         if hmrc_compliance:
             hmrc_dict = {
                 "status": "compliant" if hmrc_compliance.passed else "non_compliant",
-                "score": hmrc_compliance._calculate_score() if hasattr(hmrc_compliance, '_calculate_score') else 0,
+                "score": hmrc_compliance._calculate_score()
+                if hasattr(hmrc_compliance, "_calculate_score")
+                else 0,
                 "details": {
                     "passed": hmrc_compliance.passed,
                     "missing_required_fields": hmrc_compliance.missing_required_fields,
                     "validation_errors": hmrc_compliance.validation_errors,
-                    "warnings": hmrc_compliance.warnings
+                    "warnings": hmrc_compliance.warnings,
                 },
                 "breakdown": {
                     "tax_point_valid": hmrc_compliance.tax_point_valid,
                     "vat_number_valid": hmrc_compliance.vat_number_valid,
-                    "currency_valid": hmrc_compliance.currency_valid
-                }
+                    "currency_valid": hmrc_compliance.currency_valid,
+                },
             }
 
         # Quality Scores
         quality_scores = {
             "extraction_confidence": invoice_data.extraction_confidence,
             "data_completeness": invoice_data.data_completeness_score,
-            "validation_score": invoice_data.validation_score if hasattr(invoice_data, 'validation_score') else 0,
+            "validation_score": invoice_data.validation_score
+            if hasattr(invoice_data, "validation_score")
+            else 0,
             "calculation_accuracy": cls._calculate_calculation_accuracy(invoice_data),
-            "supplier_verification": cls._calculate_supplier_verification_score(invoice_data)
+            "supplier_verification": cls._calculate_supplier_verification_score(
+                invoice_data
+            ),
         }
 
         # Issues
@@ -851,7 +970,7 @@ class ValidationResults:
             hmrc_compliance=hmrc_dict,
             quality_scores=quality_scores,
             issues=issues,
-            suggestions=suggestions
+            suggestions=suggestions,
         )
 
     @staticmethod
@@ -860,9 +979,13 @@ class ValidationResults:
         checks = []
 
         # Check net + VAT = total
-        if invoice_data.net_amount and invoice_data.vat_amount and invoice_data.total_amount:
+        if (
+            invoice_data.net_amount
+            and invoice_data.vat_amount
+            and invoice_data.total_amount
+        ):
             calculated = invoice_data.net_amount + invoice_data.vat_amount
-            tolerance = Decimal('0.01')
+            tolerance = Decimal("0.01")
             checks.append(abs(calculated - invoice_data.total_amount) <= tolerance)
 
         # Check line items sum to totals
@@ -871,9 +994,13 @@ class ValidationResults:
             line_vat = sum(item.vat_amount for item in invoice_data.line_items)
 
             if invoice_data.net_amount:
-                checks.append(abs(line_net - invoice_data.net_amount) <= Decimal('0.01'))
+                checks.append(
+                    abs(line_net - invoice_data.net_amount) <= Decimal("0.01")
+                )
             if invoice_data.vat_amount:
-                checks.append(abs(line_vat - invoice_data.vat_amount) <= Decimal('0.01'))
+                checks.append(
+                    abs(line_vat - invoice_data.vat_amount) <= Decimal("0.01")
+                )
 
         return (sum(checks) / len(checks) * 100) if checks else 100.0
 
@@ -890,7 +1017,11 @@ class ValidationResults:
             score += 20
         if supplier.vat_number:
             score += 30
-        if supplier.address and hasattr(supplier.address, 'postcode_valid') and supplier.address.postcode_valid:
+        if (
+            supplier.address
+            and hasattr(supplier.address, "postcode_valid")
+            and supplier.address.postcode_valid
+        ):
             score += 25
         if supplier.company_number:
             score += 25
@@ -899,8 +1030,7 @@ class ValidationResults:
 
     @staticmethod
     def _identify_issues(
-            invoice_data: UKInvoiceData,
-            hmrc_compliance: Optional[HMRCComplianceResult]
+        invoice_data: UKInvoiceData, hmrc_compliance: Optional[HMRCComplianceResult]
     ) -> Dict[str, List[Dict[str, Any]]]:
         """Identify and categorize issues."""
         critical = []
@@ -909,51 +1039,56 @@ class ValidationResults:
 
         # Critical: Missing required fields
         if hmrc_compliance and hmrc_compliance.missing_required_fields:
-            for field in hmrc_compliance.missing_required_fields[:3]:  # Top 3 most critical
-                critical.append({
-                    "field": field,
-                    "type": "missing",
-                    "impact": "legal",
-                    "description": f"Missing required field: {field}"
-                })
+            for field in hmrc_compliance.missing_required_fields[
+                :3
+            ]:  # Top 3 most critical
+                critical.append(
+                    {
+                        "field": field,
+                        "type": "missing",
+                        "impact": "legal",
+                        "description": f"Missing required field: {field}",
+                    }
+                )
 
         # Critical: No supplier name
         if not invoice_data.supplier or not invoice_data.supplier.name:
-            critical.append({
-                "field": "supplier_name",
-                "type": "missing",
-                "impact": "legal",
-                "description": "Supplier name not found"
-            })
+            critical.append(
+                {
+                    "field": "supplier_name",
+                    "type": "missing",
+                    "impact": "legal",
+                    "description": "Supplier name not found",
+                }
+            )
 
         # Warnings: No line items
         if not invoice_data.line_items:
-            warnings.append({
-                "field": "line_items",
-                "type": "missing",
-                "impact": "accounting",
-                "description": "No line items extracted"
-            })
+            warnings.append(
+                {
+                    "field": "line_items",
+                    "type": "missing",
+                    "impact": "accounting",
+                    "description": "No line items extracted",
+                }
+            )
 
         # Info: Low confidence
         if invoice_data.extraction_confidence < 0.5:
-            info.append({
-                "field": "general",
-                "type": "low_confidence",
-                "impact": "quality",
-                "description": f"Low extraction confidence: {invoice_data.extraction_confidence:.2f}"
-            })
+            info.append(
+                {
+                    "field": "general",
+                    "type": "low_confidence",
+                    "impact": "quality",
+                    "description": f"Low extraction confidence: {invoice_data.extraction_confidence:.2f}",
+                }
+            )
 
-        return {
-            "critical": critical,
-            "warnings": warnings,
-            "info": info
-        }
+        return {"critical": critical, "warnings": warnings, "info": info}
 
     @staticmethod
     def _generate_suggestions(
-            issues: Dict[str, List[Dict[str, Any]]],
-            quality_scores: Dict[str, float]
+        issues: Dict[str, List[Dict[str, Any]]], quality_scores: Dict[str, float]
     ) -> List[Dict[str, Any]]:
         """Generate improvement suggestions."""
         suggestions = []
@@ -961,36 +1096,44 @@ class ValidationResults:
         # Suggestions based on critical issues
         for issue in issues.get("critical", []):
             if issue["field"] == "supplier_name":
-                suggestions.append({
-                    "priority": "high",
-                    "suggestion": "Manually enter supplier name",
-                    "action": "enter_supplier_name",
-                    "reason": "Supplier name is required for UK VAT invoices"
-                })
+                suggestions.append(
+                    {
+                        "priority": "high",
+                        "suggestion": "Manually enter supplier name",
+                        "action": "enter_supplier_name",
+                        "reason": "Supplier name is required for UK VAT invoices",
+                    }
+                )
             elif "vat" in issue["field"].lower():
-                suggestions.append({
-                    "priority": "high",
-                    "suggestion": "Verify VAT number format",
-                    "action": "verify_vat",
-                    "reason": "VAT number may be missing or invalid"
-                })
+                suggestions.append(
+                    {
+                        "priority": "high",
+                        "suggestion": "Verify VAT number format",
+                        "action": "verify_vat",
+                        "reason": "VAT number may be missing or invalid",
+                    }
+                )
 
         # Suggestions based on quality scores
         if quality_scores.get("data_completeness", 100) < 70:
-            suggestions.append({
-                "priority": "medium",
-                "suggestion": "Review extracted data for completeness",
-                "action": "review_data",
-                "reason": f"Data completeness score: {quality_scores['data_completeness']:.1f}%"
-            })
+            suggestions.append(
+                {
+                    "priority": "medium",
+                    "suggestion": "Review extracted data for completeness",
+                    "action": "review_data",
+                    "reason": f"Data completeness score: {quality_scores['data_completeness']:.1f}%",
+                }
+            )
 
         if quality_scores.get("extraction_confidence", 1) < 0.6:
-            suggestions.append({
-                "priority": "medium",
-                "suggestion": "Consider manual verification",
-                "action": "manual_verification",
-                "reason": f"Extraction confidence: {quality_scores['extraction_confidence']:.2f}"
-            })
+            suggestions.append(
+                {
+                    "priority": "medium",
+                    "suggestion": "Consider manual verification",
+                    "action": "manual_verification",
+                    "reason": f"Extraction confidence: {quality_scores['extraction_confidence']:.2f}",
+                }
+            )
 
         return suggestions
 
@@ -998,20 +1141,23 @@ class ValidationResults:
 @dataclass
 class BusinessIntelligence:
     """Business intelligence insights."""
+
     accounting: Dict[str, Any] = field(default_factory=dict)
     cash_flow: Dict[str, Any] = field(default_factory=dict)
     supplier_insights: Dict[str, Any] = field(default_factory=dict)
     vat_optimization: Dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def from_invoice_data(cls, invoice_data: UKInvoiceData) -> 'BusinessIntelligence':
+    def from_invoice_data(cls, invoice_data: UKInvoiceData) -> "BusinessIntelligence":
         """Generate business intelligence from invoice data."""
 
         # Days until due
         days_until_due = None
         if invoice_data.due_date and invoice_data.invoice_date:
             try:
-                days_until_due = (invoice_data.due_date - invoice_data.invoice_date).days
+                days_until_due = (
+                    invoice_data.due_date - invoice_data.invoice_date
+                ).days
             except:
                 days_until_due = None
 
@@ -1024,28 +1170,44 @@ class BusinessIntelligence:
         return cls(
             accounting={
                 "ready_for_export": cls._is_ready_for_export(invoice_data),
-                "suggested_accounting_code": cls._suggest_accounting_code(expense_category),
+                "suggested_accounting_code": cls._suggest_accounting_code(
+                    expense_category
+                ),
                 "expense_category": expense_category,
-                "export_formats": ["csv", "json"]
+                "export_formats": ["csv", "json"],
             },
             cash_flow={
                 "days_until_due": days_until_due,
                 "payment_priority": payment_priority,
-                "urgency_level": cls._determine_urgency_level(payment_priority, days_until_due),
+                "urgency_level": cls._determine_urgency_level(
+                    payment_priority, days_until_due
+                ),
                 "suggested_payment_date": cls._suggest_payment_date(
-                    invoice_data.due_date) if invoice_data.due_date else None
+                    invoice_data.due_date
+                )
+                if invoice_data.due_date
+                else None,
             },
             supplier_insights={
-                "category": cls._categorize_supplier(invoice_data.supplier) if invoice_data.supplier else "unknown",
+                "category": cls._categorize_supplier(invoice_data.supplier)
+                if invoice_data.supplier
+                else "unknown",
                 "recommended_action": cls._recommend_supplier_action(
-                    invoice_data.supplier) if invoice_data.supplier else "manual_review"
+                    invoice_data.supplier
+                )
+                if invoice_data.supplier
+                else "manual_review",
             },
             vat_optimization={
-                "reclaimable_amount": float(
-                    invoice_data.vat_amount) if invoice_data.vat_amount and invoice_data.is_vat_invoice else None,
+                "reclaimable_amount": float(invoice_data.vat_amount)
+                if invoice_data.vat_amount and invoice_data.is_vat_invoice
+                else None,
                 "reclaim_deadline": cls._calculate_vat_reclaim_deadline(
-                    invoice_data.invoice_date) if invoice_data.invoice_date else None
-            }
+                    invoice_data.invoice_date
+                )
+                if invoice_data.invoice_date
+                else None,
+            },
         )
 
     @staticmethod
@@ -1073,34 +1235,34 @@ class BusinessIntelligence:
 
         # Use first line item description
         first_item = invoice_data.line_items[0]
-        description = getattr(first_item, 'description', '').lower()
+        description = getattr(first_item, "description", "").lower()
 
         category_keywords = {
-            'office_supplies': ['paper', 'pen', 'stationery', 'office', 'supplies'],
-            'software': ['software', 'license', 'subscription', 'saas', 'app'],
-            'consulting': ['consult', 'service', 'advice', 'professional', 'fee'],
-            'travel': ['travel', 'hotel', 'flight', 'transport', 'mileage'],
-            'utilities': ['electricity', 'gas', 'water', 'internet', 'phone']
+            "office_supplies": ["paper", "pen", "stationery", "office", "supplies"],
+            "software": ["software", "license", "subscription", "saas", "app"],
+            "consulting": ["consult", "service", "advice", "professional", "fee"],
+            "travel": ["travel", "hotel", "flight", "transport", "mileage"],
+            "utilities": ["electricity", "gas", "water", "internet", "phone"],
         }
 
         for category, keywords in category_keywords.items():
             if any(keyword in description for keyword in keywords):
                 return category
 
-        return 'general_expenses'
+        return "general_expenses"
 
     @staticmethod
     def _suggest_accounting_code(expense_category: str) -> str:
         """Suggest accounting code."""
         mapping = {
-            'office_supplies': 'EX001',
-            'software': 'EX002',
-            'consulting': 'EX003',
-            'travel': 'EX004',
-            'utilities': 'EX005',
-            'general_expenses': 'EX099'
+            "office_supplies": "EX001",
+            "software": "EX002",
+            "consulting": "EX003",
+            "travel": "EX004",
+            "utilities": "EX005",
+            "general_expenses": "EX099",
         }
-        return mapping.get(expense_category, 'EX099')
+        return mapping.get(expense_category, "EX099")
 
     @staticmethod
     def _is_ready_for_export(invoice_data: UKInvoiceData) -> bool:
@@ -1109,21 +1271,23 @@ class BusinessIntelligence:
             invoice_data.invoice_number,
             invoice_data.invoice_date,
             invoice_data.supplier.name if invoice_data.supplier else None,
-            invoice_data.total_amount
+            invoice_data.total_amount,
         ]
         return all(field is not None for field in required)
 
     @staticmethod
-    def _determine_urgency_level(priority: Optional[int], days_until_due: Optional[int]) -> str:
+    def _determine_urgency_level(
+        priority: Optional[int], days_until_due: Optional[int]
+    ) -> str:
         """Determine urgency level."""
         if priority == 1:
-            return 'urgent'
+            return "urgent"
         elif priority == 2:
-            return 'high'
+            return "high"
         elif days_until_due and days_until_due < 0:
-            return 'overdue'
+            return "overdue"
         else:
-            return 'normal'
+            return "normal"
 
     @staticmethod
     def _suggest_payment_date(due_date: Optional[datetime]) -> Optional[str]:
@@ -1164,7 +1328,9 @@ class BusinessIntelligence:
             return "request_business_details"
 
     @staticmethod
-    def _calculate_vat_reclaim_deadline(invoice_date: Optional[datetime]) -> Optional[str]:
+    def _calculate_vat_reclaim_deadline(
+        invoice_date: Optional[datetime],
+    ) -> Optional[str]:
         """Calculate VAT reclaim deadline."""
         if not invoice_date:
             return None
@@ -1180,6 +1346,7 @@ class BusinessIntelligence:
 @dataclass
 class ProcessingInsights:
     """Processing insights and technical metadata."""
+
     extraction_summary: Dict[str, Any] = field(default_factory=dict)
     confidence_breakdown: Dict[str, float] = field(default_factory=dict)
     improvement_opportunities: List[str] = field(default_factory=list)
@@ -1187,11 +1354,11 @@ class ProcessingInsights:
 
     @classmethod
     def from_invoice_data_and_context(
-            cls,
-            invoice_data: UKInvoiceData,
-            raw_text: Optional[str],
-            job_context: Dict[str, Any]
-    ) -> 'ProcessingInsights':
+        cls,
+        invoice_data: UKInvoiceData,
+        raw_text: Optional[str],
+        job_context: Dict[str, Any],
+    ) -> "ProcessingInsights":
         """Create processing insights from invoice data."""
 
         # Determine extraction methods used
@@ -1207,10 +1374,12 @@ class ProcessingInsights:
         confidence_breakdown = {
             "invoice_number": 0.9 if invoice_data.invoice_number else 0.0,
             "dates": 0.8 if invoice_data.invoice_date else 0.0,
-            "supplier": 0.6 if invoice_data.supplier and invoice_data.supplier.name else 0.0,
+            "supplier": 0.6
+            if invoice_data.supplier and invoice_data.supplier.name
+            else 0.0,
             "amounts": 0.7 if invoice_data.total_amount else 0.0,
             "vat": 0.5 if invoice_data.vat_amount else 0.0,
-            "line_items": 0.4 if invoice_data.line_items else 0.0
+            "line_items": 0.4 if invoice_data.line_items else 0.0,
         }
 
         # Improvement opportunities
@@ -1229,20 +1398,24 @@ class ProcessingInsights:
         if invoice_data.raw_zone_assignments:
             raw_data_references["zone_count"] = len(invoice_data.raw_zone_assignments)
         if invoice_data.raw_entity_tags:
-            raw_data_references["entity_types"] = invoice_data.raw_entity_tags.get("entity_types", [])
+            raw_data_references["entity_types"] = invoice_data.raw_entity_tags.get(
+                "entity_types", []
+            )
 
         return cls(
             extraction_summary={
                 "methods_used": extraction_methods,
                 "pages_processed": invoice_data.page_count,
-                "extraction_quality": "good" if invoice_data.extraction_confidence > 0.7 else
-                "partial" if invoice_data.extraction_confidence > 0.4 else
-                "poor",
-                "uk_invoice_detected": cls._is_uk_invoice(invoice_data)
+                "extraction_quality": "good"
+                if invoice_data.extraction_confidence > 0.7
+                else "partial"
+                if invoice_data.extraction_confidence > 0.4
+                else "poor",
+                "uk_invoice_detected": cls._is_uk_invoice(invoice_data),
             },
             confidence_breakdown=confidence_breakdown,
             improvement_opportunities=improvement_opportunities,
-            raw_data_references=raw_data_references
+            raw_data_references=raw_data_references,
         )
 
     @staticmethod
@@ -1256,11 +1429,13 @@ class ProcessingInsights:
         if invoice_data.vat_number and invoice_data.vat_number.startswith("GB"):
             indicators += 1
 
-        if (invoice_data.supplier and
-                invoice_data.supplier.address and
-                hasattr(invoice_data.supplier.address, 'country') and
-                invoice_data.supplier.address.country and
-                "united kingdom" in invoice_data.supplier.address.country.lower()):
+        if (
+            invoice_data.supplier
+            and invoice_data.supplier.address
+            and hasattr(invoice_data.supplier.address, "country")
+            and invoice_data.supplier.address.country
+            and "united kingdom" in invoice_data.supplier.address.country.lower()
+        ):
             indicators += 1
 
         return indicators >= 2
@@ -1287,7 +1462,7 @@ class UKInvoiceResponse:
                         "identification": entity.identification,
                         "address": dataclasses.asdict(entity.address),
                         "contact": dataclasses.asdict(entity.contact),
-                        "verification": entity.verification
+                        "verification": entity.verification,
                     }
                 else:
                     entities_dict[key] = entity  # Fallback if already dict
@@ -1303,12 +1478,12 @@ class UKInvoiceResponse:
                     "status": self.metadata.status,
                     "processing_timestamp": self.metadata.processing_timestamp.isoformat(),
                     "pipeline_version": self.metadata.pipeline_version,
-                    "uk_specialized": self.metadata.uk_specialized
+                    "uk_specialized": self.metadata.uk_specialized,
                 },
                 "source": {
                     "filename": self.metadata.source_filename,
-                    "page_count": self.metadata.page_count
-                }
+                    "page_count": self.metadata.page_count,
+                },
             },
             "invoice": {
                 "legal": self.invoice.legal,
@@ -1324,32 +1499,32 @@ class UKInvoiceResponse:
                             "price": item.price,
                             "vat": item.vat,
                             "totals": item.totals,
-                            "extraction": item.extraction
+                            "extraction": item.extraction,
                         }
                         for item in self.invoice.transaction.get("line_items", [])
                     ],
                     "summary": self.invoice.transaction.get("summary", {}),
                     "payment": self.invoice.transaction.get("payment", {}),
-                    "references": self.invoice.transaction.get("references", {})
-                }
+                    "references": self.invoice.transaction.get("references", {}),
+                },
             },
             "validation": {
                 "hmrc_compliance": self.validation.hmrc_compliance,
                 "quality_scores": self.validation.quality_scores,
                 "issues": self.validation.issues,
-                "suggestions": self.validation.suggestions
+                "suggestions": self.validation.suggestions,
             },
             "business_intelligence": {
                 "accounting": self.business_intelligence.accounting,
                 "cash_flow": self.business_intelligence.cash_flow,
                 "supplier_insights": self.business_intelligence.supplier_insights,
-                "vat_optimization": self.business_intelligence.vat_optimization
+                "vat_optimization": self.business_intelligence.vat_optimization,
             },
             "processing_insights": {
                 "extraction_summary": self.processing_insights.extraction_summary,
                 "confidence_breakdown": self.processing_insights.confidence_breakdown,
                 "improvement_opportunities": self.processing_insights.improvement_opportunities,
-                "raw_data_references": self.processing_insights.raw_data_references
+                "raw_data_references": self.processing_insights.raw_data_references,
             },
-            "transformed": self.transformed
+            "transformed": self.transformed,
         }

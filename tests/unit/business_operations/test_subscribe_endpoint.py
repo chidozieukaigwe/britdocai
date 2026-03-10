@@ -1,6 +1,7 @@
-import pytest
 import asyncio
-from unittest.mock import patch, Mock, AsyncMock
+from unittest.mock import AsyncMock, Mock, patch
+
+import pytest
 
 # Avoid importing application modules at module import time to prevent infrastructure calls.
 
@@ -13,7 +14,9 @@ def test_subscribe_creates_subscription():
     fake_user.role = Mock()
     fake_user.role.value = "END_USER"
 
-    with patch('business_operations.api.v1.business_operations.get_subscription_service') as mock_dep:
+    with patch(
+        "business_operations.api.v1.business_operations.get_subscription_service"
+    ) as mock_dep:
         svc = Mock()
         svc.get_subscription = AsyncMock(return_value=None)
         svc.create_subscription = AsyncMock(return_value=None)
@@ -25,17 +28,24 @@ def test_subscribe_creates_subscription():
         class _FakeCollection:
             async def find_one(self, *args, **kwargs):
                 return None
+
             async def insert_one(self, *args, **kwargs):
-                class R: pass
+                class R:
+                    pass
+
                 return R()
+
             async def update_one(self, *args, **kwargs):
                 class R:
                     matched_count = 0
+
                 return R()
+
             async def aggregate(self, *args, **kwargs):
                 class Cursor:
                     async def to_list(self, length=None):
                         return []
+
                 return Cursor()
 
         class _FakeDB:
@@ -65,14 +75,21 @@ def test_subscribe_creates_subscription():
         fake_db_service = Mock()
         fake_db_service.database = _FakeDB()
 
-        with patch('ocr_engine.config.dependencies.get_database_service', return_value=fake_db_service):
+        with patch(
+            "ocr_engine.config.dependencies.get_database_service",
+            return_value=fake_db_service,
+        ):
             # Call the route function directly to avoid FastAPI app/middleware startup
             async def run():
-                from business_operations.api.v1.business_operations import subscribe
-                result = await subscribe(tier='starter', current_user=fake_user, subscription_service=svc)
+                from business_operations.api.v1.business_operations import \
+                    subscribe
+
+                result = await subscribe(
+                    tier="starter", current_user=fake_user, subscription_service=svc
+                )
                 return result
 
             res = asyncio.get_event_loop().run_until_complete(run())
         assert isinstance(res, dict)
-        assert res['tier'] == 'starter'
-        assert res['monthly_quota'] == 500
+        assert res["tier"] == "starter"
+        assert res["monthly_quota"] == 500

@@ -1,10 +1,13 @@
-from typing import Dict, Any
 import logging
+from typing import Any, Dict
+
 import redis.asyncio as redis
+
 from ocr_engine.config.app_bootstrap.base import ComponentInitializer
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
 
 logger = logging.getLogger(__name__)
+
 
 class CacheInitializer(ComponentInitializer):
     """Redis infrastructure initializer - ONLY sets up connection"""
@@ -18,7 +21,7 @@ class CacheInitializer(ComponentInitializer):
             pool = redis.ConnectionPool.from_url(
                 str(self.config.url),
                 max_connections=self.config.max_connections,
-                decode_responses=True
+                decode_responses=True,
             )
 
             # Create Redis client
@@ -32,10 +35,13 @@ class CacheInitializer(ComponentInitializer):
             infrastructure_registry.register("redis_client", client)
 
             # Store config in registry
-            infrastructure_registry.register("redis_config", {
-                "key_prefix": self.config.key_prefix,
-                "default_ttl": self.config.default_ttl
-            })
+            infrastructure_registry.register(
+                "redis_config",
+                {
+                    "key_prefix": self.config.key_prefix,
+                    "default_ttl": self.config.default_ttl,
+                },
+            )
 
             self.initialized = True
             logger.info("Redis cache initialized successfully")
@@ -44,7 +50,7 @@ class CacheInitializer(ComponentInitializer):
                 "success": True,
                 "message": "Redis cache infrastructure ready",
                 "url": self.config.url,
-                "key_prefix": self.config.key_prefix
+                "key_prefix": self.config.key_prefix,
             }
 
         except Exception as e:
@@ -52,7 +58,7 @@ class CacheInitializer(ComponentInitializer):
             return {
                 "success": False,
                 "message": f"Redis cache initialization failed: {str(e)}",
-                "error": str(e)
+                "error": str(e),
             }
 
     # In cache.py (assuming similar structure)
@@ -66,16 +72,18 @@ class CacheInitializer(ComponentInitializer):
 
             if client:
                 # Use aclose() instead of close() for newer versions
-                if hasattr(client, 'aclose') and callable(client.aclose):
+                if hasattr(client, "aclose") and callable(client.aclose):
                     await client.aclose()  # Newer async method
-                elif hasattr(client, 'close') and callable(client.close):
+                elif hasattr(client, "close") and callable(client.close):
                     await client.close()  # Older method
                 else:
-                    logger.warning(f"Redis client doesn't have close/aclose method: {type(client)}")
+                    logger.warning(
+                        f"Redis client doesn't have close/aclose method: {type(client)}"
+                    )
 
                 logger.info("Redis client connection closed")
 
-            if pool and hasattr(pool, 'disconnect') and callable(pool.disconnect):
+            if pool and hasattr(pool, "disconnect") and callable(pool.disconnect):
                 await pool.disconnect()
                 logger.info("Redis pool disconnected")
 
@@ -99,12 +107,12 @@ class CacheInitializer(ComponentInitializer):
             return {
                 "healthy": True,
                 "message": "Redis infrastructure is healthy",
-                "ping": pong
+                "ping": pong,
             }
 
         except Exception as e:
             return {
                 "healthy": False,
                 "message": f"Redis health check failed: {str(e)}",
-                "error": str(e)
+                "error": str(e),
             }

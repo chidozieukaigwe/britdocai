@@ -1,9 +1,9 @@
 # In virus_scanner.py
 import asyncio
 import logging
-from pathlib import Path
-import subprocess
 import shutil
+import subprocess
+from pathlib import Path
 from typing import Dict, Optional
 
 logger = logging.getLogger(__name__)
@@ -21,11 +21,14 @@ class FileVirusScanner:
         # If CLAMD is provided in environment, prefer clamdscan (uses the daemon)
         try:
             import os
+
             clamd_host = os.environ.get("CLAMD_HOST")
             if clamd_host:
                 clamdscan_path = shutil.which("clamdscan")
                 if clamdscan_path:
-                    logger.info(f"CLAMD_HOST set; preferring clamdscan at {clamdscan_path}")
+                    logger.info(
+                        f"CLAMD_HOST set; preferring clamdscan at {clamdscan_path}"
+                    )
                     self.scanner_path = clamdscan_path
         except Exception:
             pass
@@ -48,7 +51,9 @@ class FileVirusScanner:
             self._initialized = True
 
             if self._is_available:
-                logger.info(f"Virus scanner initialized and available at {self.scanner_path}")
+                logger.info(
+                    f"Virus scanner initialized and available at {self.scanner_path}"
+                )
             else:
                 logger.warning(f"Virus scanner not available at {self.scanner_path}")
 
@@ -74,15 +79,17 @@ class FileVirusScanner:
 
             # Check if it's executable
             import os
+
             if not os.access(self.scanner_path, os.X_OK):
                 logger.debug(f"Scanner path not executable: {self.scanner_path}")
                 return False
 
             # Test with --version (async)
             proc = await asyncio.create_subprocess_exec(
-                self.scanner_path, "--version",
+                self.scanner_path,
+                "--version",
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
+                stderr=asyncio.subprocess.PIPE,
             )
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=5)
 
@@ -91,7 +98,11 @@ class FileVirusScanner:
                 logger.info(f"Virus scanner available: {version}")
                 return True
             else:
-                error = stderr.decode().strip() if stderr else f"exit code {proc.returncode}"
+                error = (
+                    stderr.decode().strip()
+                    if stderr
+                    else f"exit code {proc.returncode}"
+                )
                 logger.warning(f"Scanner check failed: {error}")
                 return False
 
@@ -117,7 +128,7 @@ class FileVirusScanner:
                 "scanned": False,
                 "infected": False,
                 "reason": "file_not_found",
-                "scanner": "clamav"
+                "scanner": "clamav",
             }
 
         if not self._is_available:
@@ -126,7 +137,7 @@ class FileVirusScanner:
                 "scanned": False,
                 "infected": False,
                 "reason": "scanner_unavailable",
-                "scanner": "clamav"
+                "scanner": "clamav",
             }
 
         try:
@@ -137,9 +148,7 @@ class FileVirusScanner:
 
             # Execute scan
             proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
+                *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
             )
 
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
@@ -153,7 +162,7 @@ class FileVirusScanner:
                     "message": "Clean",
                     "scanner": "clamav",
                     "details": stdout.decode().strip() if stdout else "",
-                    "file_path": str(file_path)
+                    "file_path": str(file_path),
                 }
             elif proc.returncode == 1:
                 # Infected file
@@ -165,18 +174,22 @@ class FileVirusScanner:
                     "message": scan_output,
                     "scanner": "clamav",
                     "details": "Malicious content detected",
-                    "file_path": str(file_path)
+                    "file_path": str(file_path),
                 }
             else:
                 # Scan failed (but not necessarily infected)
-                scan_error = stderr.decode().strip() if stderr else f"Exit code {proc.returncode}"
+                scan_error = (
+                    stderr.decode().strip()
+                    if stderr
+                    else f"Exit code {proc.returncode}"
+                )
                 logger.error(f"Virus scan failed: {scan_error}")
                 return {
                     "scanned": False,
                     "infected": False,
                     "reason": f"scan_failed: {scan_error}",
                     "scanner": "clamav",
-                    "file_path": str(file_path)
+                    "file_path": str(file_path),
                 }
 
         except FileNotFoundError:
@@ -186,7 +199,7 @@ class FileVirusScanner:
                 "infected": False,
                 "reason": "scanner_not_found",
                 "scanner": "clamav",
-                "file_path": str(file_path)
+                "file_path": str(file_path),
             }
         except asyncio.TimeoutError:
             logger.error(f"Virus scan timeout for {file_path}")
@@ -195,7 +208,7 @@ class FileVirusScanner:
                 "infected": False,
                 "reason": "timeout",
                 "scanner": "clamav",
-                "file_path": str(file_path)
+                "file_path": str(file_path),
             }
         except Exception as e:
             logger.error(f"Virus scan error: {e}")
@@ -204,5 +217,5 @@ class FileVirusScanner:
                 "infected": False,
                 "reason": str(e),
                 "scanner": "clamav",
-                "file_path": str(file_path)
+                "file_path": str(file_path),
             }

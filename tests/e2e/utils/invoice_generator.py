@@ -2,21 +2,23 @@
 Generate test PDF invoices for E2E testing
 """
 import io
-from reportlab.lib.pagesizes import A4
-from reportlab.pdfgen import canvas
-from reportlab.lib.units import mm
 from datetime import datetime, timedelta
 
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.units import mm
+from reportlab.pdfgen import canvas
+
+
 def generate_sample_invoice_pdf(
-        invoice_number: str = "INV-001",
-        supplier_name: str = "Test Supplier Ltd",
-        customer_name: str = "Test Customer Ltd",
-        invoice_date: str = None,
-        due_date: str = None,
-        vat_number: str = "GB123456789",
-        total_amount: float = 120.00,
-        vat_amount: float = 20.00,
-        net_amount: float = 100.00
+    invoice_number: str = "INV-001",
+    supplier_name: str = "Test Supplier Ltd",
+    customer_name: str = "Test Customer Ltd",
+    invoice_date: str = None,
+    due_date: str = None,
+    vat_number: str = "GB123456789",
+    total_amount: float = 120.00,
+    vat_amount: float = 20.00,
+    net_amount: float = 100.00,
 ) -> bytes:
     """
     Generate a realistic UK invoice PDF for testing with OCR-friendly formatting.
@@ -207,7 +209,9 @@ def generate_comprehensive_uk_invoice_pdf() -> bytes:
     # Current date for dynamic dates
     current_date = datetime.now()
     invoice_date = current_date.strftime("%d/%m/%Y")
-    tax_point_date = (current_date - timedelta(days=1)).strftime("%d/%m/%Y")  # Tax point 1 day before
+    tax_point_date = (current_date - timedelta(days=1)).strftime(
+        "%d/%m/%Y"
+    )  # Tax point 1 day before
     due_date = (current_date + timedelta(days=30)).strftime("%d/%m/%Y")
 
     # ===== PAGE 1: HEADER & SUPPLIER/CUSTOMER DETAILS =====
@@ -218,7 +222,9 @@ def generate_comprehensive_uk_invoice_pdf() -> bytes:
 
     # UK VAT compliance notice
     c.setFont("Helvetica", 9)
-    c.drawString(50, height - 75, "VAT Notice 700/12 Compliant • Making Tax Digital Ready")
+    c.drawString(
+        50, height - 75, "VAT Notice 700/12 Compliant • Making Tax Digital Ready"
+    )
 
     # ===== SUPPLIER DETAILS (Complete UK Business Entity) =====
     c.setFont("Helvetica-Bold", 12)
@@ -272,7 +278,9 @@ def generate_comprehensive_uk_invoice_pdf() -> bytes:
     c.drawString(50, height - 400, "INVOICE DETAILS:")
 
     c.setFont("Helvetica", 10)
-    c.drawString(50, height - 420, f"Invoice Number: UK-INV-{current_date.strftime('%Y%m')}-001")
+    c.drawString(
+        50, height - 420, f"Invoice Number: UK-INV-{current_date.strftime('%Y%m')}-001"
+    )
     c.drawString(50, height - 435, f"Invoice Date: {invoice_date}")
     c.drawString(50, height - 450, f"Tax Point Date: {tax_point_date}")
     c.drawString(50, height - 465, f"Due Date: {due_date}")
@@ -308,12 +316,26 @@ def generate_comprehensive_uk_invoice_pdf() -> bytes:
     # Line items with different VAT rates (UK VAT rates)
     line_items = [
         # (description, quantity, unit, unit_price, vat_rate, vat_description)
-        ("Software License - Enterprise Plan", 1, "License", 999.00, 20.0, "Standard Rate"),
+        (
+            "Software License - Enterprise Plan",
+            1,
+            "License",
+            999.00,
+            20.0,
+            "Standard Rate",
+        ),
         ("Cloud Hosting - 12 Months", 12, "Month", 49.99, 20.0, "Standard Rate"),
         ("Children's Books - Educational", 5, "Book", 12.50, 0.0, "Zero Rate"),
         ("Energy Saving LED Bulbs", 20, "Unit", 3.99, 5.0, "Reduced Rate"),
         ("Financial Advisory Services", 10, "Hour", 85.00, 20.0, "Standard Rate"),
-        ("Export to EU - Business Software", 2, "License", 299.00, 0.0, "Zero Rate (Export)"),
+        (
+            "Export to EU - Business Software",
+            2,
+            "License",
+            299.00,
+            0.0,
+            "Zero Rate (Export)",
+        ),
     ]
 
     y_pos -= 25
@@ -450,7 +472,7 @@ def generate_comprehensive_uk_invoice_pdf() -> bytes:
         "VAT Registration: Supplier is registered for VAT in the United Kingdom.",
         "Reverse Charge: Not applicable - UK domestic supply.",
         "MTD Compatible: This invoice contains all required fields for Making Tax Digital.",
-        "Record Keeping: Must be retained for 6 years as per HMRC requirements."
+        "Record Keeping: Must be retained for 6 years as per HMRC requirements.",
     ]
 
     for i, line in enumerate(compliance_text):
@@ -459,9 +481,19 @@ def generate_comprehensive_uk_invoice_pdf() -> bytes:
     # Footer with legal text
     y_pos -= 120
     c.setFont("Helvetica", 8)
-    c.drawString(50, y_pos, "IMPORTANT: This is a test invoice generated for E2E testing purposes.")
-    c.drawString(50, y_pos - 12, "All amounts, VAT details, and business information are fictional.")
-    c.drawString(50, y_pos - 24, "Generated for UK Invoice Processing Pipeline E2E Test Suite.")
+    c.drawString(
+        50,
+        y_pos,
+        "IMPORTANT: This is a test invoice generated for E2E testing purposes.",
+    )
+    c.drawString(
+        50,
+        y_pos - 12,
+        "All amounts, VAT details, and business information are fictional.",
+    )
+    c.drawString(
+        50, y_pos - 24, "Generated for UK Invoice Processing Pipeline E2E Test Suite."
+    )
 
     c.showPage()
     c.save()

@@ -1,19 +1,20 @@
 # tests/unit/bootstrap/initializers/test_ocr_initializer.py
+import asyncio
+import os
+import platform
+import shutil
 import subprocess
+import tempfile
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
-import asyncio
-import platform
-from unittest.mock import Mock, patch, MagicMock, AsyncMock
-from pathlib import Path
-import os
-import tempfile
-import shutil
 
 from ocr_engine.config.app_bootstrap.base import ComponentInitializer
 from ocr_engine.config.app_bootstrap.initializers.ocr import OCRInitializer
 
 pytestmark = pytest.mark.unit
+
 
 class TestOCRInitializer:
     """Test suite for OCRInitializer"""
@@ -50,7 +51,7 @@ class TestOCRInitializer:
     @pytest.fixture
     def mock_subprocess_success(self):
         """Mock successful subprocess execution"""
-        with patch('subprocess.run') as mock_run:
+        with patch("subprocess.run") as mock_run:
             mock_result = Mock()
             mock_result.returncode = 0
             mock_result.stdout = "tesseract 5.3.0\n..."
@@ -60,15 +61,20 @@ class TestOCRInitializer:
     @pytest.fixture
     def mock_subprocess_failure(self):
         """Mock failed subprocess execution"""
-        with patch('subprocess.run') as mock_run:
+        with patch("subprocess.run") as mock_run:
             mock_run.side_effect = FileNotFoundError("Command not found")
             yield mock_run
 
     @pytest.mark.asyncio
-    async def test_initialization_success(self, ocr_initializer, mock_subprocess_success, mock_tessdata_dir):
+    async def test_initialization_success(
+        self, ocr_initializer, mock_subprocess_success, mock_tessdata_dir
+    ):
         """Test successful OCR initialization"""
-        with patch.object(ocr_initializer, '_setup_language_files',
-                          AsyncMock(return_value=mock_tessdata_dir)):
+        with patch.object(
+            ocr_initializer,
+            "_setup_language_files",
+            AsyncMock(return_value=mock_tessdata_dir),
+        ):
             result = await ocr_initializer.initialize()
 
         assert result["success"] is True
@@ -77,10 +83,13 @@ class TestOCRInitializer:
         assert ocr_initializer.initialized is True
 
     @pytest.mark.asyncio
-    async def test_initialization_tesseract_not_installed(self, ocr_initializer, mock_subprocess_failure):
+    async def test_initialization_tesseract_not_installed(
+        self, ocr_initializer, mock_subprocess_failure
+    ):
         """Test initialization when Tesseract is not installed"""
-        with patch.object(ocr_initializer, '_install_tesseract',
-                          AsyncMock(return_value=False)):
+        with patch.object(
+            ocr_initializer, "_install_tesseract", AsyncMock(return_value=False)
+        ):
             result = await ocr_initializer.initialize()
 
         assert result["success"] is False
@@ -91,27 +100,42 @@ class TestOCRInitializer:
     async def test_initialization_install_tesseract_success(self, ocr_initializer):
         """Test initialization with successful Tesseract installation"""
         # First check fails, installation succeeds
-        with patch.object(ocr_initializer, '_check_tesseract_installation',
-                          AsyncMock(side_effect=[False, True])):
-            with patch.object(ocr_initializer, '_install_tesseract',
-                              AsyncMock(return_value=True)):
-                with patch.object(ocr_initializer, '_get_tesseract_version',
-                                  AsyncMock(return_value="5.3.0")):
-                    with patch.object(ocr_initializer, '_setup_language_files',
-                                      AsyncMock(return_value=Path("/tmp/tessdata"))):
+        with patch.object(
+            ocr_initializer,
+            "_check_tesseract_installation",
+            AsyncMock(side_effect=[False, True]),
+        ):
+            with patch.object(
+                ocr_initializer, "_install_tesseract", AsyncMock(return_value=True)
+            ):
+                with patch.object(
+                    ocr_initializer,
+                    "_get_tesseract_version",
+                    AsyncMock(return_value="5.3.0"),
+                ):
+                    with patch.object(
+                        ocr_initializer,
+                        "_setup_language_files",
+                        AsyncMock(return_value=Path("/tmp/tessdata")),
+                    ):
                         result = await ocr_initializer.initialize()
 
         assert result["success"] is True
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("system,expected_command", [
-        ("Darwin", ["brew", "install", "tesseract"]),
-        ("Linux", ["apt-get", "install", "-y", "tesseract-ocr"]),
-    ])
-    async def test_install_tesseract_different_systems(self, ocr_initializer, system, expected_command):
+    @pytest.mark.parametrize(
+        "system,expected_command",
+        [
+            ("Darwin", ["brew", "install", "tesseract"]),
+            ("Linux", ["apt-get", "install", "-y", "tesseract-ocr"]),
+        ],
+    )
+    async def test_install_tesseract_different_systems(
+        self, ocr_initializer, system, expected_command
+    ):
         """Test Tesseract installation on different operating systems"""
-        with patch('platform.system', return_value=system):
-            with patch('subprocess.run') as mock_run:
+        with patch("platform.system", return_value=system):
+            with patch("subprocess.run") as mock_run:
                 mock_result = Mock()
                 mock_result.returncode = 0
                 mock_run.return_value = mock_result
@@ -125,7 +149,7 @@ class TestOCRInitializer:
     @pytest.mark.asyncio
     async def test_install_tesseract_unsupported_system(self, ocr_initializer):
         """Test Tesseract installation on unsupported system"""
-        with patch('platform.system', return_value="Windows"):
+        with patch("platform.system", return_value="Windows"):
             result = await ocr_initializer._install_tesseract()
 
             assert result is False
@@ -133,26 +157,35 @@ class TestOCRInitializer:
     @pytest.mark.asyncio
     async def test_install_tesseract_failure(self, ocr_initializer):
         """Test failed Tesseract installation"""
-        with patch('platform.system', return_value="Linux"):
-            with patch('subprocess.run', side_effect=subprocess.CalledProcessError(1, "apt-get")):
+        with patch("platform.system", return_value="Linux"):
+            with patch(
+                "subprocess.run",
+                side_effect=subprocess.CalledProcessError(1, "apt-get"),
+            ):
                 result = await ocr_initializer._install_tesseract()
 
                 assert result is False
 
     @pytest.mark.asyncio
-    async def test_check_tesseract_installation_success(self, ocr_initializer, mock_subprocess_success):
+    async def test_check_tesseract_installation_success(
+        self, ocr_initializer, mock_subprocess_success
+    ):
         """Test successful Tesseract installation check"""
         result = await ocr_initializer._check_tesseract_installation()
         assert result is True
 
     @pytest.mark.asyncio
-    async def test_check_tesseract_installation_failure(self, ocr_initializer, mock_subprocess_failure):
+    async def test_check_tesseract_installation_failure(
+        self, ocr_initializer, mock_subprocess_failure
+    ):
         """Test failed Tesseract installation check"""
         result = await ocr_initializer._check_tesseract_installation()
         assert result is False
 
     @pytest.mark.asyncio
-    async def test_get_tesseract_version(self, ocr_initializer, mock_subprocess_success):
+    async def test_get_tesseract_version(
+        self, ocr_initializer, mock_subprocess_success
+    ):
         """Test getting Tesseract version"""
         result = await ocr_initializer._get_tesseract_version()
         assert result == "5.3.0"
@@ -160,32 +193,32 @@ class TestOCRInitializer:
     @pytest.mark.asyncio
     async def test_get_tesseract_version_failure(self, ocr_initializer):
         """Test getting Tesseract version when command fails"""
-        with patch('subprocess.run', side_effect=Exception("Command failed")):
+        with patch("subprocess.run", side_effect=Exception("Command failed")):
             result = await ocr_initializer._get_tesseract_version()
             assert result == "Unknown"
 
     @pytest.mark.asyncio
     async def test_setup_language_files_not_found(self, ocr_initializer):
         """Test when language files directory is not found"""
-        with patch('subprocess.run') as mock_run:
+        with patch("subprocess.run") as mock_run:
             mock_result = Mock()
             mock_result.stdout = ""
             mock_run.return_value = mock_result
 
             # Mock Path.exists to always return False
-            with patch.object(Path, 'exists', return_value=False):
+            with patch.object(Path, "exists", return_value=False):
                 result = await ocr_initializer._setup_language_files()
                 assert result is None
 
     @pytest.mark.asyncio
     async def test_setup_language_files_not_found(self, ocr_initializer):
         """Test when language files are not found"""
-        with patch('subprocess.run') as mock_run:
+        with patch("subprocess.run") as mock_run:
             mock_result = Mock()
             mock_result.stdout = ""
             mock_run.return_value = mock_result
 
-            with patch('pathlib.Path.exists', return_value=False):
+            with patch("pathlib.Path.exists", return_value=False):
                 result = await ocr_initializer._setup_language_files()
 
                 assert result is None
@@ -193,20 +226,28 @@ class TestOCRInitializer:
     @pytest.mark.asyncio
     async def test_setup_language_files_exception(self, ocr_initializer):
         """Test exception in language file setup"""
-        with patch('subprocess.run', side_effect=Exception("Setup failed")):
+        with patch("subprocess.run", side_effect=Exception("Setup failed")):
             result = await ocr_initializer._setup_language_files()
             assert result is None
 
     @pytest.mark.asyncio
-    async def test_health_check_healthy(self, ocr_initializer, mock_subprocess_success, mock_tessdata_dir):
+    async def test_health_check_healthy(
+        self, ocr_initializer, mock_subprocess_success, mock_tessdata_dir
+    ):
         """Test healthy OCR system"""
         ocr_initializer.initialized = True
-        os.environ['TESSDATA_PREFIX'] = str(mock_tessdata_dir)
+        os.environ["TESSDATA_PREFIX"] = str(mock_tessdata_dir)
 
-        with patch.object(ocr_initializer, '_check_tesseract_installation',
-                          AsyncMock(return_value=True)):
-            with patch.object(ocr_initializer, '_get_tesseract_version',
-                              AsyncMock(return_value="5.3.0")):
+        with patch.object(
+            ocr_initializer,
+            "_check_tesseract_installation",
+            AsyncMock(return_value=True),
+        ):
+            with patch.object(
+                ocr_initializer,
+                "_get_tesseract_version",
+                AsyncMock(return_value="5.3.0"),
+            ):
                 result = await ocr_initializer.health_check()
 
         assert result["healthy"] is True
@@ -229,8 +270,11 @@ class TestOCRInitializer:
         """Test health check when Tesseract not installed"""
         ocr_initializer.initialized = True
 
-        with patch.object(ocr_initializer, '_check_tesseract_installation',
-                          AsyncMock(return_value=False)):
+        with patch.object(
+            ocr_initializer,
+            "_check_tesseract_installation",
+            AsyncMock(return_value=False),
+        ):
             result = await ocr_initializer.health_check()
 
         assert result["healthy"] is False
@@ -241,8 +285,11 @@ class TestOCRInitializer:
         """Test health check exception handling"""
         ocr_initializer.initialized = True
 
-        with patch.object(ocr_initializer, '_check_tesseract_installation',
-                          side_effect=Exception("Check failed")):
+        with patch.object(
+            ocr_initializer,
+            "_check_tesseract_installation",
+            side_effect=Exception("Check failed"),
+        ):
             result = await ocr_initializer.health_check()
 
         assert result["healthy"] is False
@@ -253,6 +300,7 @@ class TestOCRInitializer:
         """Test OCR system shutdown"""
         # Capture logs from the OCRInitializer logger
         import logging
+
         caplog.set_level(logging.INFO)
 
         await ocr_initializer.shutdown()
@@ -260,11 +308,15 @@ class TestOCRInitializer:
         # Check that appropriate log message was generated
         # The logger name in OCRInitializer is __name__, which is
         # 'bootstrap.initializers.ocr'
-        log_messages = [record.message for record in caplog.records
-                        if 'bootstrap.initializers.ocr' in record.name]
+        log_messages = [
+            record.message
+            for record in caplog.records
+            if "bootstrap.initializers.ocr" in record.name
+        ]
 
-        assert any("OCR system shutdown complete" in message
-                   for message in log_messages)
+        assert any(
+            "OCR system shutdown complete" in message for message in log_messages
+        )
 
     def test_singleton_pattern_not_applicable(self):
         """Verify OCRInitializer doesn't use singleton pattern (should be instantiable)"""
@@ -281,33 +333,40 @@ class TestOCRInitializer:
     @pytest.mark.asyncio
     async def test_initialize_exception_handling(self, ocr_initializer):
         """Test exception handling in initialize method"""
-        with patch.object(ocr_initializer, '_check_tesseract_installation',
-                          side_effect=Exception("Unexpected error")):
+        with patch.object(
+            ocr_initializer,
+            "_check_tesseract_installation",
+            side_effect=Exception("Unexpected error"),
+        ):
             result = await ocr_initializer.initialize()
 
         assert result["success"] is False
         assert "Unexpected error" in result["error"]
         assert ocr_initializer.initialized is False
 
-    @pytest.mark.parametrize("missing_langs,expected_missing", [
-        (["eng", "fra"], []),  # All languages available
-        (["eng", "fra", "deu"], ["deu"]),  # German missing
-        ([], []),  # No languages required
-    ])
+    @pytest.mark.parametrize(
+        "missing_langs,expected_missing",
+        [
+            (["eng", "fra"], []),  # All languages available
+            (["eng", "fra", "deu"], ["deu"]),  # German missing
+            ([], []),  # No languages required
+        ],
+    )
     @pytest.mark.asyncio
-    async def test_language_file_availability(self, ocr_initializer, mock_tessdata_dir,
-                                              missing_langs, expected_missing):
+    async def test_language_file_availability(
+        self, ocr_initializer, mock_tessdata_dir, missing_langs, expected_missing
+    ):
         """Test detection of missing language files"""
         # Temporarily modify config
         ocr_initializer.config.tesseract_languages = missing_langs
 
-        with patch('subprocess.run') as mock_run:
+        with patch("subprocess.run") as mock_run:
             mock_result = Mock()
             mock_result.stdout = ""
             mock_run.return_value = mock_result
 
-            with patch('pathlib.Path.exists', return_value=True):
-                with patch('pathlib.Path.glob') as mock_glob:
+            with patch("pathlib.Path.exists", return_value=True):
+                with patch("pathlib.Path.glob") as mock_glob:
                     # Mock available language files
                     mock_files = [Mock(stem=lang) for lang in ["eng", "fra", "spa"]]
                     mock_glob.return_value = mock_files
@@ -318,21 +377,26 @@ class TestOCRInitializer:
                     # But we've verified the logic path
 
     @pytest.mark.asyncio
-    async def test_environment_variable_setting(self, ocr_initializer, mock_subprocess_success, mock_tessdata_dir):
+    async def test_environment_variable_setting(
+        self, ocr_initializer, mock_subprocess_success, mock_tessdata_dir
+    ):
         """Test that TESSDATA_PREFIX environment variable is set"""
-        original_env = os.environ.get('TESSDATA_PREFIX')
+        original_env = os.environ.get("TESSDATA_PREFIX")
 
-        with patch.object(ocr_initializer, '_setup_language_files',
-                          AsyncMock(return_value=mock_tessdata_dir)):
+        with patch.object(
+            ocr_initializer,
+            "_setup_language_files",
+            AsyncMock(return_value=mock_tessdata_dir),
+        ):
             await ocr_initializer.initialize()
 
-        assert os.environ.get('TESSDATA_PREFIX') == str(mock_tessdata_dir)
+        assert os.environ.get("TESSDATA_PREFIX") == str(mock_tessdata_dir)
 
         # Clean up
         if original_env is not None:
-            os.environ['TESSDATA_PREFIX'] = original_env
+            os.environ["TESSDATA_PREFIX"] = original_env
         else:
-            os.environ.pop('TESSDATA_PREFIX', None)
+            os.environ.pop("TESSDATA_PREFIX", None)
 
 
 # Integration tests for OCRInitializer were moved to tests/integration/ocr_engine/config/app_bootstrap/initializers/test_ocr_initializer_integration.py

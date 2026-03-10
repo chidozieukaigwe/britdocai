@@ -2,20 +2,25 @@
 Production-grade tests for MTD Data Transformer.
 These tests follow industry best practices for financial data processing.
 """
-import pytest
+import uuid
 from datetime import datetime
 from decimal import Decimal
-from unittest.mock import Mock, patch, MagicMock
-import uuid
-from typing import Dict, List, Any
+from typing import Any, Dict, List
+from unittest.mock import MagicMock, Mock, patch
 
-from uk_invoice_processing.transformers.mtd_data_transformer import MTDDataTransformer
-from uk_invoice_processing.models.models import (
-    UKInvoiceData, UKBusinessEntity, UKAddress, ContactInfo,
-    InvoiceLineItem, VATRate, VATRateType, HMRCComplianceResult
-)
+import pytest
+
+from uk_invoice_processing.models.models import (ContactInfo,
+                                                 HMRCComplianceResult,
+                                                 InvoiceLineItem, UKAddress,
+                                                 UKBusinessEntity,
+                                                 UKInvoiceData, VATRate,
+                                                 VATRateType)
+from uk_invoice_processing.transformers.mtd_data_transformer import \
+    MTDDataTransformer
 
 pytestmark = pytest.mark.unit
+
 
 class TestMTDDataTransformer:
     """Main test class for MTD Data Transformer."""
@@ -31,14 +36,14 @@ class TestMTDDataTransformer:
         # Create VAT rates
         standard_vat = VATRate(
             rate_type=VATRateType.STANDARD,
-            percentage=Decimal('20.0'),
-            description="Standard UK VAT Rate"
+            percentage=Decimal("20.0"),
+            description="Standard UK VAT Rate",
         )
 
         zero_vat = VATRate(
             rate_type=VATRateType.ZERO,
-            percentage=Decimal('0.0'),
-            description="Zero rated"
+            percentage=Decimal("0.0"),
+            description="Zero rated",
         )
 
         # Create business entities
@@ -52,12 +57,9 @@ class TestMTDDataTransformer:
                 street="High Street",
                 town_city="London",
                 postcode="SW1A 1AA",
-                postcode_valid=True
+                postcode_valid=True,
             ),
-            contact=ContactInfo(
-                email="supplier@example.com",
-                phone="+441234567890"
-            )
+            contact=ContactInfo(email="supplier@example.com", phone="+441234567890"),
         )
 
         customer = UKBusinessEntity(
@@ -70,12 +72,9 @@ class TestMTDDataTransformer:
                 street="Business Avenue",
                 town_city="Manchester",
                 postcode="M1 1AB",
-                postcode_valid=True
+                postcode_valid=True,
             ),
-            contact=ContactInfo(
-                email="customer@example.com",
-                phone="+441987654321"
-            )
+            contact=ContactInfo(email="customer@example.com", phone="+441987654321"),
         )
 
         # Create line items
@@ -83,25 +82,25 @@ class TestMTDDataTransformer:
             InvoiceLineItem(
                 line_number=1,
                 description="Product A - Premium Service",
-                quantity=Decimal('2'),
-                unit_price=Decimal('100.00'),
-                net_amount=Decimal('200.00'),
+                quantity=Decimal("2"),
+                unit_price=Decimal("100.00"),
+                net_amount=Decimal("200.00"),
                 vat_rate=standard_vat,
-                vat_amount=Decimal('40.00'),
-                line_total=Decimal('240.00'),
-                unit_of_measure="each"
+                vat_amount=Decimal("40.00"),
+                line_total=Decimal("240.00"),
+                unit_of_measure="each",
             ),
             InvoiceLineItem(
                 line_number=2,
                 description="Product B - Zero Rated",
-                quantity=Decimal('1'),
-                unit_price=Decimal('50.00'),
-                net_amount=Decimal('50.00'),
+                quantity=Decimal("1"),
+                unit_price=Decimal("50.00"),
+                net_amount=Decimal("50.00"),
                 vat_rate=zero_vat,
-                vat_amount=Decimal('0.00'),
-                line_total=Decimal('50.00'),
-                unit_of_measure="each"
-            )
+                vat_amount=Decimal("0.00"),
+                line_total=Decimal("50.00"),
+                unit_of_measure="each",
+            ),
         ]
 
         # Create HMRC compliance result
@@ -109,10 +108,15 @@ class TestMTDDataTransformer:
             passed=True,
             missing_required_fields=[],
             validation_errors=[],
-            warnings=[{"field": "tax_point_date", "message": "Using invoice date as tax point"}],
+            warnings=[
+                {
+                    "field": "tax_point_date",
+                    "message": "Using invoice date as tax point",
+                }
+            ],
             tax_point_valid=True,
             vat_number_valid=True,
-            currency_valid=True
+            currency_valid=True,
         )
 
         # Create complete invoice
@@ -125,14 +129,14 @@ class TestMTDDataTransformer:
             vat_number_validated=True,
             supplier=supplier,
             customer=customer,
-            net_amount=Decimal('250.00'),
-            vat_amount=Decimal('40.00'),
-            total_amount=Decimal('290.00'),
+            net_amount=Decimal("250.00"),
+            vat_amount=Decimal("40.00"),
+            total_amount=Decimal("290.00"),
             currency="GBP",
             line_items=line_items,
             hmrc_compliance=compliance,
             data_completeness_score=95.0,
-            extraction_confidence=92.5
+            extraction_confidence=92.5,
         )
 
     @pytest.fixture
@@ -143,9 +147,9 @@ class TestMTDDataTransformer:
             invoice_date=datetime(2024, 1, 1),
             supplier=UKBusinessEntity(name="Minimal Supplier"),
             customer=UKBusinessEntity(name="Minimal Customer"),
-            net_amount=Decimal('100.00'),
-            vat_amount=Decimal('20.00'),
-            total_amount=Decimal('120.00')
+            net_amount=Decimal("100.00"),
+            vat_amount=Decimal("20.00"),
+            total_amount=Decimal("120.00"),
         )
 
     def test_transform_basic_structure(self, transformer, sample_invoice_data):
@@ -154,10 +158,18 @@ class TestMTDDataTransformer:
 
         # Check required MTD fields are present
         required_fields = [
-            "id", "periodKey", "vatDueSales", "vatDueAcquisitions",
-            "totalVatDue", "vatReclaimedCurrPeriod", "netVatDue",
-            "totalValueSalesExVAT", "totalValuePurchasesExVAT",
-            "finalised", "source", "submissionTimestamp"
+            "id",
+            "periodKey",
+            "vatDueSales",
+            "vatDueAcquisitions",
+            "totalVatDue",
+            "vatReclaimedCurrPeriod",
+            "netVatDue",
+            "totalValueSalesExVAT",
+            "totalValuePurchasesExVAT",
+            "finalised",
+            "source",
+            "submissionTimestamp",
         ]
 
         for field in required_fields:
@@ -177,7 +189,7 @@ class TestMTDDataTransformer:
             (datetime(2024, 1, 15), "2024-01"),
             (datetime(2024, 12, 31), "2024-12"),
             (datetime(2023, 6, 1), "2023-06"),
-            (None, None)  # Will use current date
+            (None, None),  # Will use current date
         ]
 
         for date, expected in test_cases:
@@ -223,10 +235,10 @@ class TestMTDDataTransformer:
         purchase_invoice = UKInvoiceData(
             invoice_number="PUR-001",
             invoice_date=datetime(2024, 1, 1),
-            net_amount=Decimal('500.00'),
-            vat_amount=Decimal('100.00'),
-            total_amount=Decimal('600.00'),
-            is_vat_invoice=True
+            net_amount=Decimal("500.00"),
+            vat_amount=Decimal("100.00"),
+            total_amount=Decimal("600.00"),
+            is_vat_invoice=True,
         )
 
         # Mock purchase invoice by setting appropriate fields
@@ -279,8 +291,8 @@ class TestMTDDataTransformer:
             # Customer with minimal info
             customer=UKBusinessEntity(name="Test Customer"),
             # Provide only some financial amounts
-            total_amount=Decimal('290.00'),
-            vat_amount=Decimal('40.00'),
+            total_amount=Decimal("290.00"),
+            vat_amount=Decimal("40.00"),
             # net_amount will be calculated automatically
             vat_number_validated=True,
             hmrc_compliance=HMRCComplianceResult(
@@ -290,8 +302,8 @@ class TestMTDDataTransformer:
                 warnings=[{"field": "currency", "message": "Assuming GBP"}],
                 tax_point_valid=False,
                 vat_number_valid=True,
-                currency_valid=True
-            )
+                currency_valid=True,
+            ),
         )
 
         result = transformer.transform(invoice)
@@ -331,11 +343,11 @@ class TestMTDDataTransformer:
         zero_invoice = UKInvoiceData(
             invoice_number="ZERO-001",
             invoice_date=datetime(2024, 1, 1),
-            net_amount=Decimal('0.00'),
-            vat_amount=Decimal('0.00'),
-            total_amount=Decimal('0.00'),
+            net_amount=Decimal("0.00"),
+            vat_amount=Decimal("0.00"),
+            total_amount=Decimal("0.00"),
             supplier=UKBusinessEntity(name="Zero Supplier"),
-            customer=UKBusinessEntity(name="Zero Customer")
+            customer=UKBusinessEntity(name="Zero Customer"),
         )
 
         result = transformer.transform(zero_invoice)
@@ -351,21 +363,23 @@ class TestMTDDataTransformer:
         edge_cases = [
             (datetime(2024, 2, 29), "2024-02"),  # Leap year
             (datetime(2023, 12, 31), "2023-12"),  # Year end
-            (datetime(2024, 1, 1), "2024-01"),   # Year start
+            (datetime(2024, 1, 1), "2024-01"),  # Year start
         ]
 
         for date, expected_period in edge_cases:
             invoice = UKInvoiceData(
                 invoice_number=f"EDGE-{date.strftime('%Y%m%d')}",
                 invoice_date=date,
-                net_amount=Decimal('100.00'),
-                vat_amount=Decimal('20.00')
+                net_amount=Decimal("100.00"),
+                vat_amount=Decimal("20.00"),
             )
 
             result = transformer.transform(invoice)
             assert result["periodKey"] == expected_period
 
-    def test_create_submission_multiple_invoices(self, transformer, sample_invoice_data):
+    def test_create_submission_multiple_invoices(
+        self, transformer, sample_invoice_data
+    ):
         """Test creating submission with multiple invoices."""
         # Create multiple invoices
         invoices = [
@@ -373,12 +387,12 @@ class TestMTDDataTransformer:
             UKInvoiceData(
                 invoice_number="INV-2024-002",
                 invoice_date=datetime(2024, 1, 20),
-                net_amount=Decimal('300.00'),
-                vat_amount=Decimal('60.00'),
-                total_amount=Decimal('360.00'),
+                net_amount=Decimal("300.00"),
+                vat_amount=Decimal("60.00"),
+                total_amount=Decimal("360.00"),
                 supplier=UKBusinessEntity(name="Supplier 2"),
-                customer=UKBusinessEntity(name="Customer 2")
-            )
+                customer=UKBusinessEntity(name="Customer 2"),
+            ),
         ]
 
         submission = transformer.create_submission(invoices)
@@ -395,7 +409,7 @@ class TestMTDDataTransformer:
         totals = submission["totals"]
         assert totals["totalNetAmount"] == 550.0  # 250 + 300
         assert totals["totalVatAmount"] == 100.0  # 40 + 60
-        assert totals["totalAmount"] == 650.0     # 290 + 360
+        assert totals["totalAmount"] == 650.0  # 290 + 360
         assert totals["invoiceCount"] == 2
 
         # Check metadata
@@ -424,10 +438,10 @@ class TestMTDDataTransformer:
         assert len(submission["invoices"]) == 1
         assert submission["metadata"]["invoiceCount"] == 1
 
-    @patch.object(uuid, 'uuid4')
+    @patch.object(uuid, "uuid4")
     def test_id_generation(self, mock_uuid, transformer, sample_invoice_data):
         """Test UUID generation for transactions."""
-        mock_uuid.return_value = uuid.UUID('12345678-1234-5678-1234-567812345678')
+        mock_uuid.return_value = uuid.UUID("12345678-1234-5678-1234-567812345678")
 
         result = transformer.transform(sample_invoice_data)
 
@@ -439,7 +453,7 @@ class TestMTDDataTransformer:
 
         timestamp = result["submissionTimestamp"]
         # Try to parse as ISO format
-        parsed = datetime.fromisoformat(timestamp.replace('Z', '+00:00'))
+        parsed = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
         assert isinstance(parsed, datetime)
 
     def test_hmrc_api_compatibility(self, transformer, sample_invoice_data):
@@ -449,30 +463,45 @@ class TestMTDDataTransformer:
         # Check HMRC VAT return structure compatibility
         # Based on HMRC API specification
         required_api_fields = [
-            "periodKey", "vatDueSales", "vatDueAcquisitions",
-            "totalVatDue", "vatReclaimedCurrPeriod", "netVatDue",
-            "totalValueSalesExVAT", "totalValuePurchasesExVAT",
-            "totalValueGoodsSuppliedExVAT", "totalAcquisitionsExVAT"
+            "periodKey",
+            "vatDueSales",
+            "vatDueAcquisitions",
+            "totalVatDue",
+            "vatReclaimedCurrPeriod",
+            "netVatDue",
+            "totalValueSalesExVAT",
+            "totalValuePurchasesExVAT",
+            "totalValueGoodsSuppliedExVAT",
+            "totalAcquisitionsExVAT",
         ]
 
         for field in required_api_fields:
             assert field in result, f"Missing HMRC API field: {field}"
-            assert result[field] is not None, f"HMRC API field {field} should not be None"
+            assert (
+                result[field] is not None
+            ), f"HMRC API field {field} should not be None"
 
     def test_data_type_consistency(self, transformer, sample_invoice_data):
         """Test all numeric fields are floats (required by JSON serialization)."""
         result = transformer.transform(sample_invoice_data)
 
         numeric_fields = [
-            "vatDueSales", "vatDueAcquisitions", "totalVatDue",
-            "vatReclaimedCurrPeriod", "netVatDue", "totalValueSalesExVAT",
-            "totalValuePurchasesExVAT", "totalValueGoodsSuppliedExVAT",
-            "totalAcquisitionsExVAT"
+            "vatDueSales",
+            "vatDueAcquisitions",
+            "totalVatDue",
+            "vatReclaimedCurrPeriod",
+            "netVatDue",
+            "totalValueSalesExVAT",
+            "totalValuePurchasesExVAT",
+            "totalValueGoodsSuppliedExVAT",
+            "totalAcquisitionsExVAT",
         ]
 
         for field in numeric_fields:
             value = result[field]
-            assert isinstance(value, (int, float)), f"Field {field} should be numeric, got {type(value)}"
+            assert isinstance(
+                value, (int, float)
+            ), f"Field {field} should be numeric, got {type(value)}"
             # Convert to float for consistency
             result[field] = float(value)
 
@@ -481,11 +510,11 @@ class TestMTDDataTransformer:
         large_invoice = UKInvoiceData(
             invoice_number="LARGE-001",
             invoice_date=datetime(2024, 1, 1),
-            net_amount=Decimal('9999999.99'),
-            vat_amount=Decimal('1999999.998'),  # Will be rounded
-            total_amount=Decimal('11999999.988'),
+            net_amount=Decimal("9999999.99"),
+            vat_amount=Decimal("1999999.998"),  # Will be rounded
+            total_amount=Decimal("11999999.988"),
             supplier=UKBusinessEntity(name="Large Corp"),
-            customer=UKBusinessEntity(name="Big Customer")
+            customer=UKBusinessEntity(name="Big Customer"),
         )
 
         result = transformer.transform(large_invoice)
@@ -500,11 +529,11 @@ class TestMTDDataTransformer:
         precise_invoice = UKInvoiceData(
             invoice_number="PRECISE-001",
             invoice_date=datetime(2024, 1, 1),
-            net_amount=Decimal('123.456'),
-            vat_amount=Decimal('24.6912'),
-            total_amount=Decimal('148.1472'),
+            net_amount=Decimal("123.456"),
+            vat_amount=Decimal("24.6912"),
+            total_amount=Decimal("148.1472"),
             supplier=UKBusinessEntity(name="Precise Ltd"),
-            customer=UKBusinessEntity(name="Exact Inc")
+            customer=UKBusinessEntity(name="Exact Inc"),
         )
 
         result = transformer.transform(precise_invoice)
@@ -533,12 +562,17 @@ class TestMTDDataTransformer:
         assert result["finalised"] is True
         assert result["source"] == "ocr_pipeline"
 
-    @pytest.mark.parametrize("net_amount,vat_amount,expected_box6,expected_box1", [
-        (100.0, 20.0, 100.0, 20.0),
-        (0.0, 0.0, 0.0, 0.0),
-        (999.99, 199.998, 999.99, 199.998),
-    ])
-    def test_parametrized_calculations(self, transformer, net_amount, vat_amount, expected_box6, expected_box1):
+    @pytest.mark.parametrize(
+        "net_amount,vat_amount,expected_box6,expected_box1",
+        [
+            (100.0, 20.0, 100.0, 20.0),
+            (0.0, 0.0, 0.0, 0.0),
+            (999.99, 199.998, 999.99, 199.998),
+        ],
+    )
+    def test_parametrized_calculations(
+        self, transformer, net_amount, vat_amount, expected_box6, expected_box1
+    ):
         """Parametrized test for amount calculations."""
         invoice = UKInvoiceData(
             invoice_number="PARAM-001",
@@ -546,7 +580,7 @@ class TestMTDDataTransformer:
             net_amount=Decimal(str(net_amount)),
             vat_amount=Decimal(str(vat_amount)),
             supplier=UKBusinessEntity(name="Test"),
-            customer=UKBusinessEntity(name="Test")
+            customer=UKBusinessEntity(name="Test"),
         )
 
         result = transformer.transform(invoice)
@@ -621,14 +655,14 @@ class TestMTDDataTransformerIntegration:
         # Create VAT rates
         standard_vat = VATRate(
             rate_type=VATRateType.STANDARD,
-            percentage=Decimal('20.0'),
-            description="Standard UK VAT Rate"
+            percentage=Decimal("20.0"),
+            description="Standard UK VAT Rate",
         )
 
         zero_vat = VATRate(
             rate_type=VATRateType.ZERO,
-            percentage=Decimal('0.0'),
-            description="Zero rated"
+            percentage=Decimal("0.0"),
+            description="Zero rated",
         )
 
         # Create business entities
@@ -642,12 +676,9 @@ class TestMTDDataTransformerIntegration:
                 street="High Street",
                 town_city="London",
                 postcode="SW1A 1AA",
-                postcode_valid=True
+                postcode_valid=True,
             ),
-            contact=ContactInfo(
-                email="supplier@example.com",
-                phone="+441234567890"
-            )
+            contact=ContactInfo(email="supplier@example.com", phone="+441234567890"),
         )
 
         customer = UKBusinessEntity(
@@ -660,12 +691,9 @@ class TestMTDDataTransformerIntegration:
                 street="Business Avenue",
                 town_city="Manchester",
                 postcode="M1 1AB",
-                postcode_valid=True
+                postcode_valid=True,
             ),
-            contact=ContactInfo(
-                email="customer@example.com",
-                phone="+441987654321"
-            )
+            contact=ContactInfo(email="customer@example.com", phone="+441987654321"),
         )
 
         # Create line items
@@ -673,25 +701,25 @@ class TestMTDDataTransformerIntegration:
             InvoiceLineItem(
                 line_number=1,
                 description="Product A - Premium Service",
-                quantity=Decimal('2'),
-                unit_price=Decimal('100.00'),
-                net_amount=Decimal('200.00'),
+                quantity=Decimal("2"),
+                unit_price=Decimal("100.00"),
+                net_amount=Decimal("200.00"),
                 vat_rate=standard_vat,
-                vat_amount=Decimal('40.00'),
-                line_total=Decimal('240.00'),
-                unit_of_measure="each"
+                vat_amount=Decimal("40.00"),
+                line_total=Decimal("240.00"),
+                unit_of_measure="each",
             ),
             InvoiceLineItem(
                 line_number=2,
                 description="Product B - Zero Rated",
-                quantity=Decimal('1'),
-                unit_price=Decimal('50.00'),
-                net_amount=Decimal('50.00'),
+                quantity=Decimal("1"),
+                unit_price=Decimal("50.00"),
+                net_amount=Decimal("50.00"),
                 vat_rate=zero_vat,
-                vat_amount=Decimal('0.00'),
-                line_total=Decimal('50.00'),
-                unit_of_measure="each"
-            )
+                vat_amount=Decimal("0.00"),
+                line_total=Decimal("50.00"),
+                unit_of_measure="each",
+            ),
         ]
 
         # Create HMRC compliance result
@@ -699,10 +727,15 @@ class TestMTDDataTransformerIntegration:
             passed=True,
             missing_required_fields=[],
             validation_errors=[],
-            warnings=[{"field": "tax_point_date", "message": "Using invoice date as tax point"}],
+            warnings=[
+                {
+                    "field": "tax_point_date",
+                    "message": "Using invoice date as tax point",
+                }
+            ],
             tax_point_valid=True,
             vat_number_valid=True,
-            currency_valid=True
+            currency_valid=True,
         )
 
         # Create complete invoice
@@ -715,19 +748,20 @@ class TestMTDDataTransformerIntegration:
             vat_number_validated=True,
             supplier=supplier,
             customer=customer,
-            net_amount=Decimal('250.00'),
-            vat_amount=Decimal('40.00'),
-            total_amount=Decimal('290.00'),
+            net_amount=Decimal("250.00"),
+            vat_amount=Decimal("40.00"),
+            total_amount=Decimal("290.00"),
             currency="GBP",
             line_items=line_items,
             hmrc_compliance=compliance,
             data_completeness_score=95.0,
-            extraction_confidence=92.5
+            extraction_confidence=92.5,
         )
 
     def test_end_to_end_invoice_processing(self):
         """Test complete invoice processing pipeline."""
-        from uk_invoice_processing.transformers.mtd_data_transformer import MTDDataTransformer
+        from uk_invoice_processing.transformers.mtd_data_transformer import \
+            MTDDataTransformer
 
         transformer = MTDDataTransformer()
 
@@ -738,13 +772,13 @@ class TestMTDDataTransformerIntegration:
             street="Victoria Street",
             town_city="London",
             postcode="SW1H 0ET",
-            postcode_valid=True
+            postcode_valid=True,
         )
 
         supplier = UKBusinessEntity(
             name="HM Revenue & Customs",
             vat_number="GB888800000",
-            address=supplier_address
+            address=supplier_address,
         )
 
         invoice = UKInvoiceData(
@@ -755,9 +789,9 @@ class TestMTDDataTransformerIntegration:
             vat_number_validated=True,
             supplier=supplier,
             customer=UKBusinessEntity(name="Test Business"),
-            net_amount=Decimal('1000.00'),
-            vat_amount=Decimal('200.00'),
-            total_amount=Decimal('1200.00'),
+            net_amount=Decimal("1000.00"),
+            vat_amount=Decimal("200.00"),
+            total_amount=Decimal("1200.00"),
             currency="GBP",
             hmrc_compliance=HMRCComplianceResult(
                 passed=True,
@@ -766,9 +800,9 @@ class TestMTDDataTransformerIntegration:
                 warnings=[],
                 tax_point_valid=True,
                 vat_number_valid=True,
-                currency_valid=True
+                currency_valid=True,
             ),
-            data_completeness_score=100.0
+            data_completeness_score=100.0,
         )
 
         # Transform
@@ -806,10 +840,10 @@ class TestMTDDataTransformerIntegration:
             invoice = UKInvoiceData(
                 invoice_number=f"PERF  {i}",
                 invoice_date=datetime(2024, 1, 1),
-                net_amount=Decimal('100.00'),
-                vat_amount=Decimal('20.00'),
+                net_amount=Decimal("100.00"),
+                vat_amount=Decimal("20.00"),
                 supplier=UKBusinessEntity(name=f"Supplier {i}"),
-                customer=UKBusinessEntity(name=f"Customer {i}")
+                customer=UKBusinessEntity(name=f"Customer {i}"),
             )
             invoices.append(invoice)
 
@@ -825,4 +859,3 @@ class TestMTDDataTransformerIntegration:
         # Verify all invoices processed
         assert len(submission["invoices"]) == 100
         assert submission["totals"]["invoiceCount"] == 100
-

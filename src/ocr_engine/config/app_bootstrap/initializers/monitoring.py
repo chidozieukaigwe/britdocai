@@ -1,9 +1,11 @@
-from typing import Dict, Any
 import logging
 import logging.config
 import sys
 from pathlib import Path
+from typing import Any, Dict
+
 import sentry_sdk
+
 from ocr_engine.config.app_bootstrap.base import ComponentInitializer
 
 logger = logging.getLogger(__name__)
@@ -37,7 +39,7 @@ class MonitoringInitializer(ComponentInitializer):
                 "log_level": self.config.log_level,
                 "sentry_initialized": sentry_initialized,
                 "metrics_initialized": metrics_initialized,
-                "enable_json_logging": self.config.enable_json_logging
+                "enable_json_logging": self.config.enable_json_logging,
             }
 
         except Exception as e:
@@ -46,7 +48,7 @@ class MonitoringInitializer(ComponentInitializer):
             return {
                 "success": False,
                 "message": f"Monitoring initialization failed: {str(e)}",
-                "error": str(e)
+                "error": str(e),
             }
 
     async def _setup_logging(self):
@@ -56,78 +58,76 @@ class MonitoringInitializer(ComponentInitializer):
         if self.config.enable_json_logging:
             try:
                 from pythonjsonlogger import jsonlogger
-                formatter_class = 'pythonjsonlogger.jsonlogger.JsonFormatter'
+
+                formatter_class = "pythonjsonlogger.jsonlogger.JsonFormatter"
             except ImportError:
-                logger.warning("python-json-logger not installed, falling back to standard logging")
+                logger.warning(
+                    "python-json-logger not installed, falling back to standard logging"
+                )
                 self.config.enable_json_logging = False
-                formatter_class = 'standard'
+                formatter_class = "standard"
         else:
-            formatter_class = 'standard'
+            formatter_class = "standard"
 
         log_config = {
-            'version': 1,
-            'disable_existing_loggers': False,
-            'formatters': {
-                'standard': {
-                    'format': '%(asctime)s [%(levelname)s] %(name)s: %(message)s',
-                    'datefmt': '%Y-%m-%d %H:%M:%S'
+            "version": 1,
+            "disable_existing_loggers": False,
+            "formatters": {
+                "standard": {
+                    "format": "%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+                    "datefmt": "%Y-%m-%d %H:%M:%S",
                 }
             },
-            'handlers': {
-                'console': {
-                    'class': 'logging.StreamHandler',
-                    'formatter': 'standard',
-                    'stream': sys.stdout
+            "handlers": {
+                "console": {
+                    "class": "logging.StreamHandler",
+                    "formatter": "standard",
+                    "stream": sys.stdout,
                 }
             },
-            'root': {
-                'handlers': ['console'],
-                'level': self.config.log_level
+            "root": {"handlers": ["console"], "level": self.config.log_level},
+            "loggers": {
+                "uvicorn": {
+                    "handlers": ["console"],
+                    "level": "INFO",
+                    "propagate": False,
+                },
+                "uvicorn.error": {"level": "INFO"},
+                "uvicorn.access": {
+                    "handlers": ["console"],
+                    "level": "INFO",
+                    "propagate": False,
+                },
+                "user_management": {
+                    "handlers": ["console"],
+                    "level": "INFO",
+                    "propagate": False,
+                },
             },
-            'loggers': {
-                'uvicorn': {
-                    'handlers': ['console'],
-                    'level': 'INFO',
-                    'propagate': False
-                },
-                'uvicorn.error': {
-                    'level': 'INFO'
-                },
-                'uvicorn.access': {
-                    'handlers': ['console'],
-                    'level': 'INFO',
-                    'propagate': False
-                },
-                'user_management': {
-                    'handlers': ['console'],
-                    'level': 'INFO',
-                    'propagate': False
-                },
-            }
         }
 
         # Add JSON formatter if enabled and available
-        if self.config.enable_json_logging and formatter_class != 'standard':
-            log_config['formatters']['json'] = {
-                '()': formatter_class,
-                'format': '%(asctime)s %(levelname)s %(name)s %(message)s'
+        if self.config.enable_json_logging and formatter_class != "standard":
+            log_config["formatters"]["json"] = {
+                "()": formatter_class,
+                "format": "%(asctime)s %(levelname)s %(name)s %(message)s",
             }
-            log_config['handlers']['console']['formatter'] = 'json'
+            log_config["handlers"]["console"]["formatter"] = "json"
 
         # Add file handler if log_file is specified
         if self.config.log_file:
             log_path = Path(self.config.log_file)
             log_path.parent.mkdir(parents=True, exist_ok=True)
 
-            log_config['handlers']['file'] = {
-                'class': 'logging.handlers.RotatingFileHandler',
-                'filename': str(log_path),
-                'formatter': 'standard',
-                'maxBytes': self.config.log_rotation_size,
-                'backupCount': self.config.log_backup_count
+            log_config["handlers"]["file"] = {
+                "class": "logging.handlers.RotatingFileHandler",
+                "filename": str(log_path),
+                "formatter": "standard",
+                "maxBytes": self.config.log_rotation_size,
+                "backupCount": self.config.log_backup_count,
             }
 
-            log_config['root']['handlers'].append('file')
+            log_config["root"]["handlers"].append("file")
 
         # Apply logging configuration
         logging.config.dictConfig(log_config)
@@ -148,6 +148,7 @@ class MonitoringInitializer(ComponentInitializer):
             # AppConfig values to avoid attribute errors.
             try:
                 from ocr_engine.config.factory import get_config
+
                 app_cfg = get_config()
             except Exception:
                 app_cfg = None
@@ -188,14 +189,20 @@ class MonitoringInitializer(ComponentInitializer):
             # Importing the metrics module registers any counters/gauges with the global registry
             try:
                 import prometheus_client as _prom
-                # Import our application metrics so counters are registered
-                import ocr_engine.metrics.feature_gating as _fg  # noqa: F401
+
                 # Also import auth and core observability metrics so they are registered on startup
                 import ocr_engine.metrics.auth_metrics as _am  # noqa: F401
+                # Import our application metrics so counters are registered
+                import ocr_engine.metrics.feature_gating as _fg  # noqa: F401
                 import ocr_engine.metrics.observability_core as _oc  # noqa: F401
-                logger.info("Prometheus client available and feature_gating and auth metrics registered")
+
+                logger.info(
+                    "Prometheus client available and feature_gating and auth metrics registered"
+                )
             except Exception as e:
-                logger.warning(f"Prometheus client not initialized or metrics import failed: {e}")
+                logger.warning(
+                    f"Prometheus client not initialized or metrics import failed: {e}"
+                )
 
             logger.info("Metrics system initialized")
             return True
@@ -224,5 +231,5 @@ class MonitoringInitializer(ComponentInitializer):
             "message": "Monitoring system is healthy",
             "log_level": self.config.log_level,
             "enable_metrics": self.config.enable_metrics,
-            "log_file": self.config.log_file or "N/A"
+            "log_file": self.config.log_file or "N/A",
         }

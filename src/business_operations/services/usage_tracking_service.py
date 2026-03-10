@@ -1,25 +1,27 @@
 import logging
-from datetime import datetime, timedelta, timezone
-from typing import Dict, Any, Optional
-from decimal import Decimal
 import os
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from typing import Any, Dict, Optional
 
-
-from business_operations.models.usage_models import UsageRecord, UsageType, QuotaLimit
-from pymongo import ReturnDocument
 import sentry_sdk
+from pymongo import ReturnDocument
+
+from business_operations.models.usage_models import (QuotaLimit, UsageRecord,
+                                                     UsageType)
 
 logger = logging.getLogger("business.operations.usage")
+
 
 class UsageTrackingService:
     """Service for tracking usage and enforcing quotas"""
 
     def __init__(self, db_service: Optional[object] = None):
         self.unit_pricing = {
-            UsageType.PAGE_PROCESSING: Decimal('0.10'),  # $0.10 per page
-            UsageType.DOCUMENT_PROCESSING: Decimal('0.50'),  # $0.50 per document
-            UsageType.API_CALL: Decimal('0.01'),  # $0.01 per API call
-            UsageType.STORAGE: Decimal('0.02'),  # $0.02 per MB per month
+            UsageType.PAGE_PROCESSING: Decimal("0.10"),  # $0.10 per page
+            UsageType.DOCUMENT_PROCESSING: Decimal("0.50"),  # $0.50 per document
+            UsageType.API_CALL: Decimal("0.01"),  # $0.01 per API call
+            UsageType.STORAGE: Decimal("0.02"),  # $0.02 per MB per month
         }
         # Optional injected DB service (used by tests / integration fakes). When provided,
         # methods will use this DB instead of the global get_database_service().database.
@@ -35,9 +37,16 @@ class UsageTrackingService:
         if self._injected_db_service is not None:
             return self._injected_db_service
         from ocr_engine.config.dependencies import get_database_service
+
         return get_database_service().database
 
-    async def check_and_reserve(self, user_id: str, *args, usage_type: Optional[UsageType] = None, quantity: Optional[float] = None) -> Dict[str, Any]:
+    async def check_and_reserve(
+        self,
+        user_id: str,
+        *args,
+        usage_type: Optional[UsageType] = None,
+        quantity: Optional[float] = None,
+    ) -> Dict[str, Any]:
         """Atomically check quota and reserve (increment) usage for a billing cycle.
 
         Returns a dict with keys: allowed (bool), limit (optional), current_usage (optional), error (optional)
@@ -65,7 +74,10 @@ class UsageTrackingService:
                     # Match by name or value (case-insensitive)
                     found = None
                     for member in UsageType:
-                        if member.name.lower() == usage_type.lower() or str(member.value).lower() == usage_type.lower():
+                        if (
+                            member.name.lower() == usage_type.lower()
+                            or str(member.value).lower() == usage_type.lower()
+                        ):
                             found = member
                             break
                     if found is not None:
@@ -73,13 +85,13 @@ class UsageTrackingService:
                     else:
                         # Last resort: try map common names
                         mapping = {
-                            'document': UsageType.DOCUMENT_PROCESSING,
-                            'documents': UsageType.DOCUMENT_PROCESSING,
-                            'page': UsageType.PAGE_PROCESSING,
-                            'page_processing': UsageType.PAGE_PROCESSING,
-                            'api': UsageType.API_CALL,
-                            'api_call': UsageType.API_CALL,
-                            'storage': UsageType.STORAGE,
+                            "document": UsageType.DOCUMENT_PROCESSING,
+                            "documents": UsageType.DOCUMENT_PROCESSING,
+                            "page": UsageType.PAGE_PROCESSING,
+                            "page_processing": UsageType.PAGE_PROCESSING,
+                            "api": UsageType.API_CALL,
+                            "api_call": UsageType.API_CALL,
+                            "storage": UsageType.STORAGE,
                         }
                         usage_type = mapping.get(usage_type.lower(), usage_type)
                 except Exception:
@@ -112,11 +124,14 @@ class UsageTrackingService:
             if subscription is None:
                 try:
                     import asyncio as _asyncio
+
                     # increase retries to reduce race window when subscription is being upserted
                     # (short-term mitigation). We keep sleeps small to avoid long blocking in fast tests.
                     for _attempt in range(50):
                         await _asyncio.sleep(0.02)
-                        subscription = await db.subscriptions.find_one({"user_id": user_id})
+                        subscription = await db.subscriptions.find_one(
+                            {"user_id": user_id}
+                        )
                         if subscription is not None:
                             break
                 except Exception:
@@ -145,7 +160,11 @@ class UsageTrackingService:
                 is_hard = subscription.get("is_hard_limit", True)
 
                 # Quick denial: if single quantity exceeds a hard subscription limit
-                if limit_value is not None and is_hard and quantity > float(limit_value):
+                if (
+                    limit_value is not None
+                    and is_hard
+                    and quantity > float(limit_value)
+                ):
                     return {"allowed": False, "limit": limit_value}
 
             # Build set_on_insert doc
@@ -163,6 +182,7 @@ class UsageTrackingService:
             # deny reservations until the quota record is seeded by the subscription updater.
             try:
                 import asyncio as _asyncio
+
                 quota_exists = await db.quota_limits.find_one(query)
                 if quota_exists is None:
                     # short retry loop for quota document appearance
@@ -172,21 +192,26 @@ class UsageTrackingService:
                         if quota_exists is not None:
                             break
                 if quota_exists is None:
-                    logger.warning(f"Quota limits for user {user_id} not present yet; denying reservation to avoid over-allocation")
+                    logger.warning(
+                        f"Quota limits for user {user_id} not present yet; denying reservation to avoid over-allocation"
+                    )
                     return {"allowed": False, "limit": limit_value}
             except Exception as e:
                 # If anything goes wrong checking quota existence, conservatively deny
                 sentry_sdk.capture_exception(e)
-                logger.warning(f"Error while checking quota_limits existence for user {user_id}; denying reservation")
+                logger.warning(
+                    f"Error while checking quota_limits existence for user {user_id}; denying reservation"
+                )
                 return {"allowed": False, "limit": limit_value}
 
             # --- Robust atomic path: try conditional update_one first, then fallback to safe create+conditional update by _id ---
             try:
                 # Ensure a unique index on (user_id, usage_type, billing_cycle) is best-effort
                 try:
-                    await db.quota_limits.create_index([
-                        ("user_id", 1), ("usage_type", 1), ("billing_cycle", 1)
-                    ], unique=True)
+                    await db.quota_limits.create_index(
+                        [("user_id", 1), ("usage_type", 1), ("billing_cycle", 1)],
+                        unique=True,
+                    )
                 except Exception:
                     pass
 
@@ -197,16 +222,17 @@ class UsageTrackingService:
                 # If the underlying driver exposes a client and supports sessions/transactions,
                 # prefer a transactionally-seeded + conditional increment path to avoid race windows
                 # where a concurrent subscription upsert may be seeding quota_limits.
-                client = getattr(db, 'client', None)
+                client = getattr(db, "client", None)
                 if client is not None:
                     # Attempt to obtain a session context in a way that supports both
                     # Motor (async) and sync/patched clients used in tests.
                     try:
                         session_ctx = None
-                        start_fn = getattr(client, 'start_session', None)
+                        start_fn = getattr(client, "start_session", None)
                         if start_fn is not None:
                             raw = start_fn()
                             import inspect as _inspect
+
                             if _inspect.isawaitable(raw):
                                 try:
                                     session_ctx = await raw
@@ -216,24 +242,38 @@ class UsageTrackingService:
                                 session_ctx = raw
 
                         # If we received an async context manager, use it; otherwise skip transactional path
-                        if session_ctx is not None and hasattr(session_ctx, '__aenter__'):
+                        if session_ctx is not None and hasattr(
+                            session_ctx, "__aenter__"
+                        ):
                             try:
                                 async with session_ctx as session:
                                     try:
                                         async with session.start_transaction():
                                             # Within a transaction: ensure quota_limits exists and perform conditional increment
-                                            quota_doc = await db.quota_limits.find_one(query, session=session)
+                                            quota_doc = await db.quota_limits.find_one(
+                                                query, session=session
+                                            )
                                             if quota_doc is None:
                                                 seed_doc = {
                                                     "user_id": query.get("user_id"),
-                                                    "usage_type": query.get("usage_type"),
-                                                    "billing_cycle": query.get("billing_cycle"),
-                                                    "limit_value": float(limit_value) if limit_value is not None else None,
+                                                    "usage_type": query.get(
+                                                        "usage_type"
+                                                    ),
+                                                    "billing_cycle": query.get(
+                                                        "billing_cycle"
+                                                    ),
+                                                    "limit_value": float(limit_value)
+                                                    if limit_value is not None
+                                                    else None,
                                                     "is_hard_limit": is_hard,
                                                     "current_usage": 0,
-                                                    "reset_date": set_on_insert["reset_date"],
+                                                    "reset_date": set_on_insert[
+                                                        "reset_date"
+                                                    ],
                                                 }
-                                                await db.quota_limits.insert_one(seed_doc, session=session)
+                                                await db.quota_limits.insert_one(
+                                                    seed_doc, session=session
+                                                )
                                                 quota_doc = seed_doc
 
                                             conditional_filter = {
@@ -241,17 +281,51 @@ class UsageTrackingService:
                                                 "$or": [
                                                     {"limit_value": None},
                                                     {"is_hard_limit": False},
-                                                    {"current_usage": {"$lte": (quota_doc.get("limit_value") if quota_doc.get("limit_value") is not None else float('inf')) - quantity}}
-                                                ]
+                                                    {
+                                                        "current_usage": {
+                                                            "$lte": (
+                                                                quota_doc.get(
+                                                                    "limit_value"
+                                                                )
+                                                                if quota_doc.get(
+                                                                    "limit_value"
+                                                                )
+                                                                is not None
+                                                                else float("inf")
+                                                            )
+                                                            - quantity
+                                                        }
+                                                    },
+                                                ],
                                             }
 
-                                            res = await db.quota_limits.update_one(conditional_filter, {"$inc": {"current_usage": quantity}}, session=session)
-                                            if getattr(res, 'matched_count', 0) == 1:
-                                                after = await db.quota_limits.find_one(query, session=session)
-                                                return {"allowed": True, "limit": after.get("limit_value"), "current_usage": after.get("current_usage")}
+                                            res = await db.quota_limits.update_one(
+                                                conditional_filter,
+                                                {"$inc": {"current_usage": quantity}},
+                                                session=session,
+                                            )
+                                            if getattr(res, "matched_count", 0) == 1:
+                                                after = await db.quota_limits.find_one(
+                                                    query, session=session
+                                                )
+                                                return {
+                                                    "allowed": True,
+                                                    "limit": after.get("limit_value"),
+                                                    "current_usage": after.get(
+                                                        "current_usage"
+                                                    ),
+                                                }
 
-                                            after = await db.quota_limits.find_one(query, session=session)
-                                            return {"allowed": False, "limit": after.get("limit_value"), "current_usage": after.get("current_usage")}
+                                            after = await db.quota_limits.find_one(
+                                                query, session=session
+                                            )
+                                            return {
+                                                "allowed": False,
+                                                "limit": after.get("limit_value"),
+                                                "current_usage": after.get(
+                                                    "current_usage"
+                                                ),
+                                            }
                                     except Exception:
                                         # Transaction failed; fall through to non-transactional path
                                         pass
@@ -271,19 +345,36 @@ class UsageTrackingService:
                             "$or": [
                                 {"limit_value": None},
                                 {"is_hard_limit": False},
-                                {"current_usage": {"$lte": (limit_value if limit_value is not None else float('inf')) - quantity}}
-                            ]
+                                {
+                                    "current_usage": {
+                                        "$lte": (
+                                            limit_value
+                                            if limit_value is not None
+                                            else float("inf")
+                                        )
+                                        - quantity
+                                    }
+                                },
+                            ],
                         }
 
                         # Try to atomically increment existing quota doc using update_one (respects conditional filter in FakeDB)
                         try:
-                            res = await db.quota_limits.update_one(conditional_filter, {"$inc": {"current_usage": quantity}}, upsert=False)
+                            res = await db.quota_limits.update_one(
+                                conditional_filter,
+                                {"$inc": {"current_usage": quantity}},
+                                upsert=False,
+                            )
                         except Exception:
                             res = None
 
-                        if res is not None and getattr(res, 'matched_count', 0) == 1:
+                        if res is not None and getattr(res, "matched_count", 0) == 1:
                             after = await db.quota_limits.find_one(query)
-                            return {"allowed": True, "limit": after.get("limit_value"), "current_usage": after.get("current_usage")}
+                            return {
+                                "allowed": True,
+                                "limit": after.get("limit_value"),
+                                "current_usage": after.get("current_usage"),
+                            }
 
                         # Fallback: try find_one_and_update without upsert (some drivers support this atomically)
                         try:
@@ -297,7 +388,11 @@ class UsageTrackingService:
                             updated = None
 
                         if updated is not None:
-                            return {"allowed": True, "limit": updated.get("limit_value"), "current_usage": updated.get("current_usage")}
+                            return {
+                                "allowed": True,
+                                "limit": updated.get("limit_value"),
+                                "current_usage": updated.get("current_usage"),
+                            }
 
                         # No existing doc matched capacity. Attempt safe creation then conditional increment by _id.
                         base_filter = {**query}
@@ -305,7 +400,9 @@ class UsageTrackingService:
                             "user_id": query.get("user_id"),
                             "usage_type": query.get("usage_type"),
                             "billing_cycle": query.get("billing_cycle"),
-                            "limit_value": float(limit_value) if limit_value is not None else None,
+                            "limit_value": float(limit_value)
+                            if limit_value is not None
+                            else None,
                             "is_hard_limit": is_hard,
                             "current_usage": 0,
                             "reset_date": set_on_insert["reset_date"],
@@ -324,23 +421,47 @@ class UsageTrackingService:
                         if created is not None and created.get("_id") is not None:
                             try:
                                 incr_res = await db.quota_limits.update_one(
-                                    {"_id": created.get("_id"), "current_usage": {"$lte": (created.get("limit_value") if created.get("limit_value") is not None else float('inf')) - quantity}},
-                                    {"$inc": {"current_usage": quantity}}
+                                    {
+                                        "_id": created.get("_id"),
+                                        "current_usage": {
+                                            "$lte": (
+                                                created.get("limit_value")
+                                                if created.get("limit_value")
+                                                is not None
+                                                else float("inf")
+                                            )
+                                            - quantity
+                                        },
+                                    },
+                                    {"$inc": {"current_usage": quantity}},
                                 )
                             except Exception:
                                 incr_res = None
 
-                            if incr_res is not None and getattr(incr_res, 'matched_count', 0) == 1:
+                            if (
+                                incr_res is not None
+                                and getattr(incr_res, "matched_count", 0) == 1
+                            ):
                                 after = await db.quota_limits.find_one(query)
-                                return {"allowed": True, "limit": after.get("limit_value"), "current_usage": after.get("current_usage")}
+                                return {
+                                    "allowed": True,
+                                    "limit": after.get("limit_value"),
+                                    "current_usage": after.get("current_usage"),
+                                }
 
                             # Could not increment due to capacity
                             after = await db.quota_limits.find_one(query)
-                            return {"allowed": False, "limit": after.get("limit_value"), "current_usage": after.get("current_usage")}
+                            return {
+                                "allowed": False,
+                                "limit": after.get("limit_value"),
+                                "current_usage": after.get("current_usage"),
+                            }
 
                     except Exception as e:
                         sentry_sdk.capture_exception(e)
-                        logger.warning(f"Transient DB write error on atomic check_and_reserve attempt {attempt + 1}: {e}")
+                        logger.warning(
+                            f"Transient DB write error on atomic check_and_reserve attempt {attempt + 1}: {e}"
+                        )
                         # Be conservative on DB errors: deny to avoid over-allocation
                         return {"allowed": False, "error": str(e)}
 
@@ -348,15 +469,29 @@ class UsageTrackingService:
                 existing = await db.quota_limits.find_one(query)
                 if existing:
                     projected = existing.get("current_usage", 0) + quantity
-                    if existing.get("is_hard_limit", True) and existing.get("limit_value") is not None and projected > existing.get("limit_value"):
-                        return {"allowed": False, "limit": existing.get("limit_value"), "current_usage": existing.get("current_usage", 0)}
-                    return {"allowed": True, "limit": existing.get("limit_value"), "current_usage": existing.get("current_usage", 0)}
+                    if (
+                        existing.get("is_hard_limit", True)
+                        and existing.get("limit_value") is not None
+                        and projected > existing.get("limit_value")
+                    ):
+                        return {
+                            "allowed": False,
+                            "limit": existing.get("limit_value"),
+                            "current_usage": existing.get("current_usage", 0),
+                        }
+                    return {
+                        "allowed": True,
+                        "limit": existing.get("limit_value"),
+                        "current_usage": existing.get("current_usage", 0),
+                    }
 
                 return {"allowed": False, "limit": limit_value}
 
             except Exception as e:
                 sentry_sdk.capture_exception(e)
-                logger.warning(f"Transient DB write error on atomic check_and_reserve: {e}")
+                logger.warning(
+                    f"Transient DB write error on atomic check_and_reserve: {e}"
+                )
                 return {"allowed": False, "error": str(e)}
 
         except Exception as e:
@@ -365,17 +500,20 @@ class UsageTrackingService:
             # Fail closed by default to avoid over-allocation
             return {"allowed": False, "error": str(e)}
 
-    async def track_usage(self,
-                          user_id: str,
-                          usage_type: UsageType,
-                          quantity: float,
-                          resource_id: Optional[str] = None,
-                          metadata: Optional[Dict[str, Any]] = None) -> Optional[UsageRecord]:
+    async def track_usage(
+        self,
+        user_id: str,
+        usage_type: UsageType,
+        quantity: float,
+        resource_id: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> Optional[UsageRecord]:
         """Track usage and check quota limits"""
         try:
-            logger.info(f"track_usage entry: user_id={user_id}, usage_type={usage_type}, quantity={quantity}, resource_id={resource_id}")
+            logger.info(
+                f"track_usage entry: user_id={user_id}, usage_type={usage_type}, quantity={quantity}, resource_id={resource_id}"
+            )
             db = await self._get_db()
-
 
             # Lookup user flexibly: tests may store user _id as ObjectId while callers pass string ids.
             user = await db.users.find_one({"_id": user_id})
@@ -383,10 +521,13 @@ class UsageTrackingService:
                 # Try interpreting user_id as an ObjectId string when possible
                 try:
                     from bson import ObjectId
+
                     if isinstance(user_id, str) and len(user_id) == 24:
                         user = await db.users.find_one({"_id": ObjectId(user_id)})
                         if user:
-                            logger.debug(f"Resolved user_id string to ObjectId for user {user_id}")
+                            logger.debug(
+                                f"Resolved user_id string to ObjectId for user {user_id}"
+                            )
                 except Exception:
                     # ignore bson import/parse errors and continue
                     user = None
@@ -398,7 +539,9 @@ class UsageTrackingService:
             # Atomically check and reserve quota
             quota_result = await self.check_and_reserve(user_id, usage_type, quantity)
             if not quota_result.get("allowed", True):
-                logger.warning(f"Quota exceeded for user {user_id}, usage_type {usage_type}")
+                logger.warning(
+                    f"Quota exceeded for user {user_id}, usage_type {usage_type}"
+                )
                 metadata = metadata or {}
                 metadata["quota_exceeded"] = True
                 metadata["quota_limit"] = quota_result.get("limit")
@@ -419,46 +562,59 @@ class UsageTrackingService:
                 total_cost=total_cost,
                 resource_id=resource_id,
                 metadata=metadata or {},
-                billing_cycle=billing_cycle
+                billing_cycle=billing_cycle,
             )
 
             # Save to database
 
             # Attempt insert and log concise debug info
             try:
-                res = await db.usage_records.insert_one(usage_record.model_dump(by_alias=True))
-                inserted = getattr(res, 'inserted_id', None)
-                coll_name = getattr(db.usage_records, 'name', None)
-                db_name = getattr(getattr(db.usage_records, 'database', None), 'name', None)
-                logger.info(f"usage_records.insert_one -> inserted_id={inserted}, db={db_name}, coll={coll_name}")
+                res = await db.usage_records.insert_one(
+                    usage_record.model_dump(by_alias=True)
+                )
+                inserted = getattr(res, "inserted_id", None)
+                coll_name = getattr(db.usage_records, "name", None)
+                db_name = getattr(
+                    getattr(db.usage_records, "database", None), "name", None
+                )
+                logger.info(
+                    f"usage_records.insert_one -> inserted_id={inserted}, db={db_name}, coll={coll_name}"
+                )
             except Exception as e:
                 sentry_sdk.capture_exception(e)
                 logger.error(f"Failed to insert usage_record for user {user_id}: {e}")
                 raise
 
-            logger.info(f"Usage tracked: {usage_type} for user {user_id}, quantity {quantity}", extra={
-                "user_id": user_id,
-                "usage_type": usage_type.value,
-                "quantity": quantity,
-                "total_cost": total_cost,
-                "action": "usage_tracked"
-            })
+            logger.info(
+                f"Usage tracked: {usage_type} for user {user_id}, quantity {quantity}",
+                extra={
+                    "user_id": user_id,
+                    "usage_type": usage_type.value,
+                    "quantity": quantity,
+                    "total_cost": total_cost,
+                    "action": "usage_tracked",
+                },
+            )
 
             return usage_record
 
         except Exception as e:
             sentry_sdk.capture_exception(e)
-            logger.error(f"Failed to track usage: {e}", extra={
-                "user_id": user_id,
-                "usage_type": getattr(usage_type, "value", usage_type),
-                "quantity": quantity,
-                "action": "usage_tracking_error",
-                "error": str(e)
-            })
+            logger.error(
+                f"Failed to track usage: {e}",
+                extra={
+                    "user_id": user_id,
+                    "usage_type": getattr(usage_type, "value", usage_type),
+                    "quantity": quantity,
+                    "action": "usage_tracking_error",
+                    "error": str(e),
+                },
+            )
             return None
 
-    async def _check_quota(self, user_id: str, usage_type: UsageType, quantity: float) -> \
-    Dict[str, Any]:
+    async def _check_quota(
+        self, user_id: str, usage_type: UsageType, quantity: float
+    ) -> Dict[str, Any]:
         """Check if usage would exceed quota limits"""
         try:
             db = await self._get_db()
@@ -469,7 +625,7 @@ class UsageTrackingService:
             query = {
                 "user_id": user_id,
                 "usage_type": usage_type,
-                "billing_cycle": billing_cycle
+                "billing_cycle": billing_cycle,
             }
 
             quota = await db.quota_limits.find_one(query)
@@ -486,7 +642,7 @@ class UsageTrackingService:
                     "allowed": not quota_obj.is_hard_limit,
                     "limit": quota_obj.limit_value,
                     "current_usage": quota_obj.current_usage,
-                    "projected_usage": projected_usage
+                    "projected_usage": projected_usage,
                 }
 
             return {"allowed": True, "limit": quota_obj.limit_value}
@@ -497,7 +653,9 @@ class UsageTrackingService:
             # Fail open - allow usage if quota check fails
             return {"allowed": True, "error": str(e)}
 
-    async def _update_quota_usage(self, user_id: str, usage_type: UsageType, quantity: float):
+    async def _update_quota_usage(
+        self, user_id: str, usage_type: UsageType, quantity: float
+    ):
         """Update current usage in quota limits"""
         try:
             db = await self._get_db()
@@ -507,20 +665,22 @@ class UsageTrackingService:
             query = {
                 "user_id": user_id,
                 "usage_type": usage_type,
-                "billing_cycle": billing_cycle
+                "billing_cycle": billing_cycle,
             }
 
             await db.quota_limits.update_one(
                 query,
                 {"$inc": {"current_usage": quantity}},
-                upsert=True  # Create quota record if it doesn't exist
+                upsert=True,  # Create quota record if it doesn't exist
             )
 
         except Exception as e:
             sentry_sdk.capture_exception(e)
             logger.error(f"Failed to update quota usage: {e}")
 
-    async def get_user_usage_summary(self, user_id: str, billing_cycle: Optional[str] = None) -> Dict[str, Any]:
+    async def get_user_usage_summary(
+        self, user_id: str, billing_cycle: Optional[str] = None
+    ) -> Dict[str, Any]:
         """Get usage summary for a user"""
         try:
             db = await self._get_db()
@@ -531,22 +691,23 @@ class UsageTrackingService:
             # Aggregate usage by type
             pipeline = [
                 {"$match": {"user_id": user_id, "billing_cycle": billing_cycle}},
-                {"$group": {
-                    "_id": "$usage_type",
-                    "total_quantity": {"$sum": "$quantity"},
-                    "total_cost": {"$sum": "$total_cost"},
-                    "record_count": {"$sum": 1}
-                }}
+                {
+                    "$group": {
+                        "_id": "$usage_type",
+                        "total_quantity": {"$sum": "$quantity"},
+                        "total_cost": {"$sum": "$total_cost"},
+                        "record_count": {"$sum": 1},
+                    }
+                },
             ]
 
             cursor = await db.usage_records.aggregate(pipeline)
             usage_by_type = await cursor.to_list(length=None)
 
             # Get quota limits
-            quotas = await db.quota_limits.find({
-                "user_id": user_id,
-                "billing_cycle": billing_cycle
-            }).to_list(length=None)
+            quotas = await db.quota_limits.find(
+                {"user_id": user_id, "billing_cycle": billing_cycle}
+            ).to_list(length=None)
 
             # Calculate totals
             total_cost = sum(item["total_cost"] for item in usage_by_type)
@@ -556,10 +717,7 @@ class UsageTrackingService:
                 "billing_cycle": billing_cycle,
                 "usage_by_type": {item["_id"]: item for item in usage_by_type},
                 "quota_limits": quotas,
-                "totals": {
-                    "quantity": total_quantity,
-                    "cost": total_cost
-            }
+                "totals": {"quantity": total_quantity, "cost": total_cost},
             }
 
         except Exception as e:
@@ -572,7 +730,9 @@ class UsageTrackingService:
         now = datetime.now(timezone.utc)
         return now.strftime("%Y-%m")
 
-    async def record_api_call(self, user_id: str, route: str = None, metadata: Optional[Dict[str, Any]] = None) -> Optional[UsageRecord]:
+    async def record_api_call(
+        self, user_id: str, route: str = None, metadata: Optional[Dict[str, Any]] = None
+    ) -> Optional[UsageRecord]:
         """High-level helper to reserve an API call and record the usage.
 
         This method will consult SubscriptionService.check_and_reserve_api_calls to atomically reserve
@@ -582,30 +742,37 @@ class UsageTrackingService:
         - If not allowed and API_POLICY enforces hard limits, return None (caller should respond with 429).
         """
         try:
-            from business_operations.services.subscription_service import SubscriptionService
+            from business_operations.services.subscription_service import \
+                SubscriptionService
 
             sub_svc = SubscriptionService()
             reserve = await sub_svc.check_and_reserve_api_calls(user_id, calls=1)
 
             # If allowed, record usage normally
-            if reserve.get('allowed'):
-                return await self.track_usage(user_id, UsageType.API_CALL, 1, resource_id=None, metadata=metadata)
+            if reserve.get("allowed"):
+                return await self.track_usage(
+                    user_id, UsageType.API_CALL, 1, resource_id=None, metadata=metadata
+                )
 
             # Not allowed: decide policy (allow_overage or hard_limit)
             # Default API overage policy is 'allow_overage' (record as overage and continue)
             # Prefer explicit env override for tests/runtime overrides, fall back to centralized config
             import os
-            env_policy = os.getenv('API_OVERAGE_POLICY')
+
+            env_policy = os.getenv("API_OVERAGE_POLICY")
             if env_policy:
                 api_policy = env_policy.lower()
             else:
                 from ocr_engine.config.factory import get_config
-                api_policy = (get_config().billing.api_overage_policy or 'allow_overage').lower()
-            if api_policy in ('allow_overage', 'allow'):
+
+                api_policy = (
+                    get_config().billing.api_overage_policy or "allow_overage"
+                ).lower()
+            if api_policy in ("allow_overage", "allow"):
                 # record overage and continue
                 # compute defaults and delegate to subscription service
                 await self.record_overage(user_id, 1, UsageType.API_CALL)
-                return {'allowed': True, 'overage': True}
+                return {"allowed": True, "overage": True}
             else:
                 # Hard limits: do not record usage, signal caller to respond with 429
                 return None
@@ -626,7 +793,10 @@ class UsageTrackingService:
             if isinstance(usage_type, str):
                 try:
                     for member in UsageType:
-                        if member.name.lower() == usage_type.lower() or str(member.value).lower() == usage_type.lower():
+                        if (
+                            member.name.lower() == usage_type.lower()
+                            or str(member.value).lower() == usage_type.lower()
+                        ):
                             usage_type = member
                             break
                 except Exception:
@@ -638,21 +808,29 @@ class UsageTrackingService:
                 usage_type = UsageType.API_CALL
 
             billing_cycle = self._get_current_billing_cycle()
-            unit_cost = float(self.unit_pricing.get(usage_type, Decimal('0')))
+            unit_cost = float(self.unit_pricing.get(usage_type, Decimal("0")))
             amount = unit_cost * float(units)
 
             # Delegate to SubscriptionService.record_overage
             try:
-                from business_operations.services.subscription_service import SubscriptionService
+                from business_operations.services.subscription_service import \
+                    SubscriptionService
+
                 svc = SubscriptionService()
                 # subscription_service.record_overage signature: (user_id, billing_cycle, units, amount, usage_type, usage_record_id=None)
-                await svc.record_overage(user_id, billing_cycle, units, amount, usage_type)
+                await svc.record_overage(
+                    user_id, billing_cycle, units, amount, usage_type
+                )
             except Exception as e:
                 sentry_sdk.capture_exception(e)
-                logger.warning(f"Failed to delegate overage to SubscriptionService for user {user_id}: {e}")
+                logger.warning(
+                    f"Failed to delegate overage to SubscriptionService for user {user_id}: {e}"
+                )
         except Exception as e:
             sentry_sdk.capture_exception(e)
-            logger.warning(f"Failed to record overage in UsageTrackingService for user {user_id}: {e}")
+            logger.warning(
+                f"Failed to record overage in UsageTrackingService for user {user_id}: {e}"
+            )
 
     async def record_overage(self, user_id: str, units: float, usage_type) -> None:
         """Public API used by middleware to record overage. Calls internal helper.

@@ -1,9 +1,9 @@
 # Add this import at the top of the file with other imports
+import logging
 from pathlib import Path
 
-import logging
-from PIL import Image, ImageEnhance, ImageFilter
 import numpy as np
+from PIL import Image, ImageEnhance, ImageFilter
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 # - Border removal
 # - Table structure enhancement
 # - Binarization with adaptive thresholding
+
 
 # Add this class in the utils module or directly in ocr_engine.py
 class ImagePreprocessor:
@@ -38,8 +39,8 @@ class ImagePreprocessor:
             img = Image.open(image_path)
 
             # 2. Convert to grayscale if color (most UK invoices are black/white or can be)
-            if img.mode != 'L':
-                img = img.convert('L')  # Grayscale
+            if img.mode != "L":
+                img = img.convert("L")  # Grayscale
                 # UK VAT invoices often use color for logos, but text extraction
                 # is better with grayscale for OCR
 
@@ -70,5 +71,3 @@ class ImagePreprocessor:
             logger.warning(f"Preprocessing failed for {image_path.name}: {e}")
             # Fall back to original image loading
             return Image.open(image_path)
-
-

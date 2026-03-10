@@ -23,27 +23,33 @@ Notes:
 
 This script is intended for CI/local harness usage where STRIPE_WEBHOOK_SECRET may be set in the app (test-mode) or not. It posts a permissive JSON payload to the webhook endpoint and then polls the invoices endpoint until the invoice status changes to the expected status.
 """
+import hashlib
+import hmac
+import json
 import os
 import sys
 import time
-import json
 import uuid
-import hmac
-import hashlib
 from typing import Optional
-from ocr_engine.utils.secrets import read_secret
+
 import requests
 
-API_BASE = os.getenv('API_BASE', 'http://localhost:8000').rstrip('/')
-WEBHOOK_PATH = os.getenv('WEBHOOK_PATH', '/api/v1/business/webhooks/stripe')
-INVOICES_PATH = os.getenv('INVOICES_PATH', '/api/v1/business/billing/my-invoices')
-INVOICE_NUMBER = os.getenv('INVOICE_NUMBER')
-TIMEOUT = int(os.getenv('TIMEOUT', '30'))
-POLL_INTERVAL = float(os.getenv('POLL_INTERVAL', '2'))
-EXPECTED_STATUS = os.getenv('EXPECTED_STATUS', 'paid')
-API_TOKEN = os.getenv('API_TOKEN')
+from ocr_engine.utils.secrets import read_secret
+
+API_BASE = os.getenv("API_BASE", "http://localhost:8000").rstrip("/")
+WEBHOOK_PATH = os.getenv("WEBHOOK_PATH", "/api/v1/business/webhooks/stripe")
+INVOICES_PATH = os.getenv("INVOICES_PATH", "/api/v1/business/billing/my-invoices")
+INVOICE_NUMBER = os.getenv("INVOICE_NUMBER")
+TIMEOUT = int(os.getenv("TIMEOUT", "30"))
+POLL_INTERVAL = float(os.getenv("POLL_INTERVAL", "2"))
+EXPECTED_STATUS = os.getenv("EXPECTED_STATUS", "paid")
+API_TOKEN = os.getenv("API_TOKEN")
 # Prefer Docker secret (JSON array or single) then env var for webhook secret
-_wh = read_secret('stripe_webhook_secrets', as_json=True) or read_secret('STRIPE_WEBHOOK_SECRET') or os.getenv('STRIPE_WEBHOOK_SECRET')
+_wh = (
+    read_secret("stripe_webhook_secrets", as_json=True)
+    or read_secret("STRIPE_WEBHOOK_SECRET")
+    or os.getenv("STRIPE_WEBHOOK_SECRET")
+)
 if isinstance(_wh, list) and _wh:
     STRIPE_WEBHOOK_SECRET = _wh[0]
 else:
@@ -64,25 +70,25 @@ def make_payload(invoice_number: str, user_id: Optional[str] = None) -> dict:
                 "number": invoice_number,
                 "metadata": {"invoice_number": invoice_number, "user_id": user_id},
             }
-        }
+        },
     }
 
 
 def make_stripe_signature_header(payload_bytes: bytes, secret: str) -> str:
     # Follow Stripe's simple signing scheme: t=<timestamp>,v1=<hex HMAC SHA256>
     ts = str(int(time.time()))
-    signed_payload = ts.encode('utf-8') + b'.' + payload_bytes
-    sig = hmac.new(secret.encode('utf-8'), signed_payload, hashlib.sha256).hexdigest()
+    signed_payload = ts.encode("utf-8") + b"." + payload_bytes
+    sig = hmac.new(secret.encode("utf-8"), signed_payload, hashlib.sha256).hexdigest()
     return f"t={ts},v1={sig}"
 
 
 def post_webhook(payload: dict) -> requests.Response:
-    data = json.dumps(payload).encode('utf-8')
+    data = json.dumps(payload).encode("utf-8")
     headers = {"Content-Type": "application/json"}
     if STRIPE_WEBHOOK_SECRET:
         try:
             sig_header = make_stripe_signature_header(data, STRIPE_WEBHOOK_SECRET)
-            headers['Stripe-Signature'] = sig_header
+            headers["Stripe-Signature"] = sig_header
         except Exception as e:
             print(f"Failed to generate Stripe signature header: {e}")
     try:
@@ -97,18 +103,18 @@ def poll_invoices_for(invoice_number: str, timeout: int = TIMEOUT) -> bool:
     if API_TOKEN:
         # allow API_TOKEN to be a raw token or a full "Bearer <token>" value
         token_value = API_TOKEN
-        if not token_value.lower().startswith('bearer '):
+        if not token_value.lower().startswith("bearer "):
             token_value = f"Bearer {token_value}"
-        headers['Authorization'] = token_value
+        headers["Authorization"] = token_value
     while time.time() < deadline:
         try:
             r = requests.get(INVOICES_URL, headers=headers or None, timeout=10)
             r.raise_for_status()
             data = r.json()
-            invoices = data.get('invoices') or []
+            invoices = data.get("invoices") or []
             for inv in invoices:
-                if inv.get('invoice_number') == invoice_number:
-                    status = inv.get('status')
+                if inv.get("invoice_number") == invoice_number:
+                    status = inv.get("status")
                     print(f"Found invoice {invoice_number} status={status}")
                     return status == EXPECTED_STATUS
         except Exception as e:
@@ -135,12 +141,13 @@ def main():
     print(f"Polling invoices for status '{EXPECTED_STATUS}' up to {TIMEOUT}s...")
     ok = poll_invoices_for(invoice_number, timeout=TIMEOUT)
     if not ok:
-        print(f"Invoice {invoice_number} did not reach status {EXPECTED_STATUS} in {TIMEOUT}s")
+        print(
+            f"Invoice {invoice_number} did not reach status {EXPECTED_STATUS} in {TIMEOUT}s"
+        )
         sys.exit(1)
     print(f"Invoice {invoice_number} reached status {EXPECTED_STATUS}")
     sys.exit(0)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
-

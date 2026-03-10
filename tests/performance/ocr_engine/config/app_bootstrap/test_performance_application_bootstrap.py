@@ -1,15 +1,18 @@
 """
 Performance tests for ApplicationBootstrap.
 """
-import pytest
 import asyncio
 import time
 from unittest.mock import AsyncMock, Mock, patch
+
+import pytest
+
+from ocr_engine.config.app_bootstrap.application_bootstrap import \
+    ApplicationBootstrap
 from ocr_engine.config.factory import AppConfig, Environment
 
-from ocr_engine.config.app_bootstrap.application_bootstrap import ApplicationBootstrap
-
 pytestmark = pytest.mark.performance
+
 
 class TestPerformanceBootstrap:
     """Performance tests for ApplicationBootstrap"""
@@ -36,12 +39,12 @@ class TestPerformanceBootstrap:
             mock_initializers.append((name, mock))
 
         with patch.multiple(
-                'ocr_engine.config.app_bootstrap.application_bootstrap',
-                MonitoringInitializer=Mock(return_value=mock_initializers[0][1]),
-                DatabaseInitializer=Mock(return_value=mock_initializers[1][1]),
-                CacheInitializer=Mock(return_value=mock_initializers[2][1]),
-                StorageInitializer=Mock(return_value=mock_initializers[3][1]),
-                OCRInitializer=Mock(return_value=mock_initializers[4][1])
+            "ocr_engine.config.app_bootstrap.application_bootstrap",
+            MonitoringInitializer=Mock(return_value=mock_initializers[0][1]),
+            DatabaseInitializer=Mock(return_value=mock_initializers[1][1]),
+            CacheInitializer=Mock(return_value=mock_initializers[2][1]),
+            StorageInitializer=Mock(return_value=mock_initializers[3][1]),
+            OCRInitializer=Mock(return_value=mock_initializers[4][1]),
         ):
             bootstrap = ApplicationBootstrap(mock_config)
 

@@ -107,4 +107,3 @@ Next steps
 - If you want, I can add a short CI snippet or GitHub Actions job that sets STRIPE_WEBHOOK_SECRET and installs stripe in the test runner.
 
 (End of document)
-

@@ -1,9 +1,13 @@
+import logging
 import os
 from typing import Any, Optional
-from fastapi import Request, HTTPException, status, Depends
-from business_operations.services.subscription_service import SubscriptionService
-from business_operations.services.usage_tracking_service import UsageTrackingService
-import logging
+
+from fastapi import Depends, HTTPException, Request, status
+
+from business_operations.services.subscription_service import \
+    SubscriptionService
+from business_operations.services.usage_tracking_service import \
+    UsageTrackingService
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +31,9 @@ def _extract_user_id(possible_user: Optional[Any]) -> Optional[str]:
     return None
 
 
-async def require_api_quota(request: Request, current_user: Optional[Any] = Depends(get_current_active_user)) -> bool:
+async def require_api_quota(
+    request: Request, current_user: Optional[Any] = Depends(get_current_active_user)
+) -> bool:
     """Dependency to enforce API quota at route-level.
 
     Core responsibilities:
@@ -49,10 +55,14 @@ async def require_api_quota(request: Request, current_user: Optional[Any] = Depe
         user_id = _extract_user_id(getattr(request.state, "current_user", None))
 
     if not user_id:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required"
+        )
 
     # Ask subscription service to reserve 1 API call
-    reserve = await subscription_service.check_and_reserve_api_calls(str(user_id), calls=1)
+    reserve = await subscription_service.check_and_reserve_api_calls(
+        str(user_id), calls=1
+    )
 
     # Minimal debug information kept deliberately small
     logger.debug("Quota reserve result for user_id=%s: %s", user_id, reserve)
@@ -65,11 +75,14 @@ async def require_api_quota(request: Request, current_user: Optional[Any] = Depe
     tier = reserve.get("tier")
     if tier == "free":
         # Free-tier users must upgrade when quota exceeded
-        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                            detail="Free-tier quota exceeded. Upgrade to continue processing.")
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail="Free-tier quota exceeded. Upgrade to continue processing.",
+        )
 
     # Use centralized application config for overage policy
     from ocr_engine.config.factory import get_config
+
     api_policy = (get_config().billing.api_overage_policy or "allow_overage").lower()
     if api_policy in ("allow_overage", "allow"):
         await usage_service.record_api_call(str(user_id), route=str(request.url.path))
@@ -77,4 +90,6 @@ async def require_api_quota(request: Request, current_user: Optional[Any] = Depe
         return True
 
     # If quota exceeded and policy denies overage, return 429
-    raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="API quota exceeded")
+    raise HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="API quota exceeded"
+    )

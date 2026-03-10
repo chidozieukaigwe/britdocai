@@ -46,4 +46,3 @@ try {
 EOJS
 
 echo "Mongo init script completed."
-

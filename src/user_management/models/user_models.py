@@ -1,11 +1,13 @@
 from datetime import datetime
-from typing import List, Optional, Any, Dict
-from pydantic import BaseModel, EmailStr, Field, field_validator, ConfigDict
-from pydantic_core import core_schema
 from enum import Enum
-from bson import ObjectId
+from typing import Any, Dict, List, Optional
 
-from user_management.models.permissions import Permission, ROLE_PERMISSIONS
+from bson import ObjectId
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic_core import core_schema
+
+from user_management.models.permissions import ROLE_PERMISSIONS, Permission
+
 
 # PyObjectID for handling MongoDB ObjectIds in Pydantic models
 class PyObjectId(ObjectId):
@@ -14,7 +16,7 @@ class PyObjectId(ObjectId):
         return core_schema.no_info_after_validator_function(
             cls.validate,
             core_schema.str_schema(),
-            serialization=core_schema.to_string_ser_schema()
+            serialization=core_schema.to_string_ser_schema(),
         )
 
     @classmethod
@@ -29,30 +31,35 @@ class PyObjectId(ObjectId):
                 raise ValueError("Invalid ObjectId")
         raise TypeError("ObjectId or string required")
 
+
 class UserRole(str, Enum):
-    ADMIN = 'admin'
-    INTERNAL = 'internal'
-    END_USER = 'end_user'
+    ADMIN = "admin"
+    INTERNAL = "internal"
+    END_USER = "end_user"
+
 
 class UserStatus(str, Enum):
-    ACTIVE = 'active'
-    PENDING = 'pending' # waiting for email verification
-    SUSPENDED = 'suspended'
-    DELETED = 'deleted'
+    ACTIVE = "active"
+    PENDING = "pending"  # waiting for email verification
+    SUSPENDED = "suspended"
+    DELETED = "deleted"
+
 
 class UserBase(BaseModel):
     email: EmailStr
     full_name: str = Field(..., min_length=1)
     company: Optional[str] = None
-    role: UserRole = Field(...) # Single primary role
+    role: UserRole = Field(...)  # Single primary role
 
     model_config = ConfigDict(
-        arbitrary_types_allowed=True,
-        json_encoders = {ObjectId: str}
+        arbitrary_types_allowed=True, json_encoders={ObjectId: str}
     )
 
+
 class UserCreate(UserBase):
-    password: str = Field(..., min_length=8, description="Password must be at least 8 characters")
+    password: str = Field(
+        ..., min_length=8, description="Password must be at least 8 characters"
+    )
     role: UserRole = Field(..., description="User role is required")
 
     @classmethod
@@ -70,37 +77,30 @@ class UserCreate(UserBase):
 
 # Add this to user_models.py after UserCreate class
 
+
 class UserUpdate(BaseModel):
     """Model for updating user information (partial updates allowed)"""
 
     email: Optional[EmailStr] = Field(
-        None,
-        description="User email address (must be unique)"
+        None, description="User email address (must be unique)"
     )
 
     full_name: Optional[str] = Field(
-        None,
-        min_length=1,
-        max_length=255,
-        description="Full name of the user"
+        None, min_length=1, max_length=255, description="Full name of the user"
     )
 
-    company: Optional[str] = Field(
-        None,
-        max_length=255,
-        description="Company name"
-    )
+    company: Optional[str] = Field(None, max_length=255, description="Company name")
 
     current_password: Optional[str] = Field(
         None,
         min_length=8,
-        description="Current password required for sensitive updates (email, password)"
+        description="Current password required for sensitive updates (email, password)",
     )
 
     new_password: Optional[str] = Field(
         None,
         min_length=8,
-        description="New password. Must be provided with current_password."
+        description="New password. Must be provided with current_password.",
     )
 
     model_config = ConfigDict(
@@ -110,9 +110,9 @@ class UserUpdate(BaseModel):
                 "full_name": "Updated Name",
                 "company": "Updated Company Inc.",
                 "current_password": "oldPassword123",
-                "new_password": "newPassword456"
+                "new_password": "newPassword456",
             }
-        }
+        },
     )
 
     @field_validator("new_password")
@@ -162,6 +162,7 @@ class UserUpdate(BaseModel):
 
         return update_dict
 
+
 class UserDB(UserBase):
     id: Optional[str] = Field(default=None, alias="_id")
     hashed_password: str
@@ -170,21 +171,22 @@ class UserDB(UserBase):
     updated_at: datetime = Field(default_factory=datetime.now)
     email_verified: bool = False
     last_login: Optional[datetime] = None
-    last_login_attempt: Optional[datetime] = None # Track last failed attempt
+    last_login_attempt: Optional[datetime] = None  # Track last failed attempt
     login_attempts: int = 0
-    quota_limit: int = 100 # Default OCR pages per month
+    quota_limit: int = 100  # Default OCR pages per month
     current_usage: int = 0
 
-    model_config =  ConfigDict(
+    model_config = ConfigDict(
         populate_by_name=True,
-        arbitrary_types_allowed = True,
-        json_encoders = {ObjectId: str}
+        arbitrary_types_allowed=True,
+        json_encoders={ObjectId: str},
     )
 
     # Computed property for permissions based on role
     @property
     def permissions(self) -> List[Permission]:
         return ROLE_PERMISSIONS.get(self.role, [])
+
 
 class UserResponse(BaseModel):
     id: Optional[str] = Field(default=None, alias="id")
@@ -203,12 +205,12 @@ class UserResponse(BaseModel):
 
     model_config = ConfigDict(
         populate_by_name=True,
-        arbitrary_types_allowed = True,
-        json_encoders = {ObjectId: str}
+        arbitrary_types_allowed=True,
+        json_encoders={ObjectId: str},
     )
 
     @classmethod
-    def from_user_db(cls, user_db: UserDB) -> 'UserResponse':
+    def from_user_db(cls, user_db: UserDB) -> "UserResponse":
         """create UserResponse from UserDB, excluding sensitive fields"""
 
         permissions_list = [perm.value for perm in user_db.permissions]
@@ -226,7 +228,7 @@ class UserResponse(BaseModel):
             last_login=user_db.last_login,
             quota_limit=user_db.quota_limit,
             current_usage=user_db.current_usage,
-            permissions=permissions_list  # Include permissions as strings
+            permissions=permissions_list,  # Include permissions as strings
         )
 
 
@@ -237,12 +239,12 @@ class UserRegistrationResponse(BaseModel):
 
     model_config = ConfigDict(
         populate_by_name=True,
-        arbitrary_types_allowed = True,
-        json_encoders = {ObjectId: str}
+        arbitrary_types_allowed=True,
+        json_encoders={ObjectId: str},
     )
 
     @classmethod
-    def from_user_db(cls, user_db: UserDB) -> 'UserRegistrationResponse':
+    def from_user_db(cls, user_db: UserDB) -> "UserRegistrationResponse":
         """Create UserRegistrationResponse from UserDB"""
         user_dict = {
             "id": user_db.id,

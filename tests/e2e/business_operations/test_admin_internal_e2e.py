@@ -19,7 +19,7 @@ async def test_admin_internal_generate_and_topup(initialize_infrastructure):
     class _User:
         def __init__(self):
             self.id = "internal-admin"
-            self.role = _Role('ADMIN')
+            self.role = _Role("ADMIN")
 
     user = _User()
 
@@ -29,9 +29,11 @@ async def test_admin_internal_generate_and_topup(initialize_infrastructure):
     internal_token = "test_internal_api_token"
 
     # Option A: lazy proxy on the business_operations module
-    if hasattr(bo, '_lazy_call_admin_generate'):
+    if hasattr(bo, "_lazy_call_admin_generate"):
         try:
-            res = await bo._lazy_call_admin_generate(cycle=None, current_user=user, internal_token=internal_token)
+            res = await bo._lazy_call_admin_generate(
+                cycle=None, current_user=user, internal_token=internal_token
+            )
             assert res is None or isinstance(res, dict)
             return
         except Exception as e:

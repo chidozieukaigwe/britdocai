@@ -4,7 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from business_operations.services.payment_gateway import get_default_gateway, PaymentGateway
+from business_operations.services.payment_gateway import (PaymentGateway,
+                                                          get_default_gateway)
 from business_operations.services.stripe_gateway import StripeGateway
 
 pytestmark = pytest.mark.unit
@@ -13,6 +14,7 @@ pytestmark = pytest.mark.unit
 @pytest.fixture
 def fake_stripe(monkeypatch):
     """Install a minimal stripe module that captures PaymentIntent.create kwargs."""
+
     def _install(status="succeeded", intent_id="pi_test"):
         captured_kwargs = {}
 
@@ -20,7 +22,9 @@ def fake_stripe(monkeypatch):
             captured_kwargs.update(kwargs)
             return SimpleNamespace(status=status, id=intent_id)
 
-        stripe_module = SimpleNamespace(PaymentIntent=SimpleNamespace(create=create), api_key=None)
+        stripe_module = SimpleNamespace(
+            PaymentIntent=SimpleNamespace(create=create), api_key=None
+        )
         monkeypatch.setitem(sys.modules, "stripe", stripe_module)
         return captured_kwargs
 
@@ -58,7 +62,11 @@ def test_stripe_charge_unexpected_status(fake_stripe):
 
     result = gateway.charge("user-2", 5.0, currency="GBP")
 
-    assert result == {"success": False, "transaction_id": "pi_processing", "error": "unexpected_status:processing"}
+    assert result == {
+        "success": False,
+        "transaction_id": "pi_processing",
+        "error": "unexpected_status:processing",
+    }
 
 
 def test_stripe_charge_missing_api_key(monkeypatch):
@@ -68,7 +76,11 @@ def test_stripe_charge_missing_api_key(monkeypatch):
     gateway = StripeGateway(api_key=None)
     result = gateway.charge("user-3", 1.0)
 
-    assert result == {"success": False, "transaction_id": None, "error": "stripe-sdk-not-available"}
+    assert result == {
+        "success": False,
+        "transaction_id": None,
+        "error": "stripe-sdk-not-available",
+    }
 
 
 def test_stripe_charge_invalid_amount(fake_stripe):
@@ -77,7 +89,11 @@ def test_stripe_charge_invalid_amount(fake_stripe):
 
     result = gateway.charge("user-4", 0)
 
-    assert result == {"success": False, "transaction_id": None, "error": "invalid-amount"}
+    assert result == {
+        "success": False,
+        "transaction_id": None,
+        "error": "invalid-amount",
+    }
 
 
 def test_get_default_gateway_prefers_stripe(monkeypatch, fake_stripe):
@@ -86,6 +102,7 @@ def test_get_default_gateway_prefers_stripe(monkeypatch, fake_stripe):
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_default")
 
     import business_operations.services.payment_gateway as pg
+
     pg = importlib.reload(pg)
     gateway = pg.get_default_gateway()
 

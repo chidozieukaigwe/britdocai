@@ -4,14 +4,15 @@ Production-grade tests for rate limiting functionality.
 Using the JSONResponse approach for reliable testing.
 """
 
-import pytest
 import asyncio
-from unittest.mock import AsyncMock, Mock, patch
-from fastapi import FastAPI, Request
-from fastapi.testclient import TestClient
-import time
 import logging
 import os
+import time
+from unittest.mock import AsyncMock, Mock, patch
+
+import pytest
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
 
 # Ensure module-level APP_ENV does not short-circuit the middleware in these unit tests.
 # The application code skips rate limiting when APP_ENV contains "test"; the unit tests
@@ -27,6 +28,7 @@ logging.basicConfig(level=logging.WARNING)
 logger = logging.getLogger(__name__)
 
 pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def mock_cache_service():
@@ -90,24 +92,18 @@ class TestRateLimiterUnit:
         assert isinstance(limiter, RateLimiter)
 
     @pytest.mark.asyncio
-    async def test_is_rate_limited_first_request(self, rate_limiter, mock_cache_service):
+    async def test_is_rate_limited_first_request(
+        self, rate_limiter, mock_cache_service
+    ):
         """Test first request is not rate limited"""
         # Mock cache to return None (first request)
         mock_cache_service.get.return_value = None
 
-        result = await rate_limiter.is_rate_limited(
-            key="test:key",
-            limit=5,
-            window=60
-        )
+        result = await rate_limiter.is_rate_limited(key="test:key", limit=5, window=60)
 
         assert result is False
         mock_cache_service.get.assert_called_once_with("rate_limit:test:key")
-        mock_cache_service.set.assert_called_once_with(
-            "rate_limit:test:key",
-            1,
-            ttl=60
-        )
+        mock_cache_service.set.assert_called_once_with("rate_limit:test:key", 1, ttl=60)
 
     @pytest.mark.asyncio
     async def test_is_rate_limited_below_limit(self, rate_limiter, mock_cache_service):
@@ -115,17 +111,11 @@ class TestRateLimiterUnit:
         # Mock cache to return count below limit
         mock_cache_service.get.return_value = 3
 
-        result = await rate_limiter.is_rate_limited(
-            key="test:key",
-            limit=5,
-            window=60
-        )
+        result = await rate_limiter.is_rate_limited(key="test:key", limit=5, window=60)
 
         assert result is False
         mock_cache_service.set.assert_called_once_with(
-            "rate_limit:test:key",
-            4,  # 3 + 1
-            ttl=60
+            "rate_limit:test:key", 4, ttl=60  # 3 + 1
         )
 
     @pytest.mark.asyncio
@@ -134,30 +124,22 @@ class TestRateLimiterUnit:
         # Mock cache to return count at limit
         mock_cache_service.get.return_value = 5
 
-        result = await rate_limiter.is_rate_limited(
-            key="test:key",
-            limit=5,
-            window=60
-        )
+        result = await rate_limiter.is_rate_limited(key="test:key", limit=5, window=60)
 
         assert result is True
         mock_cache_service.set.assert_called_once_with(
-            "rate_limit:test:key",
-            6,  # 5 + 1
-            ttl=60
+            "rate_limit:test:key", 6, ttl=60  # 5 + 1
         )
 
     @pytest.mark.asyncio
-    async def test_is_rate_limited_cache_failure(self, rate_limiter, mock_cache_service):
+    async def test_is_rate_limited_cache_failure(
+        self, rate_limiter, mock_cache_service
+    ):
         """Test rate limiter fails open when cache fails"""
         # Mock cache to raise exception
         mock_cache_service.get.side_effect = Exception("Cache failure")
 
-        result = await rate_limiter.is_rate_limited(
-            key="test:key",
-            limit=5,
-            window=60
-        )
+        result = await rate_limiter.is_rate_limited(key="test:key", limit=5, window=60)
 
         # Should fail open (return False)
         assert result is False
@@ -168,7 +150,9 @@ class TestRateLimitingMiddleware:
 
     def test_middleware_blocks_excessive_login_requests(self, test_client):
         """Test middleware blocks excessive login attempts"""
-        with patch('app.middleware.rate_limiting.rate_limiter.is_rate_limited') as mock_is_limited:
+        with patch(
+            "app.middleware.rate_limiting.rate_limiter.is_rate_limited"
+        ) as mock_is_limited:
             # Mock the rate limiter to allow first 5 requests, then block the 6th
             mock_is_limited.side_effect = [False, False, False, False, False, True]
 
@@ -188,7 +172,9 @@ class TestRateLimitingMiddleware:
 
     def test_middleware_registration_limit(self, test_client):
         """Test registration endpoint has stricter limits"""
-        with patch('app.middleware.rate_limiting.rate_limiter.is_rate_limited') as mock_is_limited:
+        with patch(
+            "app.middleware.rate_limiting.rate_limiter.is_rate_limited"
+        ) as mock_is_limited:
             # Mock the rate limiter to allow first 3 requests, then block the 4th
             mock_is_limited.side_effect = [False, False, False, True]
 
@@ -203,7 +189,9 @@ class TestRateLimitingMiddleware:
 
     def test_middleware_api_endpoint_limit(self, test_client):
         """Test API endpoints have standard limits"""
-        with patch('app.middleware.rate_limiting.rate_limiter.is_rate_limited') as mock_is_limited:
+        with patch(
+            "app.middleware.rate_limiting.rate_limiter.is_rate_limited"
+        ) as mock_is_limited:
             # Mock the rate limiter to allow first 5 requests, then block the 6th
             mock_is_limited.side_effect = [False, False, False, False, False, True]
 
@@ -218,7 +206,9 @@ class TestRateLimitingMiddleware:
 
     def test_middleware_passes_unlimited_requests(self, test_client):
         """Test middleware allows requests below limit"""
-        with patch('app.middleware.rate_limiting.rate_limiter.is_rate_limited') as mock_is_limited:
+        with patch(
+            "app.middleware.rate_limiting.rate_limiter.is_rate_limited"
+        ) as mock_is_limited:
             mock_is_limited.return_value = False
 
             # Make multiple requests to unlimited endpoint
@@ -232,7 +222,9 @@ class TestRateLimitingMiddleware:
 
     def test_middleware_fail_open_on_error(self, test_client):
         """Test that middleware fails open when rate limiter has error"""
-        with patch('app.middleware.rate_limiting.rate_limiter.is_rate_limited') as mock_is_limited:
+        with patch(
+            "app.middleware.rate_limiting.rate_limiter.is_rate_limited"
+        ) as mock_is_limited:
             # Mock rate limiter to raise exception
             mock_is_limited.side_effect = Exception("Cache error")
 
@@ -242,7 +234,9 @@ class TestRateLimitingMiddleware:
 
     def test_middleware_key_generation(self):
         """Test middleware generates correct keys"""
-        with patch('app.middleware.rate_limiting.rate_limiter.is_rate_limited') as mock_is_limited:
+        with patch(
+            "app.middleware.rate_limiting.rate_limiter.is_rate_limited"
+        ) as mock_is_limited:
             mock_is_limited.return_value = False
 
             # Create a mock request
@@ -257,6 +251,7 @@ class TestRateLimitingMiddleware:
 
             # Run the middleware
             import asyncio
+
             response = asyncio.run(rate_limit_middleware(mock_request, mock_call_next))
 
             # Verify rate limiter was called with correct key
@@ -269,7 +264,9 @@ class TestRateLimitingMiddleware:
         """Test that rate limiting events are logged"""
         caplog.set_level(logging.WARNING)
 
-        with patch('app.middleware.rate_limiting.rate_limiter.is_rate_limited') as mock_is_limited:
+        with patch(
+            "app.middleware.rate_limiting.rate_limiter.is_rate_limited"
+        ) as mock_is_limited:
             # Mock rate limiter to return True (limited)
             mock_is_limited.return_value = True
 
@@ -280,7 +277,9 @@ class TestRateLimitingMiddleware:
             assert response.status_code == 429
 
             # Check warning was logged
-            assert any("Rate limit exceeded" in record.message for record in caplog.records)
+            assert any(
+                "Rate limit exceeded" in record.message for record in caplog.records
+            )
 
 
 class TestRateLimitingDirectMiddleware:
@@ -289,7 +288,9 @@ class TestRateLimitingDirectMiddleware:
     @pytest.mark.asyncio
     async def test_middleware_returns_429_when_rate_limited(self):
         """Test middleware returns 429 JSONResponse when rate limited"""
-        with patch('app.middleware.rate_limiting.rate_limiter.is_rate_limited') as mock_is_limited:
+        with patch(
+            "app.middleware.rate_limiting.rate_limiter.is_rate_limited"
+        ) as mock_is_limited:
             mock_is_limited.return_value = True
 
             # Create mock request
@@ -314,7 +315,9 @@ class TestRateLimitingDirectMiddleware:
     @pytest.mark.asyncio
     async def test_middleware_passes_when_not_rate_limited(self):
         """Test middleware calls next when not rate limited"""
-        with patch('app.middleware.rate_limiting.rate_limiter.is_rate_limited') as mock_is_limited:
+        with patch(
+            "app.middleware.rate_limiting.rate_limiter.is_rate_limited"
+        ) as mock_is_limited:
             mock_is_limited.return_value = False
 
             # Create mock request
@@ -349,9 +352,10 @@ def test_rate_limiting_integration():
         # Always return 429 for testing
         from fastapi.responses import JSONResponse
         from starlette import status
+
         return JSONResponse(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            content={"detail": "Test rate limit"}
+            content={"detail": "Test rate limit"},
         )
 
     client = TestClient(app)

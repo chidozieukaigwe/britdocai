@@ -191,7 +191,7 @@ const apiClient = axios.create({
 
 ```bash
 # Error handling
-# Loading states  
+# Loading states
 # Toast notifications
 # Testing
 # Docker setup
@@ -437,7 +437,7 @@ docker-compose -f docker-compose.prod.yml up -d
    ```bash
    # Public (frontend)
    NEXT_PUBLIC_API_URL=...
-   
+
    # Private (backend only)
    API_SECRET=...
    ```
@@ -585,4 +585,3 @@ TOTAL:                    $35 - $270/month
 ---
 
 **Your frontend is ready to be built. Let's go! 🚀**
-

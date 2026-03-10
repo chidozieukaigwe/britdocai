@@ -2,15 +2,18 @@
 """
 Production-grade tests for Infrastructure Registry
 """
-import pytest
 import threading
 import time
 from typing import Any, Callable
 from unittest.mock import MagicMock, patch
 
-from ocr_engine.config.infrastructure.registry import InfrastructureRegistry, infrastructure_registry
+import pytest
+
+from ocr_engine.config.infrastructure.registry import (InfrastructureRegistry,
+                                                       infrastructure_registry)
 
 pytestmark = pytest.mark.unit
+
 
 class TestInfrastructureRegistrySingleton:
     """Test singleton pattern implementation"""
@@ -84,11 +87,7 @@ class TestInfrastructureRegistryBasicOperations:
     def test_register_multiple_clients(self):
         """Test registering multiple clients"""
         # Arrange
-        clients = {
-            "db": MagicMock(),
-            "cache": MagicMock(),
-            "queue": MagicMock()
-        }
+        clients = {"db": MagicMock(), "cache": MagicMock(), "queue": MagicMock()}
 
         # Act
         for name, client in clients.items():
@@ -101,10 +100,7 @@ class TestInfrastructureRegistryBasicOperations:
     def test_get_all_clients(self):
         """Test retrieving all registered clients"""
         # Arrange
-        clients = {
-            "service_a": MagicMock(),
-            "service_b": MagicMock()
-        }
+        clients = {"service_a": MagicMock(), "service_b": MagicMock()}
 
         for name, client in clients.items():
             infrastructure_registry.register(name, client)
@@ -441,7 +437,9 @@ class TestInfrastructureRegistryPerformance:
 
         # Performance check (should complete in reasonable time)
         elapsed_time = end_time - start_time
-        assert elapsed_time < 1.0, f"Registration of {num_clients} clients took {elapsed_time}s"
+        assert (
+            elapsed_time < 1.0
+        ), f"Registration of {num_clients} clients took {elapsed_time}s"
 
     def test_concurrent_performance(self):
         """Test performance under concurrent load"""
@@ -455,7 +453,9 @@ class TestInfrastructureRegistryPerformance:
             for i in range(operations_per_thread):
                 # Mix of operations
                 if i % 3 == 0:
-                    infrastructure_registry.register(f"client_{thread_id}_{i}", MagicMock())
+                    infrastructure_registry.register(
+                        f"client_{thread_id}_{i}", MagicMock()
+                    )
                 elif i % 3 == 1:
                     infrastructure_registry.get(f"client_{thread_id}_{i}")
                 else:

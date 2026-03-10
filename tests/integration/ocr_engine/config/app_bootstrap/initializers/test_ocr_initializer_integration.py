@@ -31,4 +31,3 @@ class TestOCRInitializerIntegration:
                 assert version != "Unknown"
         except Exception as e:
             pytest.fail(f"Integration test failed: {e}")
-
