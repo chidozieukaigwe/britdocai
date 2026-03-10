@@ -13,9 +13,11 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from app.middleware.audit_middleware import (audit_middleware,
-                                             get_action_from_route,
-                                             get_db_from_request)
+from app.middleware.audit_middleware import (
+    audit_middleware,
+    get_action_from_route,
+    get_db_from_request,
+)
 from audit_compliance.models.audit_models import AuditAction, AuditLog
 from audit_compliance.services.audit_service import AuditService
 

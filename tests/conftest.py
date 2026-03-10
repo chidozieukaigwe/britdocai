@@ -22,8 +22,10 @@ sys.path.insert(0, str(app_path))
 
 # Import your FastAPI app
 from app.main import app  # Or wherever your FastAPI app is defined
-from ocr_engine.config.dependencies import (get_file_virus_scanner,
-                                            get_pipeline_orchestrator)
+from ocr_engine.config.dependencies import (
+    get_file_virus_scanner,
+    get_pipeline_orchestrator,
+)
 from user_management.auth.auth import get_current_active_user, get_current_user
 from user_management.models.permissions import Permission
 from user_management.models.user_models import UserDB, UserRole, UserStatus

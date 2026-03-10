@@ -4,8 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from business_operations.services.payment_gateway import (PaymentGateway,
-                                                          get_default_gateway)
+from business_operations.services.payment_gateway import (
+    PaymentGateway,
+    get_default_gateway,
+)
 from business_operations.services.stripe_gateway import StripeGateway
 
 pytestmark = pytest.mark.unit

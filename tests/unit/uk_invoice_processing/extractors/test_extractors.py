@@ -13,11 +13,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from uk_invoice_processing.extractors.extractors import (EntityTagExtractor,
-                                                         LayoutBasedExtractor,
-                                                         PatternBasedExtractor,
-                                                         UKInvoiceExtractor,
-                                                         ZoneAwareExtractor)
+from uk_invoice_processing.extractors.extractors import (
+    EntityTagExtractor,
+    LayoutBasedExtractor,
+    PatternBasedExtractor,
+    UKInvoiceExtractor,
+    ZoneAwareExtractor,
+)
 
 # Configure test logging
 logging.basicConfig(level=logging.WARNING)

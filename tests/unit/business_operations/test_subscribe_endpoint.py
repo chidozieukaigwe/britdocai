@@ -81,8 +81,7 @@ def test_subscribe_creates_subscription():
         ):
             # Call the route function directly to avoid FastAPI app/middleware startup
             async def run():
-                from business_operations.api.v1.business_operations import \
-                    subscribe
+                from business_operations.api.v1.business_operations import subscribe
 
                 result = await subscribe(
                     tier="starter", current_user=fake_user, subscription_service=svc

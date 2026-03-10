@@ -7,8 +7,7 @@ from fastapi import Request, status
 from fastapi.responses import JSONResponse
 
 # New imports
-from business_operations.models.subscription_models import \
-    load_tier_map_from_env
+from business_operations.models.subscription_models import load_tier_map_from_env
 from business_operations.services.tier_resolver import resolve_user_tier
 from ocr_engine.config.dependencies import get_cache_service
 from services.cache import CacheService

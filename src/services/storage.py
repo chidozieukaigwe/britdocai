@@ -13,8 +13,7 @@ import cv2
 import sentry_sdk
 from botocore.exceptions import ClientError
 
-from data_encryption.services.document_encryption_service import \
-    get_encryption_service
+from data_encryption.services.document_encryption_service import get_encryption_service
 from ocr_engine.config.infrastructure.cloud_paths import CloudPathService
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
 

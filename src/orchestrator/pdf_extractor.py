@@ -139,10 +139,10 @@ class PDFExtractor:
 
         try:
             # Try to use existing PDF service if available
-            from src.ocr_engine.pdf_processor.services.pdf_processing_service import \
-                PDFProcessingService
-            from src.ocr_engine.pdf_processor.services.pdf_processor import \
-                PDFProcessor
+            from src.ocr_engine.pdf_processor.services.pdf_processing_service import (
+                PDFProcessingService,
+            )
+            from src.ocr_engine.pdf_processor.services.pdf_processor import PDFProcessor
 
             pdf_service = PDFProcessingService(mvp_mode=True)
             pdf_service_process_result = await pdf_service.process_pdf(

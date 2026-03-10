@@ -10,8 +10,7 @@ from pymongo.errors import AutoReconnect, WriteError
 
 from ocr_engine.config.factory import get_config
 from user_management.auth.auth import create_jwt_token, decode_jwt_token
-from user_management.models.tokens import (EmailVerificationToken,
-                                           PasswordResetToken)
+from user_management.models.tokens import EmailVerificationToken, PasswordResetToken
 from user_management.models.user_models import UserDB, UserResponse
 
 logger = logging.getLogger("user_management.services.token")

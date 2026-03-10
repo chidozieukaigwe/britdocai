@@ -22,9 +22,12 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
 from business_operations.models.usage_models import UsageType
+
 # Import the service
 from ocr_engine.pdf_processor.services.pdf_processing_service import (
-    PDFProcessingService, UsageTrackingService)
+    PDFProcessingService,
+    UsageTrackingService,
+)
 
 pytestmark = pytest.mark.unit
 

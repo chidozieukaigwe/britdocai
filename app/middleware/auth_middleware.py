@@ -4,8 +4,7 @@ from typing import Optional
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from user_management.auth.auth import \
-    decode_jwt_token  # decode helper from auth module
+from user_management.auth.auth import decode_jwt_token  # decode helper from auth module
 from user_management.services.user_service import UserService
 
 logger = logging.getLogger("app.middleware.auth")
@@ -22,10 +21,10 @@ async def _attach_subscription_loaders(user):
         return
 
     try:
-        from business_operations.services.subscription_service import \
-            SubscriptionService
-        from business_operations.services.tier_resolver import \
-            resolve_user_tier
+        from business_operations.services.subscription_service import (
+            SubscriptionService,
+        )
+        from business_operations.services.tier_resolver import resolve_user_tier
     except Exception:
         logger.debug(
             "AuthParsingMiddleware: SubscriptionService or resolver not available; skipping loaders"

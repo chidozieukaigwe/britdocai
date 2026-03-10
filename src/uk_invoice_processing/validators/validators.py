@@ -7,8 +7,11 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 
-from uk_invoice_processing.models.models import (HMRCComplianceResult,
-                                                 UKAddress, UKInvoiceData)
+from uk_invoice_processing.models.models import (
+    HMRCComplianceResult,
+    UKAddress,
+    UKInvoiceData,
+)
 
 logger = logging.getLogger(__name__)
 

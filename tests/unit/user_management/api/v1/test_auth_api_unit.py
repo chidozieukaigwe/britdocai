@@ -15,17 +15,25 @@ from jose import JWTError, jwt
 # Import the main app to mount the router
 from app.main import app  # Assuming main.py exists in your project
 from ocr_engine.config.factory import get_config
-from user_management.api.v1.auth import (get_auth_service, get_email_service,
-                                         get_token_service, get_user_service,
-                                         router)
+from user_management.api.v1.auth import (
+    get_auth_service,
+    get_email_service,
+    get_token_service,
+    get_user_service,
+    router,
+)
+
 # Import the router and related components
 from user_management.auth.auth import get_current_active_user, get_current_user
-from user_management.exceptions import (UserAlreadyExistsError,
-                                        UserValidationError)
+from user_management.exceptions import UserAlreadyExistsError, UserValidationError
 from user_management.models.tokens import Token
-from user_management.models.user_models import (UserCreate, UserResponse,
-                                                UserRole, UserStatus,
-                                                UserUpdate)
+from user_management.models.user_models import (
+    UserCreate,
+    UserResponse,
+    UserRole,
+    UserStatus,
+    UserUpdate,
+)
 
 pytestmark = pytest.mark.unit
 

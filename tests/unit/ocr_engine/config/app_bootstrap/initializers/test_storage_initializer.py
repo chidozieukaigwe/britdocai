@@ -16,11 +16,9 @@ import logging
 from unittest.mock import MagicMock, Mock, call, patch
 
 import pytest
-from botocore.exceptions import (ClientError, EndpointConnectionError,
-                                 NoCredentialsError)
+from botocore.exceptions import ClientError, EndpointConnectionError, NoCredentialsError
 
-from ocr_engine.config.app_bootstrap.initializers.storage import \
-    StorageInitializer
+from ocr_engine.config.app_bootstrap.initializers.storage import StorageInitializer
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
 
 pytestmark = pytest.mark.unit

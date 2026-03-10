@@ -78,8 +78,9 @@ async def test_pipeline_mid_processing_exhaustion(
 
     # Seed quota_limits record for DOCUMENT_PROCESSING for current billing cycle using subscription helper
     try:
-        from business_operations.services.subscription_service import \
-            SubscriptionService
+        from business_operations.services.subscription_service import (
+            SubscriptionService,
+        )
 
         svc = SubscriptionService()
         billing_cycle = svc._get_current_billing_cycle()

@@ -26,8 +26,9 @@ from orchestrator.job_manager import JobManager
 from orchestrator.models.job_models import JobStatus
 from orchestrator.pdf_extractor import PDFExtractor
 from orchestrator.pipeline_orchestrator import PipelineOrchestrator
-from uk_invoice_processing.services.uk_invoice_processing_service import \
-    UKInvoiceProcessingService
+from uk_invoice_processing.services.uk_invoice_processing_service import (
+    UKInvoiceProcessingService,
+)
 
 # ===== TEST CONFIGURATION =====
 pytestmark = pytest.mark.integration
