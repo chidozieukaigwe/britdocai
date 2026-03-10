@@ -8,8 +8,8 @@ from unittest.mock import patch
 import pytest
 
 # Use the async test client and test mongodb fixture from integration.conftest
-from tests.integration.conftest import (get_test_client,  # type: ignore
-                                        test_mongodb_client)
+from tests.integration.conftest import get_test_client  # type: ignore
+from tests.integration.conftest import test_mongodb_client
 
 
 @pytest.mark.integration
