@@ -29,6 +29,8 @@ Created: 2026-03-03
 - Revert temporary debug logging added during investigation across services (auth, token_service, orchestrator, pdf processor, etc.) — not-started
 - Revert Debug Logs: remove noisy logger.debug changes introduced during debugging across repo
 
+- Create BetterStack dashboards using saved AI prompts once production URLs are live (use `monitoring/dashboards/AI_prompts.md`). — not-started
+
 ## Production Readiness — TODOs (prioritized)
 
 These items were identified during a deep-dive review and should be completed before a live production rollout.
