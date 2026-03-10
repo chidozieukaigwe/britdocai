@@ -100,9 +100,8 @@ async def test_stripe_webhook_post_and_poll():
     # Tertiary: infrastructure registry used by initialize_infrastructure fixture
     if db is None:
         try:
-            from ocr_engine.config.infrastructure.registry import (
-                infrastructure_registry,
-            )
+            from ocr_engine.config.infrastructure.registry import \
+                infrastructure_registry
 
             db = infrastructure_registry.get("mongodb_database")
         except Exception:

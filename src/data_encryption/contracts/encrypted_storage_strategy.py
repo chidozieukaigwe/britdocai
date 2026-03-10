@@ -2,7 +2,8 @@ import logging
 from abc import ABC
 from pathlib import Path
 
-from data_encryption.services.document_encryption_service import get_encryption_service
+from data_encryption.services.document_encryption_service import \
+    get_encryption_service
 
 logger = logging.getLogger("data_encryption.encrypted_storage_strategy")
 

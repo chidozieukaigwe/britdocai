@@ -5,9 +5,8 @@ from fastapi import HTTPException, status
 
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
 from ocr_engine.ocr.ocr_engine import TesseractOCREngine
-from ocr_engine.pdf_processor.services.pdf_processing_service import (
-    PDFProcessingService,
-)
+from ocr_engine.pdf_processor.services.pdf_processing_service import \
+    PDFProcessingService
 from ocr_engine.utils.virus_scanner import FileVirusScanner
 from orchestrator.pipeline_orchestrator import PipelineOrchestrator
 from services.cache import CacheService

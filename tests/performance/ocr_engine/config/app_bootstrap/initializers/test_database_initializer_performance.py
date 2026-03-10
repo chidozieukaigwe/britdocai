@@ -3,7 +3,8 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
-from ocr_engine.config.app_bootstrap.initializers.database import DatabaseInitializer
+from ocr_engine.config.app_bootstrap.initializers.database import \
+    DatabaseInitializer
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
 
 # Stress tests with explicit event loop management

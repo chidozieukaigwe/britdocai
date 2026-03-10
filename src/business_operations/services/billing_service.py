@@ -13,10 +13,8 @@ from ocr_engine.config.dependencies import get_database_service
 
 # Optional metrics - best-effort to import so service remains functional if metrics are missing
 try:
-    from ocr_engine.metrics.observability_core import (
-        invoice_created_total,
-        payment_attempts_total,
-    )
+    from ocr_engine.metrics.observability_core import (invoice_created_total,
+                                                       payment_attempts_total)
 except Exception:  # pragma: no cover - metrics optional
     invoice_created_total = None
     payment_attempts_total = None
@@ -226,9 +224,8 @@ class BillingService:
                     # Instantiate PaymentGateway dynamically so tests can monkeypatch the module
                     # Use factory to obtain configured gateway (placeholder or stripe)
                     try:
-                        from business_operations.services.payment_gateway import (
-                            get_default_gateway,
-                        )
+                        from business_operations.services.payment_gateway import \
+                            get_default_gateway
 
                         gateway = get_default_gateway()
                     except Exception:
@@ -464,9 +461,8 @@ class BillingService:
         """
         try:
             try:
-                from business_operations.services.payment_gateway import (
-                    get_default_gateway,
-                )
+                from business_operations.services.payment_gateway import \
+                    get_default_gateway
 
                 gateway = get_default_gateway()
             except Exception:
@@ -552,9 +548,8 @@ class BillingService:
                 )
                 # Notify about failed attempt (fire-and-forget)
                 try:
-                    from business_operations.services.notification_service import (
-                        NotificationService,
-                    )
+                    from business_operations.services.notification_service import \
+                        NotificationService
 
                     notif = NotificationService()
                     # schedule notification asynchronously if running inside event loop; here we'll await

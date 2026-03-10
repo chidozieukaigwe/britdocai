@@ -107,7 +107,8 @@ def test_worker_generate_monthly_invoices_end_to_end():
 
             from motor.motor_asyncio import AsyncIOMotorClient
 
-            from business_operations.services.billing_service import BillingService
+            from business_operations.services.billing_service import \
+                BillingService
 
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)

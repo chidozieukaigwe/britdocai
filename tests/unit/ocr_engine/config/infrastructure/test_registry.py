@@ -9,10 +9,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from ocr_engine.config.infrastructure.registry import (
-    InfrastructureRegistry,
-    infrastructure_registry,
-)
+from ocr_engine.config.infrastructure.registry import (InfrastructureRegistry,
+                                                       infrastructure_registry)
 
 pytestmark = pytest.mark.unit
 

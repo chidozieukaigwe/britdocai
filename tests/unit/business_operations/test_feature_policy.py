@@ -23,10 +23,8 @@ def test_max_pages_for_tier_coerces_int():
     assert fp.max_pages_for_tier("starter") == 5
 
 
-from business_operations.services.feature_policy import (
-    flags_for_tier,
-    max_pages_for_tier,
-)
+from business_operations.services.feature_policy import (flags_for_tier,
+                                                         max_pages_for_tier)
 
 
 def test_flags_for_known_tiers():

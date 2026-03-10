@@ -36,8 +36,10 @@ async def test_subscribe_happy_path(
         pass
 
     # Call the route function directly to avoid dependency resolution issues in this test harness.
-    from business_operations.api.v1.business_operations import subscribe as subscribe_fn
-    from business_operations.services.subscription_service import SubscriptionService
+    from business_operations.api.v1.business_operations import \
+        subscribe as subscribe_fn
+    from business_operations.services.subscription_service import \
+        SubscriptionService
 
     svc = SubscriptionService()
     svc.set_db(test_mongodb_client)
@@ -79,8 +81,10 @@ async def test_subscribe_invalid_tier(
         pass
 
     # Call subscribe directly to validate validation behavior
-    from business_operations.api.v1.business_operations import subscribe as subscribe_fn
-    from business_operations.services.subscription_service import SubscriptionService
+    from business_operations.api.v1.business_operations import \
+        subscribe as subscribe_fn
+    from business_operations.services.subscription_service import \
+        SubscriptionService
 
     svc = SubscriptionService()
     svc.set_db(test_mongodb_client)

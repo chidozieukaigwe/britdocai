@@ -111,7 +111,8 @@ def get_default_gateway() -> "PaymentGateway":
             )
             return PaymentGateway()
         try:
-            from business_operations.services.stripe_gateway import StripeGateway
+            from business_operations.services.stripe_gateway import \
+                StripeGateway
 
             # See implementation at src/business_operations/services/stripe_gateway.py
             logger.info("Using Stripe gateway from PAYMENT_GATEWAY setting")

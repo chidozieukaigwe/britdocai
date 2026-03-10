@@ -92,7 +92,8 @@ if not E2E_MODE:
     # (middleware + route-dependency) in non-E2E tests.
     os.environ["APP_ENV"] = "testing"
 
-from business_operations.services.subscription_service import SubscriptionService
+from business_operations.services.subscription_service import \
+    SubscriptionService
 
 # Force test environment to control auth middleware behaviour for non-E2E and non-TRUE_E2E runs.
 if not E2E_MODE and not TRUE_E2E:
@@ -114,13 +115,10 @@ from fastapi.testclient import TestClient
 from motor.motor_asyncio import AsyncIOMotorClient
 
 from app.main import app  # Your FastAPI application
-from ocr_engine.config.dependencies import (
-    get_database_service,
-    get_file_virus_scanner,
-    get_pipeline_orchestrator,
-    get_storage_service,
-)
-
+from ocr_engine.config.dependencies import (get_database_service,
+                                            get_file_virus_scanner,
+                                            get_pipeline_orchestrator,
+                                            get_storage_service)
 # Import real services
 from ocr_engine.config.factory import get_config
 from user_management.auth.auth import get_current_user, get_password_hash
@@ -679,7 +677,8 @@ async def initialize_infrastructure(test_config, test_mongodb_client, test_s3_cl
     Initialize infrastructure registry for E2E tests using real services
     """
     from ocr_engine.config.factory import get_config, reload_config
-    from ocr_engine.config.infrastructure.registry import infrastructure_registry
+    from ocr_engine.config.infrastructure.registry import \
+        infrastructure_registry
 
     # Clear any existing registry
     infrastructure_registry.clear()
@@ -765,7 +764,8 @@ async def ensure_infrastructure_ready(initialize_infrastructure):
     """
     Ensure infrastructure is ready before each test
     """
-    from ocr_engine.config.infrastructure.registry import infrastructure_registry
+    from ocr_engine.config.infrastructure.registry import \
+        infrastructure_registry
 
     if not infrastructure_registry.is_initialized():
         logger.warning("Infrastructure not initialized, trying to re-initialize...")

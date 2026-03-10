@@ -12,13 +12,11 @@ from pathlib import Path
 import pytest
 from fastapi import status
 
-from tests.e2e.utils.e2e_helpers import (
-    assert_job_progresses,
-    cleanup_test_files,
-    validate_invoice_result,
-    wait_for_job_completion,
-    wait_for_job_completion_async,
-)
+from tests.e2e.utils.e2e_helpers import (assert_job_progresses,
+                                         cleanup_test_files,
+                                         validate_invoice_result,
+                                         wait_for_job_completion,
+                                         wait_for_job_completion_async)
 
 pytestmark = pytest.mark.e2e
 
@@ -105,7 +103,8 @@ class TestFullPipelineE2E:
         # ===== TEST 1: MINIMAL INVOICE =====
         print("1. Testing with minimal UK invoice...")
 
-        from tests.e2e.utils.invoice_generator import generate_minimal_uk_invoice_pdf
+        from tests.e2e.utils.invoice_generator import \
+            generate_minimal_uk_invoice_pdf
 
         minimal_pdf = generate_minimal_uk_invoice_pdf()
 
@@ -846,7 +845,8 @@ class TestFullPipelineE2E:
         import asyncio
         import time
 
-        from tests.e2e.utils.invoice_generator import generate_sample_invoice_pdf
+        from tests.e2e.utils.invoice_generator import \
+            generate_sample_invoice_pdf
 
         # Generate 10 invoices (reduced from original to avoid timeout)
         num_invoices = 5  # Reduced for test stability

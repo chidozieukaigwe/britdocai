@@ -17,19 +17,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from uk_invoice_processing.models.models import (
-    ContactInfo,
-    HMRCComplianceResult,
-    InvoiceLineItem,
-    UKAddress,
-    UKBusinessEntity,
-    UKInvoiceData,
-    VATRate,
-    VATRateType,
-)
-from uk_invoice_processing.services.uk_invoice_processing_service import (
-    UKInvoiceProcessingService,
-)
+from uk_invoice_processing.models.models import (ContactInfo,
+                                                 HMRCComplianceResult,
+                                                 InvoiceLineItem, UKAddress,
+                                                 UKBusinessEntity,
+                                                 UKInvoiceData, VATRate,
+                                                 VATRateType)
+from uk_invoice_processing.services.uk_invoice_processing_service import \
+    UKInvoiceProcessingService
 
 # Configure test logging
 logging.basicConfig(level=logging.WARNING)

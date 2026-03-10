@@ -23,9 +23,8 @@ import pytest
 
 # Import the MonitoringInitializer
 # Assuming the module structure from the provided code
-from ocr_engine.config.app_bootstrap.initializers.monitoring import (
-    MonitoringInitializer,
-)
+from ocr_engine.config.app_bootstrap.initializers.monitoring import \
+    MonitoringInitializer
 
 pytestmark = pytest.mark.unit
 
@@ -508,7 +507,8 @@ class TestMonitoringInitializerIntegration:
     @pytest.fixture
     def registry(self):
         """Get infrastructure registry"""
-        from ocr_engine.config.infrastructure.registry import infrastructure_registry
+        from ocr_engine.config.infrastructure.registry import \
+            infrastructure_registry
 
         registry = infrastructure_registry
         registry.clear()  # Clean slate for each test

@@ -2,9 +2,7 @@ import json
 import os
 
 from business_operations.models.subscription_models import (
-    DEFAULT_TIER_MAP,
-    load_tier_map_from_env,
-)
+    DEFAULT_TIER_MAP, load_tier_map_from_env)
 
 
 def test_load_tier_map_default():

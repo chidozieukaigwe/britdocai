@@ -8,9 +8,7 @@ import pytest
 from cryptography.fernet import Fernet, InvalidToken
 
 from data_encryption.services.document_encryption_service import (
-    DocumentEncryptionService,
-    get_encryption_service,
-)
+    DocumentEncryptionService, get_encryption_service)
 
 pytestmark = pytest.mark.unit
 
@@ -601,17 +599,15 @@ class TestGlobalEncryptionService:
 
     def setup_method(self):
         """Reset the singleton before each test"""
-        from data_encryption.services.document_encryption_service import (
-            _encryption_service,
-        )
+        from data_encryption.services.document_encryption_service import \
+            _encryption_service
 
         _encryption_service = None
 
     def teardown_method(self):
         """Clean up after each test"""
-        from data_encryption.services.document_encryption_service import (
-            _encryption_service,
-        )
+        from data_encryption.services.document_encryption_service import \
+            _encryption_service
 
         _encryption_service = None
 
@@ -621,9 +617,8 @@ class TestGlobalEncryptionService:
             os.environ, {"APP_DOCUMENT_ENCRYPTION_KEY": valid_encryption_key}
         ):
             # Clear any existing instance
-            from data_encryption.services.document_encryption_service import (
-                _encryption_service,
-            )
+            from data_encryption.services.document_encryption_service import \
+                _encryption_service
 
             _encryption_service = None
 

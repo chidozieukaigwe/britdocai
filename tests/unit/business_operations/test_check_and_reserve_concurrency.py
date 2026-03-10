@@ -5,7 +5,8 @@ from decimal import Decimal
 import pytest
 
 from business_operations.models.usage_models import UsageType
-from business_operations.services.usage_tracking_service import UsageTrackingService
+from business_operations.services.usage_tracking_service import \
+    UsageTrackingService
 
 
 class FakeCollection:

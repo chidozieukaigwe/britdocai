@@ -1,6 +1,7 @@
 from typing import Optional
 
-from business_operations.services.subscription_service import SubscriptionService
+from business_operations.services.subscription_service import \
+    SubscriptionService
 
 
 async def resolve_user_tier(

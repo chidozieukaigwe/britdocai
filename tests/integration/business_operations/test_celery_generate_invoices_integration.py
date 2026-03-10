@@ -46,7 +46,8 @@ async def test_generate_monthly_invoices_creates_invoice_and_charges():
     await db.subscriptions.insert_one(sub)
 
     # Patch the payment gateway to simulate successful payment
-    from business_operations.tasks.celery_tasks import generate_monthly_invoices
+    from business_operations.tasks.celery_tasks import \
+        generate_monthly_invoices
 
     class DummyGateway:
         # Make the fake gateway accept optional keyword args so it's compatible with the real gateway signature

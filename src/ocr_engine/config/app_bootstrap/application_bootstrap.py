@@ -5,12 +5,13 @@ from datetime import datetime
 from typing import Any, Dict, List, Tuple
 
 from ocr_engine.config.app_bootstrap.initializers.cache import CacheInitializer
-from ocr_engine.config.app_bootstrap.initializers.database import DatabaseInitializer
-from ocr_engine.config.app_bootstrap.initializers.monitoring import (
-    MonitoringInitializer,
-)
+from ocr_engine.config.app_bootstrap.initializers.database import \
+    DatabaseInitializer
+from ocr_engine.config.app_bootstrap.initializers.monitoring import \
+    MonitoringInitializer
 from ocr_engine.config.app_bootstrap.initializers.ocr import OCRInitializer
-from ocr_engine.config.app_bootstrap.initializers.storage import StorageInitializer
+from ocr_engine.config.app_bootstrap.initializers.storage import \
+    StorageInitializer
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
 
 from .base import ComponentInitializer

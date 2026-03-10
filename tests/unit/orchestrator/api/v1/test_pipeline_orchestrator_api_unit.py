@@ -24,15 +24,11 @@ import pytest_asyncio
 from fastapi import HTTPException, UploadFile, status
 from fastapi.testclient import TestClient
 
-from ocr_engine.config.dependencies import (
-    get_file_virus_scanner,
-    get_pipeline_orchestrator,
-)
+from ocr_engine.config.dependencies import (get_file_virus_scanner,
+                                            get_pipeline_orchestrator)
 from ocr_engine.utils.file_path_sanitizer import FilePathSanitizer
 from orchestrator.api.v1.pipeline_orchestrator_api import (
-    PipelinePermissionChecker,
-    router,
-)
+    PipelinePermissionChecker, router)
 from user_management.auth.auth import get_current_active_user
 from user_management.models.permissions import Permission
 from user_management.models.user_models import UserDB, UserRole, UserStatus

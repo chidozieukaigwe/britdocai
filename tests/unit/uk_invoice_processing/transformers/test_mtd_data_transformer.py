@@ -10,17 +10,14 @@ from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
-from uk_invoice_processing.models.models import (
-    ContactInfo,
-    HMRCComplianceResult,
-    InvoiceLineItem,
-    UKAddress,
-    UKBusinessEntity,
-    UKInvoiceData,
-    VATRate,
-    VATRateType,
-)
-from uk_invoice_processing.transformers.mtd_data_transformer import MTDDataTransformer
+from uk_invoice_processing.models.models import (ContactInfo,
+                                                 HMRCComplianceResult,
+                                                 InvoiceLineItem, UKAddress,
+                                                 UKBusinessEntity,
+                                                 UKInvoiceData, VATRate,
+                                                 VATRateType)
+from uk_invoice_processing.transformers.mtd_data_transformer import \
+    MTDDataTransformer
 
 pytestmark = pytest.mark.unit
 
@@ -763,9 +760,8 @@ class TestMTDDataTransformerIntegration:
 
     def test_end_to_end_invoice_processing(self):
         """Test complete invoice processing pipeline."""
-        from uk_invoice_processing.transformers.mtd_data_transformer import (
-            MTDDataTransformer,
-        )
+        from uk_invoice_processing.transformers.mtd_data_transformer import \
+            MTDDataTransformer
 
         transformer = MTDDataTransformer()
 

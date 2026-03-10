@@ -6,9 +6,8 @@ import pytest
 
 import uk_invoice_processing.services.uk_invoice_processing_service as uk_mod
 from ocr_engine.metrics.feature_gating import feature_gating_block_total
-from uk_invoice_processing.services.uk_invoice_processing_service import (
-    UKInvoiceProcessingService,
-)
+from uk_invoice_processing.services.uk_invoice_processing_service import \
+    UKInvoiceProcessingService
 
 
 @pytest.mark.asyncio

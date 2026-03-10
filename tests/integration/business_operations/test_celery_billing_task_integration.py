@@ -2,7 +2,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from src.business_operations.tasks.celery_tasks import generate_monthly_invoices
+from src.business_operations.tasks.celery_tasks import \
+    generate_monthly_invoices
 
 pytestmark = pytest.mark.integration
 

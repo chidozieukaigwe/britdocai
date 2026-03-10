@@ -15,7 +15,8 @@ import cv2
 import sentry_sdk
 
 from business_operations.models.usage_models import UsageType
-from business_operations.services.usage_tracking_service import UsageTrackingService
+from business_operations.services.usage_tracking_service import \
+    UsageTrackingService
 from ocr_engine.pdf_processor.services.pdf_processor import PDFProcessor
 
 logger = logging.getLogger("ocr_engine.pdf_processor.services.pdf_processing_service")

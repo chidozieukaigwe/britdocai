@@ -82,7 +82,8 @@ def get_db_from_request(request: Request):
     """
     try:
         # Import here to avoid circular imports
-        from ocr_engine.config.infrastructure.registry import infrastructure_registry
+        from ocr_engine.config.infrastructure.registry import \
+            infrastructure_registry
 
         # Direct access to the database from registry
         # This is what DatabaseService.__init__() does

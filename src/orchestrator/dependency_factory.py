@@ -9,7 +9,8 @@ from typing import Any, Dict, Optional
 
 import sentry_sdk
 
-from business_operations.services.usage_tracking_service import UsageTrackingService
+from business_operations.services.usage_tracking_service import \
+    UsageTrackingService
 
 logger = logging.getLogger("orchestrator.dependency_factory")
 
@@ -127,9 +128,8 @@ class PipelineDependencyFactory:
 
         if "pipeline_orchestrator_storage_service" not in self._initialized_services:
             try:
-                from orchestrator.services.pipeline_orchestrator_storage_service import (
-                    PipelineOrchestratorStorageService,
-                )
+                from orchestrator.services.pipeline_orchestrator_storage_service import \
+                    PipelineOrchestratorStorageService
 
                 db_service = self.get_database_service()
 
@@ -241,9 +241,8 @@ class PipelineDependencyFactory:
         """Get or create DocumentRegistry (optional for MVP)"""
         if "document_registry" not in self._initialized_services:
             try:
-                from ocr_engine.document_grouping.document_registry import (
-                    DocumentRegistry,
-                )
+                from ocr_engine.document_grouping.document_registry import \
+                    DocumentRegistry
 
                 db_service = self.get_database_service()
 
@@ -274,15 +273,13 @@ class PipelineDependencyFactory:
         """Get UK Invoice Processing Service."""
         if "uk_invoice_service" not in self._initialized_services:
             try:
-                from uk_invoice_processing.services.uk_invoice_processing_service import (
-                    UKInvoiceProcessingService,
-                )
+                from uk_invoice_processing.services.uk_invoice_processing_service import \
+                    UKInvoiceProcessingService
 
                 # Use centralized feature policy defaults for app-level instance
                 try:
-                    from business_operations.services.feature_policy import (
-                        flags_for_tier,
-                    )
+                    from business_operations.services.feature_policy import \
+                        flags_for_tier
 
                     # Default shared instance should use the 'free' tier by design
                     _default = flags_for_tier("free")

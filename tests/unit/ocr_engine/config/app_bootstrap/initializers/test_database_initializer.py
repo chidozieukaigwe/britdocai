@@ -6,7 +6,8 @@ import pytest
 from motor.motor_asyncio import AsyncIOMotorClient
 
 from ocr_engine.config.app_bootstrap.base import ComponentInitializer
-from ocr_engine.config.app_bootstrap.initializers.database import DatabaseInitializer
+from ocr_engine.config.app_bootstrap.initializers.database import \
+    DatabaseInitializer
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
 
 pytestmark = pytest.mark.unit

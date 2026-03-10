@@ -23,7 +23,6 @@ from fastapi import status
 from app.main import app as _app
 from business_operations.api.v1 import admin_billing as _admin_billing
 from tests.e2e.conftest import fetch_verification_link_for_email
-
 # Reuse project e2e helpers and invoice generator to keep consistency with other E2E tests
 from tests.e2e.utils.e2e_helpers import wait_for_job_completion_async
 from tests.e2e.utils.invoice_generator import generate_ocr_friendly_pdf
@@ -1154,7 +1153,8 @@ async def test_consolidated_response_structure_validation(
 
     # ===== 1. GENERATE COMPREHENSIVE UK INVOICE PDF =====
     _p("1. Generating comprehensive UK invoice PDF...")
-    from tests.e2e.utils.invoice_generator import generate_comprehensive_uk_invoice_pdf
+    from tests.e2e.utils.invoice_generator import \
+        generate_comprehensive_uk_invoice_pdf
 
     pdf_content = generate_comprehensive_uk_invoice_pdf()
     _p("   Generated comprehensive invoice (%s bytes)", len(pdf_content))

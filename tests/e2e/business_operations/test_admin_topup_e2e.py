@@ -15,7 +15,8 @@ pytestmark = pytest.mark.e2e
 @pytest.mark.asyncio
 async def test_admin_topup_credits(test_mongodb_client, initialize_infrastructure):
     # Create admin user directly
-    from business_operations.api.v1.admin_billing import TopUpRequest, topup_credits
+    from business_operations.api.v1.admin_billing import (TopUpRequest,
+                                                          topup_credits)
     from ocr_engine.config.factory import get_config
     from user_management.auth.auth import get_password_hash
 

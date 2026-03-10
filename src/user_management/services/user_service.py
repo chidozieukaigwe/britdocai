@@ -11,18 +11,15 @@ from pymongo.errors import AutoReconnect, DuplicateKeyError, WriteError
 
 from ocr_engine.config.dependencies import get_database_service
 from user_management.auth.auth import get_password_hash, verify_password
-from user_management.exceptions.user_already_exists_error import UserAlreadyExistsError
-from user_management.exceptions.user_validation_error import UserValidationError
+from user_management.exceptions.user_already_exists_error import \
+    UserAlreadyExistsError
+from user_management.exceptions.user_validation_error import \
+    UserValidationError
 from user_management.models.permissions import ROLE_PERMISSIONS, Permission
-from user_management.models.user_models import (
-    UserCreate,
-    UserDB,
-    UserRegistrationResponse,
-    UserResponse,
-    UserRole,
-    UserStatus,
-    UserUpdate,
-)
+from user_management.models.user_models import (UserCreate, UserDB,
+                                                UserRegistrationResponse,
+                                                UserResponse, UserRole,
+                                                UserStatus, UserUpdate)
 
 logger = logging.getLogger("user_management.services.user")
 

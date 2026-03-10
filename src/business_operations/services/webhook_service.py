@@ -4,7 +4,8 @@ from typing import Any, Dict
 
 import sentry_sdk
 
-from business_operations.services.notification_service import NotificationService
+from business_operations.services.notification_service import \
+    NotificationService
 
 logger = logging.getLogger("business.operations.webhook")
 
@@ -96,9 +97,8 @@ async def process_stripe_event(db: Any, payload: Dict[str, Any]) -> None:
                 )
                 # Billing metric: payment success
                 try:
-                    from ocr_engine.metrics.observability_core import (
-                        payment_attempts_total,
-                    )
+                    from ocr_engine.metrics.observability_core import \
+                        payment_attempts_total
 
                     try:
                         payment_attempts_total.labels(outcome="success").inc()
@@ -168,9 +168,8 @@ async def process_stripe_event(db: Any, payload: Dict[str, Any]) -> None:
                 )
                 # Billing metric: payment failure
                 try:
-                    from ocr_engine.metrics.observability_core import (
-                        payment_attempts_total,
-                    )
+                    from ocr_engine.metrics.observability_core import \
+                        payment_attempts_total
 
                     try:
                         payment_attempts_total.labels(outcome="failure").inc()

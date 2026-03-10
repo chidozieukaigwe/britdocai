@@ -15,24 +15,24 @@ import pandas as pd
 from cachetools import TTLCache
 
 from business_operations.services.feature_policy import max_pages_for_tier
-from business_operations.services.subscription_service import SubscriptionService
+from business_operations.services.subscription_service import \
+    SubscriptionService
 from ocr_engine.config.factory import get_config
 from ocr_engine.metrics.feature_gating import feature_gating_block_total
 from uk_invoice_processing.extractors.extractors import UKInvoiceExtractor
-from uk_invoice_processing.models.models import (
-    BusinessIntelligence,
-    InvoiceLineItem,
-    InvoiceProcessingMetadata,
-    ProcessingInsights,
-    UKInvoiceData,
-    UKInvoiceDataEnhanced,
-    UKInvoiceResponse,
-    ValidationResults,
-    VATRate,
-    VATRateType,
-)
-from uk_invoice_processing.transformers.mtd_data_transformer import MTDDataTransformer
-from uk_invoice_processing.validators.validators import HMRCValidator, UKAddressParser
+from uk_invoice_processing.models.models import (BusinessIntelligence,
+                                                 InvoiceLineItem,
+                                                 InvoiceProcessingMetadata,
+                                                 ProcessingInsights,
+                                                 UKInvoiceData,
+                                                 UKInvoiceDataEnhanced,
+                                                 UKInvoiceResponse,
+                                                 ValidationResults, VATRate,
+                                                 VATRateType)
+from uk_invoice_processing.transformers.mtd_data_transformer import \
+    MTDDataTransformer
+from uk_invoice_processing.validators.validators import (HMRCValidator,
+                                                         UKAddressParser)
 
 logger = logging.getLogger(__name__)
 

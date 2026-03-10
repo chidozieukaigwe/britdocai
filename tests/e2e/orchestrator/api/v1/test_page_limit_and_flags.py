@@ -5,10 +5,8 @@ from fastapi import status
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
-from tests.e2e.utils.e2e_helpers import (
-    validate_consolidated_response,
-    wait_for_job_completion_async,
-)
+from tests.e2e.utils.e2e_helpers import (validate_consolidated_response,
+                                         wait_for_job_completion_async)
 
 pytestmark = pytest.mark.e2e
 
@@ -94,9 +92,8 @@ async def test_per_job_flags_applied_based_on_tier_e2e(
 
     # Ensure DOCUMENT_PROCESSING quota exists for current billing cycle (best-effort)
     try:
-        from business_operations.services.subscription_service import (
-            SubscriptionService,
-        )
+        from business_operations.services.subscription_service import \
+            SubscriptionService
 
         svc = SubscriptionService()
         billing_cycle = svc._get_current_billing_cycle()

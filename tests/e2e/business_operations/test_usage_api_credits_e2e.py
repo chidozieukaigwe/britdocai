@@ -17,11 +17,11 @@ async def test_get_my_usage_and_api_credits(
     in the test harness.
     """
     from business_operations.api.v1.business_operations import (
-        get_api_credits,
-        get_my_usage,
-    )
-    from business_operations.services.subscription_service import SubscriptionService
-    from business_operations.services.usage_tracking_service import UsageTrackingService
+        get_api_credits, get_my_usage)
+    from business_operations.services.subscription_service import \
+        SubscriptionService
+    from business_operations.services.usage_tracking_service import \
+        UsageTrackingService
 
     user = test_user_data["user"]
     user_id = test_user_data["user_id"]

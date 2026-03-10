@@ -28,7 +28,6 @@ from freezegun import freeze_time
 from pydantic import ValidationError
 
 from audit_compliance.models.audit_models import AuditAction, AuditLog
-
 # Import the service and models
 from audit_compliance.services.audit_service import AuditService
 from ocr_engine.config.dependencies import get_database_service

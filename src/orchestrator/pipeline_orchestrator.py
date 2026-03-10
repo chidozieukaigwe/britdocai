@@ -12,7 +12,8 @@ import pandas as pd
 import sentry_sdk
 
 from business_operations.models.usage_models import UsageType
-from business_operations.services.usage_tracking_service import UsageTrackingService
+from business_operations.services.usage_tracking_service import \
+    UsageTrackingService
 from orchestrator.dependency_factory import get_pipeline_dep_factory
 from orchestrator.job_manager import JobManager
 from orchestrator.pdf_extractor import PDFExtractor
@@ -293,9 +294,8 @@ class PipelineOrchestrator:
 
                 duration = _time.time() - start_time
                 try:
-                    from ocr_engine.metrics.observability_core import (
-                        pipeline_job_duration_seconds,
-                    )
+                    from ocr_engine.metrics.observability_core import \
+                        pipeline_job_duration_seconds
 
                     try:
                         pipeline_job_duration_seconds.labels(stage="total").observe(

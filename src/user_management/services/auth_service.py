@@ -14,20 +14,15 @@ from ocr_engine.config.factory import get_config
 
 # Optional metrics import - keep auth service functional if metrics unavailable
 try:
-    from ocr_engine.metrics.auth_metrics import (
-        auth_requests_total,
-        auth_token_creation_seconds,
-        auth_token_creations_total,
-    )
+    from ocr_engine.metrics.auth_metrics import (auth_requests_total,
+                                                 auth_token_creation_seconds,
+                                                 auth_token_creations_total)
 except Exception:  # pragma: no cover - metrics are optional
     auth_requests_total = None
     auth_token_creations_total = None
     auth_token_creation_seconds = None
-from user_management.auth.auth import (
-    create_jwt_token,
-    decode_jwt_token,
-    verify_password,
-)
+from user_management.auth.auth import (create_jwt_token, decode_jwt_token,
+                                       verify_password)
 from user_management.models.tokens import Token
 from user_management.models.user_models import UserDB, UserStatus
 from user_management.services.user_service import UserService

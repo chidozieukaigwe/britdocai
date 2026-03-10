@@ -4,24 +4,20 @@ from typing import List, Optional
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 
 from ocr_engine.config.factory import get_config
-from user_management.auth.auth import (
-    decode_jwt_token,
-    get_current_active_user,
-    get_current_user,
-)
-from user_management.exceptions import UserAlreadyExistsError, UserValidationError
+from user_management.auth.auth import (decode_jwt_token,
+                                       get_current_active_user,
+                                       get_current_user)
+from user_management.exceptions import (UserAlreadyExistsError,
+                                        UserValidationError)
 from user_management.models.tokens import Token
-from user_management.models.user_models import (
-    UserCreate,
-    UserDB,
-    UserResponse,
-    UserRole,
-    UserStatus,
-    UserUpdate,
-)
+from user_management.models.user_models import (UserCreate, UserDB,
+                                                UserResponse, UserRole,
+                                                UserStatus, UserUpdate)
 from user_management.services.auth_service import AuthService, get_auth_service
-from user_management.services.email_service import EmailService, get_email_service
-from user_management.services.token_service import TokenService, get_token_service
+from user_management.services.email_service import (EmailService,
+                                                    get_email_service)
+from user_management.services.token_service import (TokenService,
+                                                    get_token_service)
 from user_management.services.user_service import UserService, get_user_service
 
 logger = logging.getLogger("user_management.api.v1.auth")

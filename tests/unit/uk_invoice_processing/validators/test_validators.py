@@ -14,17 +14,14 @@ import pytest
 # Add project root to path for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from uk_invoice_processing.models.models import (
-    ContactInfo,
-    HMRCComplianceResult,
-    InvoiceLineItem,
-    UKAddress,
-    UKBusinessEntity,
-    UKInvoiceData,
-    VATRate,
-    VATRateType,
-)
-from uk_invoice_processing.validators.validators import HMRCValidator, UKAddressParser
+from uk_invoice_processing.models.models import (ContactInfo,
+                                                 HMRCComplianceResult,
+                                                 InvoiceLineItem, UKAddress,
+                                                 UKBusinessEntity,
+                                                 UKInvoiceData, VATRate,
+                                                 VATRateType)
+from uk_invoice_processing.validators.validators import (HMRCValidator,
+                                                         UKAddressParser)
 
 pytestmark = pytest.mark.unit
 

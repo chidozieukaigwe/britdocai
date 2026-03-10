@@ -7,7 +7,8 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel
 
 from business_operations.services.billing_service import BillingService
-from business_operations.services.subscription_service import SubscriptionService
+from business_operations.services.subscription_service import \
+    SubscriptionService
 from ocr_engine.utils.secrets import read_secret
 from user_management.auth.auth import get_current_active_user
 

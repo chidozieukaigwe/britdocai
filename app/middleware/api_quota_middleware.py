@@ -40,12 +40,10 @@ async def api_quota_middleware(request: Request, call_next):
 
     try:
         # Lazy imports to avoid import-time side-effects (DB/dependency lookups)
-        from business_operations.services.subscription_service import (
-            SubscriptionService,
-        )
-        from business_operations.services.usage_tracking_service import (
-            UsageTrackingService,
-        )
+        from business_operations.services.subscription_service import \
+            SubscriptionService
+        from business_operations.services.usage_tracking_service import \
+            UsageTrackingService
         from ocr_engine.config.factory import get_config
 
         sub_svc = SubscriptionService()
