@@ -31,6 +31,10 @@ Created: 2026-03-03
 
 - Create BetterStack dashboards using saved AI prompts once production URLs are live (use `monitoring/dashboards/AI_prompts.md`). — not-started
 
+- Reintroduce staged commit checks (run `pre-commit` on `git commit`) — low priority
+- Re-enable strict pre-push behavior (abort push on pre-commit failures) — low priority
+
+
 ## Production Readiness — TODOs (prioritized)
 
 These items were identified during a deep-dive review and should be completed before a live production rollout.
