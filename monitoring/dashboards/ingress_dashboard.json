@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "title": "Ingress / API Overview",
+  "description": "Request rate, latency and error rate for the API (template). Update metric names to match instrumentation.",
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Request Rate (5m)",
+      "query": "sum(rate(http_requests_total[5m]))"
+    },
+    {
+      "type": "timeseries",
+      "title": "4xx Rate (5m)",
+      "query": "sum(rate(http_requests_total{status=~\"4..\"}[5m]))"
+    },
+    {
+      "type": "timeseries",
+      "title": "5xx Rate (5m)",
+      "query": "sum(rate(http_requests_total{status=~\"5..\"}[5m]))"
+    },
+    {
+      "type": "single_stat",
+      "title": "P95 Request Latency (s)",
+      "query": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))"
+    }
+  ]
+}

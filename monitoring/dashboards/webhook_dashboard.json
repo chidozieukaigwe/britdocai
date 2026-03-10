@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "title": "Webhook Health",
+  "description": "Rate, failures, and latency for inbound webhooks (template). Update metric names to match instrumentation.",
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Webhook Received Rate (5m)",
+      "query": "sum(rate(webhook_received_total[5m]))"
+    },
+    {
+      "type": "timeseries",
+      "title": "Signature Verification Failures (5m)",
+      "query": "sum(rate(webhook_signature_failure_total[5m]))"
+    },
+    {
+      "type": "timeseries",
+      "title": "Processing Errors (5m)",
+      "query": "sum(rate(webhook_processing_errors_total[5m]))"
+    },
+    {
+      "type": "single_stat",
+      "title": "99th Percentile Processing Latency (s)",
+      "query": "histogram_quantile(0.99, sum(rate(webhook_processing_duration_seconds_bucket[5m])) by (le))"
+    }
+  ]
+}
