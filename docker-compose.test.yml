@@ -54,6 +54,7 @@ services:
       - MAILDEV_API_URL=http://maildev:1080
       - MAILDEV_ENABLED=true
       - CLEAN_TEST_DB=true
+      - E2E_METRICS_BACKDOOR=true
 
     ports:
       - "8001:8000" # Different port from dev

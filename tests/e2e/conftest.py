@@ -132,12 +132,12 @@ logger = logging.getLogger(__name__)
 
 # Test configuration
 TEST_CONFIG = {
-    "mongodb_uri": "mongodb://test-mongodb:27017/ocr_test",
-    "mongodb_db": "ocr_test",
-    "s3_endpoint": "http://test-minio:9000",
-    "s3_access_key": "test_access_key",
-    "s3_secret_key": "test_secret_key",
-    "s3_bucket": "test-pipeline-bucket",
+    "mongodb_uri": os.environ.get("MONGODB_URI", "mongodb://test-mongodb:27017/ocr_test"),
+    "mongodb_db": os.environ.get("MONGODB_DB", "ocr_test"),
+    "s3_endpoint": os.environ.get("STORAGE_ENDPOINT_URL", os.environ.get("S3_ENDPOINT", "http://test-minio:9000")),
+    "s3_access_key": os.environ.get("AWS_ACCESS_KEY_ID", os.environ.get("S3_ACCESS_KEY", "test_access_key")),
+    "s3_secret_key": os.environ.get("AWS_SECRET_ACCESS_KEY", os.environ.get("S3_SECRET_KEY", "test_secret_key")),
+    "s3_bucket": os.environ.get("STORAGE_BUCKET", os.environ.get("S3_BUCKET", "test-pipeline-bucket")),
     "test_user_email": "e2e_test@example.com",
     "test_user_password": "TestPassword123!",
     "api_base_url": "http://test-api:8000",
@@ -253,6 +253,25 @@ async def test_mongodb_client(test_config):
     """Create test MongoDB client"""
     client = AsyncIOMotorClient(test_config["mongodb_uri"])
     db = client[test_config["mongodb_db"]]
+
+    # Quick readiness check: ensure the MongoDB server and DB are responsive
+    logger.info("test_mongodb_client: created client, checking DB readiness")
+    try:
+        deadline = asyncio.get_event_loop().time() + 5.0
+        while asyncio.get_event_loop().time() < deadline:
+            try:
+                # Ping the server and try listing collections to detect 'being dropped' state
+                await client.admin.command("ping")
+                await db.list_collection_names()
+                logger.info("test_mongodb_client: DB responsive")
+                break
+            except Exception as _e:
+                logger.info(f"test_mongodb_client: DB not ready yet: {_e}; retrying...")
+                await asyncio.sleep(0.5)
+        else:
+            logger.warning("test_mongodb_client: DB readiness check timed out (continuing)")
+    except Exception as e:
+        logger.warning(f"test_mongodb_client: readiness check failed with error: {e}")
 
     yield db
 
@@ -575,14 +594,29 @@ async def test_user_data(test_mongodb_client):
         "current_usage": 0,
     }
 
-    # Insert into database
-    result = await test_mongodb_client.users.insert_one(user_doc)
-    user_id = str(result.inserted_id)
-
-    # Add ID to document
-    user_doc["_id"] = result.inserted_id
-
-    logger.info(f"Test user created with ID: {user_id}")
+    # Insert into database (with retries to handle transient 'being dropped' state)
+    result = None
+    for attempt in range(1, 7):
+        try:
+            result = await test_mongodb_client.users.insert_one(user_doc)
+            user_id = str(result.inserted_id)
+            # Add ID to document
+            user_doc["_id"] = result.inserted_id
+            logger.info(f"Test user created with ID: {user_id} (insert attempt {attempt})")
+            break
+        except Exception as e:
+            msg = str(e)
+            logger.warning(
+                f"test_user_data: insert attempt {attempt} failed: {e}"
+            )
+            # If error indicates DB is being dropped, wait and retry briefly
+            if "in the process of being dropped" in msg or attempt < 6:
+                await asyncio.sleep(0.5)
+                continue
+            # Otherwise, re-raise
+            raise
+    else:
+        raise RuntimeError("test_user_data: failed to insert test user after retries")
 
     # --- START: Seed subscription + quota_limits for E2E tests (fallback path) ---
     try:
@@ -727,7 +761,9 @@ async def initialize_infrastructure(test_config, test_mongodb_client, test_s3_cl
         # Initialize infrastructure bootstrap
         bootstrap = ApplicationBootstrap(config)
 
+        logger.info("initialize_infrastructure: starting ApplicationBootstrap.initialize()")
         bootstrap_result = await bootstrap.initialize()
+        logger.info("initialize_infrastructure: ApplicationBootstrap.initialize() completed")
 
         if not bootstrap_result["success"]:
             logger.error(
@@ -739,6 +775,34 @@ async def initialize_infrastructure(test_config, test_mongodb_client, test_s3_cl
             )
 
         logger.info("Infrastructure initialized successfully")
+
+        # Ensure MongoDB has finished any drop/create operations performed by
+        # the bootstrap process before yielding the infrastructure. This avoids
+        # transient "being dropped" errors observed when tests try to insert
+        # documents immediately after initialization.
+        try:
+            from motor.motor_asyncio import AsyncIOMotorClient as _AsyncIOMotorClient
+
+            logger.info("Waiting for MongoDB to become ready after bootstrap...")
+            client = _AsyncIOMotorClient(test_config["mongodb_uri"])
+            db_name = test_config["mongodb_db"]
+            deadline = asyncio.get_event_loop().time() + 10.0
+            while asyncio.get_event_loop().time() < deadline:
+                try:
+                    await client.admin.command("ping")
+                    # Listing collections will raise if DB is in a transient state
+                    await client[db_name].list_collection_names()
+                    logger.info("MongoDB is ready for tests")
+                    break
+                except Exception as _e:
+                    logger.debug(f"MongoDB not ready yet after bootstrap: {_e}; retrying...")
+                    await asyncio.sleep(0.5)
+            else:
+                client.close()
+                raise RuntimeError("MongoDB did not become ready after bootstrap within timeout")
+            client.close()
+        except Exception as _e:
+            logger.warning(f"Failed to verify MongoDB readiness after bootstrap: {_e}")
 
         yield bootstrap
 
