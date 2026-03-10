@@ -181,8 +181,12 @@ class UKInvoiceProcessingService:
                 if user_id and page_count > max_pages:
                     # Increment metric and return a standardized error result
                     try:
-                        if sentry_metrics:
-                            sentry_metrics.inc_feature_gating_block(
+                        # Import at runtime so test-time monkeypatching of
+                        # `ocr_engine.metrics.sentry_metrics` is respected.
+                        from ocr_engine.metrics import sentry_metrics as _s_metrics
+
+                        if _s_metrics:
+                            _s_metrics.inc_feature_gating_block(
                                 tier=tier, reason="page_count_exceeds_tier_limit"
                             )
                     except Exception:
@@ -382,8 +386,12 @@ class UKInvoiceProcessingService:
                 if user_id and page_count > max_pages:
                     # Increment metric and raise to abort processing
                     try:
-                        if sentry_metrics:
-                            sentry_metrics.inc_feature_gating_block(
+                        # Import at runtime so test-time monkeypatching of
+                        # `ocr_engine.metrics.sentry_metrics` is respected.
+                        from ocr_engine.metrics import sentry_metrics as _s_metrics
+
+                        if _s_metrics:
+                            _s_metrics.inc_feature_gating_block(
                                 tier=tier, reason="page_count_exceeds_tier_limit"
                             )
                     except Exception:

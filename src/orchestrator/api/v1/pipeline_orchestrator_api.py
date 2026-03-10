@@ -228,8 +228,12 @@ async def process_invoice(
         if get_config().enable_page_count_gating and page_count > max_pages:
             # Record feature gating event with Sentry metrics (best-effort)
             try:
-                if sentry_metrics:
-                    sentry_metrics.inc_feature_gating_block(
+                # Import at runtime so test-time monkeypatching of
+                # `ocr_engine.metrics.sentry_metrics` is respected.
+                from ocr_engine.metrics import sentry_metrics as _s_metrics
+
+                if _s_metrics:
+                    _s_metrics.inc_feature_gating_block(
                         tier=tier, reason="page_count_exceeds_tier_limit"
                     )
             except Exception:
