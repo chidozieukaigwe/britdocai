@@ -7,8 +7,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
-from ocr_engine.config.app_bootstrap.application_bootstrap import \
-    ApplicationBootstrap
+from ocr_engine.config.app_bootstrap.application_bootstrap import ApplicationBootstrap
 from ocr_engine.config.factory import AppConfig, Environment
 
 pytestmark = pytest.mark.performance

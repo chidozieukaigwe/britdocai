@@ -7,8 +7,7 @@ from typing import Any, Dict, Optional
 import sentry_sdk
 from pymongo import ReturnDocument
 
-from business_operations.models.usage_models import (QuotaLimit, UsageRecord,
-                                                     UsageType)
+from business_operations.models.usage_models import QuotaLimit, UsageRecord, UsageType
 
 logger = logging.getLogger("business.operations.usage")
 
@@ -742,8 +741,9 @@ class UsageTrackingService:
         - If not allowed and API_POLICY enforces hard limits, return None (caller should respond with 429).
         """
         try:
-            from business_operations.services.subscription_service import \
-                SubscriptionService
+            from business_operations.services.subscription_service import (
+                SubscriptionService,
+            )
 
             sub_svc = SubscriptionService()
             reserve = await sub_svc.check_and_reserve_api_calls(user_id, calls=1)
@@ -813,8 +813,9 @@ class UsageTrackingService:
 
             # Delegate to SubscriptionService.record_overage
             try:
-                from business_operations.services.subscription_service import \
-                    SubscriptionService
+                from business_operations.services.subscription_service import (
+                    SubscriptionService,
+                )
 
                 svc = SubscriptionService()
                 # subscription_service.record_overage signature: (user_id, billing_cycle, units, amount, usage_type, usage_record_id=None)

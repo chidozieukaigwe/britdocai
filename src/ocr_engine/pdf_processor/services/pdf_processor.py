@@ -33,8 +33,9 @@ class PDFProcessor:
 
         # Initialize specialized services
         self.pdf_converter = PDFConverter()
-        from ocr_engine.pdf_processor.cache.pdf_image_cache_manager import \
-            PDFImageCacheManager
+        from ocr_engine.pdf_processor.cache.pdf_image_cache_manager import (
+            PDFImageCacheManager,
+        )
 
         self.cache_manager = PDFImageCacheManager()
 

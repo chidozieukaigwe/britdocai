@@ -4,8 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 import business_operations.services.subscription_service as submod
-from business_operations.services.subscription_service import \
-    SubscriptionService
+from business_operations.services.subscription_service import SubscriptionService
 
 pytestmark = pytest.mark.unit
 

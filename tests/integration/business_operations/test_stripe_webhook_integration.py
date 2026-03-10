@@ -39,8 +39,7 @@ async def test_stripe_invoice_payment_succeeded_updates_invoice(test_mongodb_cli
     # bound to our test Motor DB. This avoids racey cross-thread patching.
     from unittest.mock import patch
 
-    from business_operations.services.webhook_service import \
-        process_stripe_event
+    from business_operations.services.webhook_service import process_stripe_event
 
     # Provide an async processor with the correct signature (db, payload) that
     # delegates to the real service bound to the test MongoDB. Patch the

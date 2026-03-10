@@ -5,16 +5,12 @@ import traceback
 from datetime import datetime
 from typing import Any, Awaitable, Callable, Optional
 
-from fastapi import (APIRouter, Depends, Header, HTTPException, Query, Request,
-                     status)
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 
 from business_operations.services.billing_service import BillingService
-from business_operations.services.notification_service import \
-    NotificationService
-from business_operations.services.subscription_service import \
-    SubscriptionService
-from business_operations.services.usage_tracking_service import \
-    UsageTrackingService
+from business_operations.services.notification_service import NotificationService
+from business_operations.services.subscription_service import SubscriptionService
+from business_operations.services.usage_tracking_service import UsageTrackingService
 from user_management.auth.permission_checker import PermissionChecker
 from user_management.models.permissions import Permission
 from user_management.models.user_models import UserDB
@@ -66,8 +62,7 @@ async def get_subscription_service():
 async def get_stripe_event_processor() -> Callable[[Any, dict], Awaitable[None]]:
     try:
         # lazy import so tests can monkeypatch/replace the module
-        from business_operations.services.webhook_service import \
-            process_stripe_event
+        from business_operations.services.webhook_service import process_stripe_event
 
         return process_stripe_event
     except Exception as exc:
@@ -150,8 +145,9 @@ async def subscribe(
         # the application's bootstrap. This reduces reliance on module-level lazy imports
         # inside SubscriptionService which can fail in some test harnesses.
         try:
-            from ocr_engine.config.dependencies import \
-                get_database_service as _get_db_svc
+            from ocr_engine.config.dependencies import (
+                get_database_service as _get_db_svc,
+            )
 
             # Defensive: calling the db factory may raise HTTPException when infrastructure is not ready;
             # surface that as a 503 so tests/CI can see it's an infra issue rather than a subscription bug.
@@ -381,8 +377,9 @@ async def stripe_webhook(
                 payload = event
         except Exception:
             try:
-                from ocr_engine.metrics.observability_core import \
-                    webhook_verification_failures_total
+                from ocr_engine.metrics.observability_core import (
+                    webhook_verification_failures_total,
+                )
 
                 try:
                     webhook_verification_failures_total.labels(
@@ -400,8 +397,9 @@ async def stripe_webhook(
             payload = await request.json()
         except Exception:
             try:
-                from ocr_engine.metrics.observability_core import \
-                    webhook_verification_failures_total
+                from ocr_engine.metrics.observability_core import (
+                    webhook_verification_failures_total,
+                )
 
                 try:
                     webhook_verification_failures_total.labels(
@@ -434,8 +432,9 @@ async def stripe_webhook(
         raise
     except Exception as e:
         try:
-            from ocr_engine.metrics.observability_core import \
-                webhook_verification_failures_total
+            from ocr_engine.metrics.observability_core import (
+                webhook_verification_failures_total,
+            )
 
             try:
                 webhook_verification_failures_total.labels(

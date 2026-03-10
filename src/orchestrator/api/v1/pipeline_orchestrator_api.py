@@ -12,28 +12,42 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from fastapi import (APIRouter, BackgroundTasks, Depends, File, Form,
-                     HTTPException, Query, UploadFile, status)
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    UploadFile,
+    status,
+)
 from fastapi.responses import JSONResponse
 from PyPDF2 import PdfReader
 
 from audit_compliance.models.audit_models import AuditAction
 from audit_compliance.services.audit_service import AuditService
 from business_operations.api.v1.dependencies import require_api_quota
-from business_operations.services.feature_policy import (flags_for_tier,
-                                                         max_pages_for_tier)
-from business_operations.services.subscription_service import \
-    SubscriptionService
+from business_operations.services.feature_policy import (
+    flags_for_tier,
+    max_pages_for_tier,
+)
+from business_operations.services.subscription_service import SubscriptionService
 from business_operations.services.tier_resolver import resolve_user_tier
-from ocr_engine.config.dependencies import (get_file_virus_scanner,
-                                            get_pipeline_orchestrator)
+from ocr_engine.config.dependencies import (
+    get_file_virus_scanner,
+    get_pipeline_orchestrator,
+)
 from ocr_engine.config.factory import get_config
 from ocr_engine.metrics.feature_gating import feature_gating_block_total
 from ocr_engine.utils.file_path_sanitizer import FilePathSanitizer
 from orchestrator.models.job_models import JobStatusResponse
 from orchestrator.pipeline_orchestrator import PipelineOrchestrator
-from uk_invoice_processing.services.uk_invoice_processing_service import \
-    UKInvoiceProcessingService
+from uk_invoice_processing.services.uk_invoice_processing_service import (
+    UKInvoiceProcessingService,
+)
+
 # User management imports
 from user_management.auth.auth import get_current_active_user, get_current_user
 from user_management.models.permissions import Permission

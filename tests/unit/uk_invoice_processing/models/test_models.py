@@ -16,23 +16,26 @@ pytestmark = pytest.mark.unit
 # Import models from your file
 # Assuming models.py is in the same directory
 try:
-    from uk_invoice_processing.models.models import (BusinessIntelligence,
-                                                     ContactInfo,
-                                                     ContactInfoEnhanced,
-                                                     HMRCComplianceResult,
-                                                     InvoiceLineItem,
-                                                     InvoiceLineItemEnhanced,
-                                                     InvoiceProcessingMetadata,
-                                                     ProcessingInsights,
-                                                     UKAddress,
-                                                     UKAddressEnhanced,
-                                                     UKBusinessEntity,
-                                                     UKBusinessEntityEnhanced,
-                                                     UKInvoiceData,
-                                                     UKInvoiceDataEnhanced,
-                                                     UKInvoiceResponse,
-                                                     ValidationResults,
-                                                     VATRate, VATRateType)
+    from uk_invoice_processing.models.models import (
+        BusinessIntelligence,
+        ContactInfo,
+        ContactInfoEnhanced,
+        HMRCComplianceResult,
+        InvoiceLineItem,
+        InvoiceLineItemEnhanced,
+        InvoiceProcessingMetadata,
+        ProcessingInsights,
+        UKAddress,
+        UKAddressEnhanced,
+        UKBusinessEntity,
+        UKBusinessEntityEnhanced,
+        UKInvoiceData,
+        UKInvoiceDataEnhanced,
+        UKInvoiceResponse,
+        ValidationResults,
+        VATRate,
+        VATRateType,
+    )
 except ImportError:
     # For testing environment
     pass

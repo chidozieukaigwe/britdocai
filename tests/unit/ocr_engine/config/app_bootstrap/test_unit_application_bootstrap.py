@@ -10,8 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
 
-from ocr_engine.config.app_bootstrap.application_bootstrap import \
-    ApplicationBootstrap
+from ocr_engine.config.app_bootstrap.application_bootstrap import ApplicationBootstrap
 from ocr_engine.config.factory import AppConfig, Environment
 from ocr_engine.config.infrastructure.registry import infrastructure_registry
 
@@ -24,8 +23,7 @@ class TestApplicationBootstrap:
     @pytest.fixture(autouse=True)
     def reset_registry(self):
         """Reset infrastructure registry before each test."""
-        from ocr_engine.config.infrastructure.registry import \
-            infrastructure_registry
+        from ocr_engine.config.infrastructure.registry import infrastructure_registry
 
         infrastructure_registry.clear()
         yield

@@ -4,10 +4,8 @@ from typing import Any, Optional
 
 from fastapi import Depends, HTTPException, Request, status
 
-from business_operations.services.subscription_service import \
-    SubscriptionService
-from business_operations.services.usage_tracking_service import \
-    UsageTrackingService
+from business_operations.services.subscription_service import SubscriptionService
+from business_operations.services.usage_tracking_service import UsageTrackingService
 
 logger = logging.getLogger(__name__)
 

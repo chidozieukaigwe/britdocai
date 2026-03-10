@@ -180,7 +180,9 @@ def generate_monthly_invoices(
             # Task success metric
             try:
                 from ocr_engine.metrics.observability_core import (
-                    task_duration_seconds, task_success_total)
+                    task_duration_seconds,
+                    task_success_total,
+                )
 
                 try:
                     task_success_total.labels(
@@ -200,7 +202,9 @@ def generate_monthly_invoices(
             # Task failure metric
             try:
                 from ocr_engine.metrics.observability_core import (
-                    task_duration_seconds, task_failure_total)
+                    task_duration_seconds,
+                    task_failure_total,
+                )
 
                 try:
                     task_failure_total.labels(
@@ -275,7 +279,9 @@ def retry_due_invoices_task(
             result = loop.run_until_complete(_run())
             try:
                 from ocr_engine.metrics.observability_core import (
-                    task_duration_seconds, task_success_total)
+                    task_duration_seconds,
+                    task_success_total,
+                )
 
                 try:
                     task_success_total.labels(task_name="retry_due_invoices").inc()
@@ -292,7 +298,9 @@ def retry_due_invoices_task(
         except Exception:
             try:
                 from ocr_engine.metrics.observability_core import (
-                    task_duration_seconds, task_failure_total)
+                    task_duration_seconds,
+                    task_failure_total,
+                )
 
                 try:
                     task_failure_total.labels(task_name="retry_due_invoices").inc()

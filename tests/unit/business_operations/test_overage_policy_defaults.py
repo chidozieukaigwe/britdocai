@@ -3,8 +3,7 @@ import os
 
 import pytest
 
-from business_operations.services.usage_tracking_service import \
-    UsageTrackingService
+from business_operations.services.usage_tracking_service import UsageTrackingService
 
 
 @pytest.mark.asyncio

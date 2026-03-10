@@ -160,8 +160,9 @@ def test_process_invoice_blocks_free_tier(client):
 
                     from fastapi import HTTPException
 
-                    from orchestrator.api.v1.pipeline_orchestrator_api import \
-                        process_invoice
+                    from orchestrator.api.v1.pipeline_orchestrator_api import (
+                        process_invoice,
+                    )
 
                     async def run():
                         try:

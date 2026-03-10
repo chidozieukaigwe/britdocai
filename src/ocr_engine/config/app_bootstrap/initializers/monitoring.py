@@ -192,6 +192,7 @@ class MonitoringInitializer(ComponentInitializer):
 
                 # Also import auth and core observability metrics so they are registered on startup
                 import ocr_engine.metrics.auth_metrics as _am  # noqa: F401
+
                 # Import our application metrics so counters are registered
                 import ocr_engine.metrics.feature_gating as _fg  # noqa: F401
                 import ocr_engine.metrics.observability_core as _oc  # noqa: F401

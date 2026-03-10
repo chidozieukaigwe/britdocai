@@ -13,8 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, call, patch
 import pytest
 
 # Import the module to test
-from ocr_engine.pdf_processor.cache.pdf_image_cache_manager import \
-    PDFImageCacheManager
+from ocr_engine.pdf_processor.cache.pdf_image_cache_manager import PDFImageCacheManager
 
 pytestmark = pytest.mark.unit
 

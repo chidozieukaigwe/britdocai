@@ -6,8 +6,7 @@ from typing import Any, Dict, Optional
 
 from pymongo import ReturnDocument
 
-from business_operations.models.subscription_models import (OverageRecord,
-                                                            Subscription)
+from business_operations.models.subscription_models import OverageRecord, Subscription
 from business_operations.models.usage_models import UsageType
 
 logger = logging.getLogger("business.operations.subscription")
@@ -21,8 +20,7 @@ def get_database_service():
     It performs a lazy import of the real provider from
     `ocr_engine.config.dependencies` to avoid import-time dependency cycles.
     """
-    from ocr_engine.config.dependencies import \
-        get_database_service as _get_db_service
+    from ocr_engine.config.dependencies import get_database_service as _get_db_service
 
     return _get_db_service()
 

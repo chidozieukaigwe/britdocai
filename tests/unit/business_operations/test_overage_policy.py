@@ -5,8 +5,7 @@ import pytest
 
 from business_operations.models.usage_models import UsageType
 from business_operations.services.billing_service import BillingService
-from business_operations.services.subscription_service import \
-    SubscriptionService
+from business_operations.services.subscription_service import SubscriptionService
 
 pytestmark = pytest.mark.unit
 
