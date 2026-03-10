@@ -25,20 +25,18 @@ Where Sentry & metrics are injected (initial starting points)
   - Modules sometimes directly import `sentry_sdk` for scoped events (e.g., `ocr_cleaner.py` uses `sentry_sdk.push_scope()` and `capture_message`).
 
 - Metrics:
-  - `MonitoringInitializer._setup_metrics()` imports the metrics client library and application metric modules (which register Counters/Gauges on import).
-  - `app/main.py` exposes `/metrics` using the metrics client when `enable_metrics` is true.
-  - Example metrics live at `src/ocr_engine/metrics/*` and are referenced in application code (e.g., `feature_gating_block_total`).
+  - `MonitoringInitializer._setup_metrics()` imports the metrics wrapper and application metric modules; metrics are emitted to Sentry via `sentry_sdk.metrics`.
+  - `app/main.py` no longer exposes a Prometheus `/metrics` endpoint; metrics are sent to Sentry directly.
+  - Example metric wrappers live at `src/ocr_engine/metrics/sentry_metrics.py` and are referenced in application code (e.g., `inc_feature_gating_block`).
 
 BetterStack integration — current state
 
-- The project now pushes Prometheus-format metrics directly to BetterStack (ingest) for hosted metric storage and alerting. The repository contains two helper utilities under `monitoring/betterstack/`:
+  - The project is migrating metrics emission to Sentry. Legacy BetterStack helpers remain for reference under `monitoring/betterstack/` but are deprecated; prefer using Sentry Metrics and the `src/ocr_engine/metrics/sentry_metrics.py` wrappers.
   - `monitoring/betterstack/find_sources.py` — helper that queries the BetterStack Telemetry API to discover push-capable sources and extract metadata (source id, host). Do not use telemetry management endpoints to create or modify production sources from local helpers.
   - `monitoring/betterstack/local_vector_push.py` — a lightweight Python helper that scrapes the app `/metrics` endpoint and POSTs the Prometheus text to a configured BetterStack ingest source. It validates that a source token is provided and will refuse to call management API endpoints.
 
-- Notes:
-  - Keep source tokens and `BETTERSTACK_API_KEY` in environment/secret stores only — do not commit them to Git.
-  - The recommended local flow is to discover an existing push source with `find_sources.py`, then use `local_vector_push.py` (or reintroduce a Vector config if you need Vector-specific features).
-  - Successful pushes return HTTP 202 from BetterStack. If you receive 401/403, verify the source token, host, and that you are using the ingest endpoint (not telemetry management API).
+  - Notes:
+  - For backward-compatibility the `monitoring/betterstack/` helpers are still present but may be removed in a later cleanup. Do not rely on `/metrics` exposition in new code — use Sentry metrics wrappers.
 
 Plan: where/how to inject (implementation roadmap)
 
@@ -58,7 +56,7 @@ Plan: where/how to inject (implementation roadmap)
 4. Metrics design
    - Keep current pattern: module-level metric declarations registered on import. Audit existing metrics and remove high-cardinality labels.
    - Identify key metrics to implement (see Criteria below). Implement counters/gauges/histograms with appropriate labels and buckets.
-   - Expose `/metrics` as implemented (OpenMetrics/text). Optionally provide ASGI mount helpers for metrics exposition when useful.
+  - Emit metrics to Sentry using `sentry_sdk.metrics`. Optionally provide ASGI mount helpers only if you plan to continue Prometheus exposition for a transition period.
    - For worker (Celery) metrics, ensure worker processes import the metrics modules during startup; consider appropriate strategies for short-lived jobs.
 
 5. Instrumentation points (Critical Application Inflection Points)

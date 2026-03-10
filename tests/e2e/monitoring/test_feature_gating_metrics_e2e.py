@@ -22,26 +22,16 @@ async def test_feature_gating_increments_metrics(
     client = authenticated_async_client
     user = test_user_data
 
-    # Ensure metrics are enabled in this test environment
-    resp = await client.get("/metrics")
-    assert resp.status_code == 200
+    # Replace Prometheus polling with an in-process sentry_metrics mock
+    from ocr_engine.metrics import sentry_metrics
 
-    # Read initial metric value (may be 0) and log payload for debugging
-    metrics_text = resp.text
-    print("--- METRICS BEFORE UPLOAD ---")
-    print(metrics_text)
-    print("--- END METRICS BEFORE UPLOAD ---")
-    before = 0.0
-    for line in metrics_text.splitlines():
-        if (
-            line.startswith("feature_gating_block_total")
-            and 'tier="free"' in line
-            and 'reason="page_count_exceeds_tier_limit"' in line
-        ):
-            try:
-                before = float(line.split()[-1])
-            except Exception:
-                before = 0.0
+    calls = []
+
+    def _fake_inc(tier, reason, amount=1):
+        calls.append((tier, reason, amount))
+
+    # patch the wrapper
+    sentry_metrics.inc_feature_gating_block = _fake_inc
 
     # Ensure subscription metadata override exists (set to 2 pages)
     db = test_mongodb_client
@@ -64,30 +54,11 @@ async def test_feature_gating_increments_metrics(
 
     assert upload_resp.status_code == status.HTTP_402_PAYMENT_REQUIRED
 
-    # Poll /metrics for up to 5s for the counter to increase
+    # Wait up to 5s for the wrapper to be called
     deadline = time.time() + 5
-    after = None
     while time.time() < deadline:
-        resp = await client.get("/metrics")
-        if resp.status_code != 200:
-            await asyncio.sleep(0.2)
-            continue
-        metrics_text = resp.text
-        print("--- METRICS POLL ---")
-        print(metrics_text)
-        print("--- END METRICS POLL ---")
-        for line in metrics_text.splitlines():
-            if (
-                line.startswith("feature_gating_block_total")
-                and 'tier="free"' in line
-                and 'reason="page_count_exceeds_tier_limit"' in line
-            ):
-                try:
-                    after = float(line.split()[-1])
-                except Exception:
-                    after = None
-        if after is not None and after >= before + 1.0:
+        if any(tier == "free" and reason == "page_count_exceeds_tier_limit" for tier, reason, _ in calls):
             break
         await asyncio.sleep(0.2)
 
-    assert after is not None and after >= before + 1.0
+    assert any(tier == "free" and reason == "page_count_exceeds_tier_limit" for tier, reason, _ in calls)

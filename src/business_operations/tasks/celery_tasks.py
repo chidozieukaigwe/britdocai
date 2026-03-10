@@ -37,6 +37,10 @@ except Exception:
     pass
 
 from business_operations.services.billing_service import BillingService
+try:
+    from ocr_engine.metrics import sentry_metrics
+except Exception:  # pragma: no cover - metrics optional
+    sentry_metrics = None
 
 # Celery app config - minimal. In production, configure broker and backend via env vars
 # Support multiple env var names commonly used in docker-compose and deployment.
@@ -178,48 +182,34 @@ def generate_monthly_invoices(
         try:
             result = loop.run_until_complete(_run())
             # Task success metric
-            try:
-                from ocr_engine.metrics.observability_core import (
-                    task_duration_seconds,
-                    task_success_total,
-                )
-
                 try:
-                    task_success_total.labels(
-                        task_name="generate_monthly_invoices"
-                    ).inc()
-                    task_duration_seconds.labels(
-                        task_name="generate_monthly_invoices"
-                    ).observe(_time.time() - start)
+                    if sentry_metrics:
+                        sentry_metrics.inc_task_success_total(
+                            task_name="generate_monthly_invoices"
+                        )
+                        sentry_metrics.record_task_duration_seconds(
+                            task_name="generate_monthly_invoices", seconds=_time.time() - start
+                        )
                 except Exception:
                     logger.debug(
                         "Failed to update task metrics for generate_monthly_invoices",
                         exc_info=True,
                     )
-            except Exception:
-                pass
         except Exception:
             # Task failure metric
             try:
-                from ocr_engine.metrics.observability_core import (
-                    task_duration_seconds,
-                    task_failure_total,
-                )
-
-                try:
-                    task_failure_total.labels(
+                if sentry_metrics:
+                    sentry_metrics.inc_task_failure_total(
                         task_name="generate_monthly_invoices"
-                    ).inc()
-                    task_duration_seconds.labels(
-                        task_name="generate_monthly_invoices"
-                    ).observe(_time.time() - start)
-                except Exception:
-                    logger.debug(
-                        "Failed to update task failure metrics for generate_monthly_invoices",
-                        exc_info=True,
+                    )
+                    sentry_metrics.record_task_duration_seconds(
+                        task_name="generate_monthly_invoices", seconds=_time.time() - start
                     )
             except Exception:
-                pass
+                logger.debug(
+                    "Failed to update task failure metrics for generate_monthly_invoices",
+                    exc_info=True,
+                )
             raise
     finally:
         loop.close()
@@ -278,42 +268,32 @@ def retry_due_invoices_task(
         try:
             result = loop.run_until_complete(_run())
             try:
-                from ocr_engine.metrics.observability_core import (
-                    task_duration_seconds,
-                    task_success_total,
-                )
-
-                try:
-                    task_success_total.labels(task_name="retry_due_invoices").inc()
-                    task_duration_seconds.labels(
+                if sentry_metrics:
+                    sentry_metrics.inc_task_success_total(
                         task_name="retry_due_invoices"
-                    ).observe(_time.time() - start)
-                except Exception:
-                    logger.debug(
-                        "Failed to update task metrics for retry_due_invoices",
-                        exc_info=True,
+                    )
+                    sentry_metrics.record_task_duration_seconds(
+                        task_name="retry_due_invoices", seconds=_time.time() - start
                     )
             except Exception:
-                pass
+                logger.debug(
+                    "Failed to update task metrics for retry_due_invoices",
+                    exc_info=True,
+                )
         except Exception:
             try:
-                from ocr_engine.metrics.observability_core import (
-                    task_duration_seconds,
-                    task_failure_total,
-                )
-
-                try:
-                    task_failure_total.labels(task_name="retry_due_invoices").inc()
-                    task_duration_seconds.labels(
+                if sentry_metrics:
+                    sentry_metrics.inc_task_failure_total(
                         task_name="retry_due_invoices"
-                    ).observe(_time.time() - start)
-                except Exception:
-                    logger.debug(
-                        "Failed to update task failure metrics for retry_due_invoices",
-                        exc_info=True,
+                    )
+                    sentry_metrics.record_task_duration_seconds(
+                        task_name="retry_due_invoices", seconds=_time.time() - start
                     )
             except Exception:
-                pass
+                logger.debug(
+                    "Failed to update task failure metrics for retry_due_invoices",
+                    exc_info=True,
+                )
             raise
     finally:
         loop.close()

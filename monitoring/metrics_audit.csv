@@ -1,0 +1,12 @@
+file,variable_name,metric_name,type,labels,description,extra
+src/ocr_engine/metrics/feature_gating.py,feature_gating_block_total,feature_gating_block_total,Counter,"tier;reason","Count of documents blocked by feature gating",
+src/ocr_engine/metrics/auth_metrics.py,auth_requests_total,auth_requests_total,Counter,"outcome","Total authentication attempts",
+src/ocr_engine/metrics/auth_metrics.py,auth_token_creations_total,auth_token_creations_total,Counter,"token_type;outcome","Total token creation attempts",
+src/ocr_engine/metrics/auth_metrics.py,auth_token_creation_seconds,auth_token_creation_seconds,Histogram,"token_type","Latency for token creation operations (seconds)",default_buckets
+src/ocr_engine/metrics/observability_core.py,webhook_verification_failures_total,webhook_verification_failures_total,Counter,"provider;reason","Count of webhook verification failures",
+src/ocr_engine/metrics/observability_core.py,pipeline_job_duration_seconds,pipeline_job_duration_seconds,Histogram,"stage","Pipeline job processing duration in seconds","buckets=(0.01,0.05,0.1,0.5,1.0,2.5,5.0,10.0)"
+src/ocr_engine/metrics/observability_core.py,invoice_created_total,invoice_created_total,Counter,"","Count of invoices created",
+src/ocr_engine/metrics/observability_core.py,payment_attempts_total,payment_attempts_total,Counter,"outcome","Count of payment attempts",
+src/ocr_engine/metrics/observability_core.py,task_success_total,task_success_total,Counter,"task_name","Count of successful background tasks",
+src/ocr_engine/metrics/observability_core.py,task_failure_total,task_failure_total,Counter,"task_name","Count of failed background tasks",
+src/ocr_engine/metrics/observability_core.py,task_duration_seconds,task_duration_seconds,Histogram,"task_name","Background task duration in seconds","buckets=(0.1,0.5,1.0,5.0,10.0,30.0,60.0)"

@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 import uk_invoice_processing.services.uk_invoice_processing_service as uk_mod
-from ocr_engine.metrics.feature_gating import feature_gating_block_total
+from ocr_engine.metrics import sentry_metrics
 from uk_invoice_processing.services.uk_invoice_processing_service import (
     UKInvoiceProcessingService,
 )
@@ -36,11 +36,13 @@ async def test__process_invoice_internal_increments_metric_and_calls_audit(monke
 
     job_context = {"job_id": "job-1", "user_id": "user-1"}
 
-    # Read initial metric value for the label
-    before = feature_gating_block_total.labels(
-        tier="free", reason="page_count_exceeds_tier_limit"
-    )._value.get()
+    # Replace Prometheus metric checks with a sentry_metrics monkeypatch
+    calls = []
 
+    def _fake_inc(tier, reason, amount=1):
+        calls.append((tier, reason, amount))
+
+    monkeypatch.setattr(sentry_metrics, "inc_feature_gating_block", _fake_inc)
     with pytest.raises(ValueError):
         await svc._process_invoice_internal(
             ocr_dataframes=ocr_pages,
@@ -50,10 +52,10 @@ async def test__process_invoice_internal_increments_metric_and_calls_audit(monke
             original_pdf_path=None,
         )
 
-    after = feature_gating_block_total.labels(
-        tier="free", reason="page_count_exceeds_tier_limit"
-    )._value.get()
-    assert after == before + 1
+    # Verify the wrapper was called once
+    assert len(calls) == 1
+    assert calls[0][0] == "free"
+    assert calls[0][1] == "page_count_exceeds_tier_limit"
 
     # Audit hook should have been called once with expected keys
     assert len(audit_events) == 1
@@ -86,9 +88,12 @@ async def test_process_uk_invoice_central_gate_records_audit_and_metric(monkeypa
     ocr_pages = [pd.DataFrame({"text": ["p"]}) for _ in range(3)]
     job_context = {"job_id": "job-2", "user_id": "user-2"}
 
-    before = feature_gating_block_total.labels(
-        tier="free", reason="page_count_exceeds_tier_limit"
-    )._value.get()
+    calls = []
+
+    def _fake_inc2(tier, reason, amount=1):
+        calls.append((tier, reason, amount))
+
+    monkeypatch.setattr(sentry_metrics, "inc_feature_gating_block", _fake_inc2)
 
     result = await svc.process_uk_invoice(
         ocr_dataframes=ocr_pages,
@@ -98,13 +103,10 @@ async def test_process_uk_invoice_central_gate_records_audit_and_metric(monkeypa
         original_pdf_path=None,
     )
 
-    after = feature_gating_block_total.labels(
-        tier="free", reason="page_count_exceeds_tier_limit"
-    )._value.get()
-
+    # Verify the wrapper was called once during processing
     assert isinstance(result, dict)
     assert result.get("status") == "error"
-    assert after == before + 1
+    assert len(calls) == 1
     assert len(audit_events) == 1
     evt = audit_events[0]
     assert evt["job_id"] == "job-2"

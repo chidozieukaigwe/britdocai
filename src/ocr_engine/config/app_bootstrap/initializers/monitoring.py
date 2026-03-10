@@ -185,27 +185,9 @@ class MonitoringInitializer(ComponentInitializer):
     async def _setup_metrics(self) -> bool:
         """Setup metrics collection"""
         try:
-            # Initialize Prometheus metrics if needed
-            # Importing the metrics module registers any counters/gauges with the global registry
-            try:
-                import prometheus_client as _prom
-
-                # Also import auth and core observability metrics so they are registered on startup
-                import ocr_engine.metrics.auth_metrics as _am  # noqa: F401
-
-                # Import our application metrics so counters are registered
-                import ocr_engine.metrics.feature_gating as _fg  # noqa: F401
-                import ocr_engine.metrics.observability_core as _oc  # noqa: F401
-
-                logger.info(
-                    "Prometheus client available and feature_gating and auth metrics registered"
-                )
-            except Exception as e:
-                logger.warning(
-                    f"Prometheus client not initialized or metrics import failed: {e}"
-                )
-
-            logger.info("Metrics system initialized")
+            # Prometheus removed in favor of Sentry metrics. Application emits
+            # metrics via `ocr_engine.metrics.sentry_metrics` wrappers.
+            logger.info("Using Sentry for metrics (Prometheus removed)")
             return True
 
         except Exception as e:

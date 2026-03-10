@@ -293,23 +293,18 @@ class PipelineOrchestrator:
 
                 duration = _time.time() - start_time
                 try:
-                    from ocr_engine.metrics.observability_core import (
-                        pipeline_job_duration_seconds,
-                    )
+                    from ocr_engine.metrics import sentry_metrics
 
-                    try:
-                        pipeline_job_duration_seconds.labels(stage="total").observe(
-                            duration
-                        )
-                    except Exception:
-                        logger.debug(
-                            "Failed to observe pipeline_job_duration_seconds",
-                            exc_info=True,
+                    if sentry_metrics:
+                        sentry_metrics.record_pipeline_job_duration_seconds(
+                            stage="total", seconds=duration
                         )
                 except Exception:
-                    pass
+                    logger.debug(
+                        "Failed to record pipeline duration metric", exc_info=True
+                    )
             except Exception:
-                pass
+                logger.debug("Failed to compute pipeline duration", exc_info=True)
 
             # ========== STEP 5: CLEANUP ==========
             # Always cleanup job images directory

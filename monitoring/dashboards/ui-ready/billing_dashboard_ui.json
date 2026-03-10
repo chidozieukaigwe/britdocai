@@ -16,28 +16,21 @@
         "time_column": "time",
         "value_columns": ["value"]
       },
-      "chart_queries": [
-        { "query_type": "promql", "promql_query": "sum(rate(invoice_created_total[1h]))" }
-      ],
+      "chart_queries": [ { "note": "migrated_to_sentry_metrics", "original_promql": "sum(rate(invoice_created_total[1h]))" } ],
       "chart_alerts": []
     },
     {
       "chart_type": "line_chart",
       "name": "Payment Attempts by Outcome (5m)",
       "settings": { "unit": "shortened" },
-      "chart_queries": [
-        { "promql_query": "sum by (outcome) (rate(payment_attempts_total[5m]))"
-        }
-      ],
+      "chart_queries": [ { "note": "migrated_to_sentry_metrics", "original_promql": "sum by (outcome) (rate(payment_attempts_total[5m]))" } ],
       "chart_alerts": []
     },
     {
       "chart_type": "line_chart",
       "name": "Payment Failure Rate (5m)",
       "settings": { "unit": "percent" },
-      "chart_queries": [
-        { "promql_query": "sum(rate(payment_attempts_total{outcome=\"failure\"}[5m])) / sum(rate(payment_attempts_total[5m]))" }
-      ],
+      "chart_queries": [ { "note": "migrated_to_sentry_metrics", "original_promql": "sum(rate(payment_attempts_total{outcome=\"failure\"}[5m])) / sum(rate(payment_attempts_total[5m]))" } ],
       "chart_alerts": []
     },
     {
@@ -48,9 +41,7 @@
       "w": 6,
       "h": 4,
       "settings": { "unit": "shortened" },
-      "chart_queries": [
-        { "query_type": "promql", "promql_query": "invoice_created_total" }
-      ],
+      "chart_queries": [ { "note": "migrated_to_sentry_metrics", "original_promql": "invoice_created_total" } ],
       "chart_alerts": []
     }
   ],

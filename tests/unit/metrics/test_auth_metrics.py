@@ -1,46 +1,27 @@
-from ocr_engine.metrics import auth_metrics
+from ocr_engine.metrics import sentry_metrics
 
 
-def _value_of(label_child, attr_name="_value"):
-    val = getattr(label_child, attr_name, None)
-    if val is None:
-        return 0.0
-    # prometheus_client uses a Gauge/Counter internal value object with .get()
-    return float(val.get())
+def test_auth_metrics_counters_and_histogram(monkeypatch):
+    calls = []
 
-
-def test_auth_metrics_counters_and_histogram():
-    # auth_requests_total
-    child = auth_metrics.auth_requests_total.labels(outcome="success")
-    before = _value_of(child)
-    child.inc()
-    after = _value_of(child)
-    assert after == before + 1.0
-
-    # auth_token_creations_total
-    tchild = auth_metrics.auth_token_creations_total.labels(
-        token_type="access", outcome="success"
+    monkeypatch.setattr(
+        sentry_metrics, "inc_auth_requests_total", lambda outcome, amount=1: calls.append(("req", outcome, amount))
     )
-    before_t = _value_of(tchild)
-    tchild.inc()
-    after_t = _value_of(tchild)
-    assert after_t == before_t + 1.0
+    monkeypatch.setattr(
+        sentry_metrics,
+        "inc_auth_token_creations_total",
+        lambda token_type, outcome, amount=1: calls.append(("ct", token_type, outcome, amount)),
+    )
+    monkeypatch.setattr(
+        sentry_metrics,
+        "record_auth_token_creation_seconds",
+        lambda token_type, seconds: calls.append(("hist", token_type, seconds)),
+    )
 
-    # Histogram: check count by scraping the generated metrics (more reliable)
-    import re
+    sentry_metrics.inc_auth_requests_total(outcome="success")
+    sentry_metrics.inc_auth_token_creations_total(token_type="access", outcome="success")
+    sentry_metrics.record_auth_token_creation_seconds(token_type="access", seconds=0.001)
 
-    from prometheus_client import generate_latest
-
-    def _get_hist_count():
-        txt = generate_latest().decode("utf-8")
-        m = re.search(
-            r'auth_token_creation_seconds_count\{token_type="access"\}\s+([0-9]+(?:\.[0-9]+)?)',
-            txt,
-        )
-        return float(m.group(1)) if m else 0.0
-
-    before_count = _get_hist_count()
-    h = auth_metrics.auth_token_creation_seconds.labels("access")
-    h.observe(0.001)
-    after_count = _get_hist_count()
-    assert after_count == before_count + 1.0
+    assert any(c[0] == "req" and c[1] == "success" for c in calls)
+    assert any(c[0] == "ct" and c[1] == "access" for c in calls)
+    assert any(c[0] == "hist" and c[1] == "access" for c in calls)

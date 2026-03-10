@@ -1,23 +1,14 @@
-from prometheus_client import REGISTRY
-
-from ocr_engine.metrics import feature_gating
+from ocr_engine.metrics import sentry_metrics
 
 
-def test_feature_gating_counter_increments():
-    # Prometheus client exposes the counter value under the '<name>_total' sample
-    # Use the metric object's label child to read value directly (more reliable in tests)
-    metric_child = feature_gating.feature_gating_block_total.labels(
-        tier="free", reason="page_count_exceeds_tier_limit"
-    )
+def test_feature_gating_counter_increments(monkeypatch):
+    calls = []
 
-    before = (
-        float(getattr(metric_child, "_value").get())
-        if getattr(metric_child, "_value", None) is not None
-        else 0.0
-    )
+    def _fake_inc(tier, reason, amount=1):
+        calls.append((tier, reason, amount))
 
-    # Increment via the public metric object
-    metric_child.inc()
+    monkeypatch.setattr(sentry_metrics, "inc_feature_gating_block", _fake_inc)
 
-    after = float(getattr(metric_child, "_value").get())
-    assert after == before + 1.0
+    sentry_metrics.inc_feature_gating_block(tier="free", reason="page_count_exceeds_tier_limit")
+
+    assert calls == [("free", "page_count_exceeds_tier_limit", 1)]

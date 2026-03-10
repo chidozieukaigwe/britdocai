@@ -11,21 +11,21 @@
       "w": 12,
       "h": 6,
       "settings": { "unit": "shortened" },
-      "chart_queries": [ { "query_type": "promql", "promql_query": "sum(rate(webhook_verification_failures_total[5m]))" } ],
+      "chart_queries": [ { "note": "migrated_to_sentry_metrics", "original_promql": "sum(rate(webhook_verification_failures_total[5m]))" } ],
       "chart_alerts": []
     },
     {
       "chart_type": "line_chart",
       "name": "Webhook Verification Failures by Provider (5m)",
       "settings": { "unit": "shortened" },
-      "chart_queries": [ { "promql_query": "sum by (provider) (rate(webhook_verification_failures_total[5m]))" } ],
+      "chart_queries": [ { "note": "migrated_to_sentry_metrics", "original_promql": "sum by (provider) (rate(webhook_verification_failures_total[5m]))" } ],
       "chart_alerts": []
     },
     {
       "chart_type": "line_chart",
       "name": "Background Task Failures (webhook-related, 5m)",
       "settings": { "unit": "shortened" },
-      "chart_queries": [ { "promql_query": "sum(rate(task_failure_total{task_name=~\"webhook.*\"}[5m]))" } ],
+      "chart_queries": [ { "note": "migrated_to_sentry_metrics", "original_promql": "sum(rate(task_failure_total{task_name=~\"webhook.*\"}[5m]))" } ],
       "chart_alerts": []
     },
     {
@@ -36,7 +36,7 @@
       "w": 12,
       "h": 6,
       "settings": { "unit": "seconds" },
-      "chart_queries": [ { "query_type": "promql", "promql_query": "histogram_quantile(0.95, sum(rate(pipeline_job_duration_seconds_bucket[5m])) by (le))" } ],
+      "chart_queries": [ { "note": "migrated_to_sentry_metrics", "original_promql": "histogram_quantile(0.95, sum(rate(pipeline_job_duration_seconds_bucket[5m])) by (le))" } ],
       "chart_alerts": []
     }
   ],

@@ -12,17 +12,11 @@ from pymongo.errors import AutoReconnect, WriteError
 
 from ocr_engine.config.factory import get_config
 
-# Optional metrics import - keep auth service functional if metrics unavailable
+# Optional metrics: use sentry_metrics wrappers (best-effort)
 try:
-    from ocr_engine.metrics.auth_metrics import (
-        auth_requests_total,
-        auth_token_creation_seconds,
-        auth_token_creations_total,
-    )
+    from ocr_engine.metrics import sentry_metrics
 except Exception:  # pragma: no cover - metrics are optional
-    auth_requests_total = None
-    auth_token_creations_total = None
-    auth_token_creation_seconds = None
+    sentry_metrics = None
 from user_management.auth.auth import (
     create_jwt_token,
     decode_jwt_token,
@@ -79,12 +73,10 @@ class AuthService:
             if not user_doc:
                 logger.warning("Authentication failed - user not found")
                 try:
-                    if auth_requests_total:
-                        auth_requests_total.labels(outcome="failure").inc()
+                    if sentry_metrics:
+                        sentry_metrics.inc_auth_requests_total(outcome="failure")
                 except Exception:
-                    logger.debug(
-                        "Failed to increment auth_requests_total", exc_info=True
-                    )
+                    logger.debug("Failed to emit auth_requests_total", exc_info=True)
                 return None
 
             # Convert to UserDB
@@ -103,12 +95,10 @@ class AuthService:
                     },
                 )
                 try:
-                    if auth_requests_total:
-                        auth_requests_total.labels(outcome="failure").inc()
+                    if sentry_metrics:
+                        sentry_metrics.inc_auth_requests_total(outcome="failure")
                 except Exception:
-                    logger.debug(
-                        "Failed to increment auth_requests_total", exc_info=True
-                    )
+                    logger.debug("Failed to emit auth_requests_total", exc_info=True)
                 return None
 
             # Check account lock
@@ -147,10 +137,10 @@ class AuthService:
                 },
             )
             try:
-                if auth_requests_total:
-                    auth_requests_total.labels(outcome="success").inc()
+                if sentry_metrics:
+                    sentry_metrics.inc_auth_requests_total(outcome="success")
             except Exception:
-                logger.debug("Failed to increment auth_requests_total", exc_info=True)
+                logger.debug("Failed to emit auth_requests_total", exc_info=True)
 
             return user
 
@@ -279,33 +269,29 @@ class AuthService:
             )
             # Metrics: record success and latency
             try:
-                if auth_token_creations_total:
-                    auth_token_creations_total.labels(
+                if sentry_metrics:
+                    sentry_metrics.inc_auth_token_creations_total(
                         token_type="access", outcome="success"
-                    ).inc()
-                if auth_token_creation_seconds:
-                    auth_token_creation_seconds.labels("access").observe(
-                        time.time() - start
+                    )
+                    sentry_metrics.record_auth_token_creation_seconds(
+                        token_type="access", seconds=time.time() - start
                     )
             except Exception:
-                logger.debug("Failed to update auth token metrics", exc_info=True)
+                logger.debug("Failed to emit auth token metrics", exc_info=True)
             return token
 
         except Exception as e:
             logger.exception(f"Failed to create access token for user {user_id}: {e}")
             try:
-                if auth_token_creations_total:
-                    auth_token_creations_total.labels(
+                if sentry_metrics:
+                    sentry_metrics.inc_auth_token_creations_total(
                         token_type="access", outcome="failure"
-                    ).inc()
-                if auth_token_creation_seconds:
-                    auth_token_creation_seconds.labels("access").observe(
-                        time.time() - start
+                    )
+                    sentry_metrics.record_auth_token_creation_seconds(
+                        token_type="access", seconds=time.time() - start
                     )
             except Exception:
-                logger.debug(
-                    "Failed to update auth token failure metrics", exc_info=True
-                )
+                logger.debug("Failed to emit auth token failure metrics", exc_info=True)
             return None
 
     async def create_refresh_token(self, user_id: str) -> Tuple[str, str]:
@@ -363,18 +349,15 @@ class AuthService:
                         },
                     )
                     try:
-                        if auth_token_creations_total:
-                            auth_token_creations_total.labels(
+                        if sentry_metrics:
+                            sentry_metrics.inc_auth_token_creations_total(
                                 token_type="refresh", outcome="success"
-                            ).inc()
-                        if auth_token_creation_seconds:
-                            auth_token_creation_seconds.labels("refresh").observe(
-                                time.time() - start
+                            )
+                            sentry_metrics.record_auth_token_creation_seconds(
+                                token_type="refresh", seconds=time.time() - start
                             )
                     except Exception:
-                        logger.debug(
-                            "Failed to update refresh token metrics", exc_info=True
-                        )
+                        logger.debug("Failed to emit refresh token metrics", exc_info=True)
                     # Emit correlation log tying refresh token jti -> DB _id -> token prefix
                     try:
                         logger.info(
@@ -413,18 +396,15 @@ class AuthService:
         except Exception as e:
             logger.error(f"Failed to create refresh token: {e}")
             try:
-                if auth_token_creations_total:
-                    auth_token_creations_total.labels(
+                if sentry_metrics:
+                    sentry_metrics.inc_auth_token_creations_total(
                         token_type="refresh", outcome="failure"
-                    ).inc()
-                if auth_token_creation_seconds:
-                    auth_token_creation_seconds.labels("refresh").observe(
-                        time.time() - start
+                    )
+                    sentry_metrics.record_auth_token_creation_seconds(
+                        token_type="refresh", seconds=time.time() - start
                     )
             except Exception:
-                logger.debug(
-                    "Failed to update refresh token failure metrics", exc_info=True
-                )
+                logger.debug("Failed to emit refresh token failure metrics", exc_info=True)
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="Failed to create refresh token",

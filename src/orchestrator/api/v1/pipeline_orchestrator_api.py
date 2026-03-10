@@ -40,7 +40,10 @@ from ocr_engine.config.dependencies import (
     get_pipeline_orchestrator,
 )
 from ocr_engine.config.factory import get_config
-from ocr_engine.metrics.feature_gating import feature_gating_block_total
+try:
+    from ocr_engine.metrics import sentry_metrics
+except Exception:  # pragma: no cover - metrics best-effort
+    sentry_metrics = None
 from ocr_engine.utils.file_path_sanitizer import FilePathSanitizer
 from orchestrator.models.job_models import JobStatusResponse
 from orchestrator.pipeline_orchestrator import PipelineOrchestrator
@@ -223,13 +226,14 @@ async def process_invoice(
 
         # Check feature toggle: skip page-count gating if disabled in config
         if get_config().enable_page_count_gating and page_count > max_pages:
-            # Increment Prometheus counter for gating events (defensive: swallow metric errors)
+            # Record feature gating event with Sentry metrics (best-effort)
             try:
-                feature_gating_block_total.labels(
-                    tier=tier, reason="page_count_exceeds_tier_limit"
-                ).inc()
+                if sentry_metrics:
+                    sentry_metrics.inc_feature_gating_block(
+                        tier=tier, reason="page_count_exceeds_tier_limit"
+                    )
             except Exception:
-                logger.debug("Failed to increment feature gating metric", exc_info=True)
+                logger.debug("Failed to emit feature gating metric", exc_info=True)
 
             logger.info(
                 "Feature gating: document blocked due to tier page limit",

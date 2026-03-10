@@ -11,15 +11,11 @@ from business_operations.models.usage_models import BillingInvoice
 from business_operations.services.payment_gateway import PaymentGateway
 from ocr_engine.config.dependencies import get_database_service
 
-# Optional metrics - best-effort to import so service remains functional if metrics are missing
+# Optional metrics wrappers - best-effort
 try:
-    from ocr_engine.metrics.observability_core import (
-        invoice_created_total,
-        payment_attempts_total,
-    )
+    from ocr_engine.metrics import sentry_metrics
 except Exception:  # pragma: no cover - metrics optional
-    invoice_created_total = None
-    payment_attempts_total = None
+    sentry_metrics = None
 
 logger = logging.getLogger("business.operations.billing")
 
@@ -151,13 +147,13 @@ class BillingService:
                                 "action": "invoice_generated",
                             },
                         )
-                        # Record invoice creation metric
+                        # Record invoice creation metric (Sentry)
                         try:
-                            if invoice_created_total:
-                                invoice_created_total.inc()
+                            if sentry_metrics:
+                                sentry_metrics.inc_invoice_created_total()
                         except Exception:
                             logger.debug(
-                                "Failed to increment invoice_created_total",
+                                "Failed to emit invoice_created_total",
                                 exc_info=True,
                             )
                         break
@@ -293,17 +289,15 @@ class BillingService:
                             {"_id": doc_id}, {"$push": {"payment_attempts": attempt}}
                         )
 
-                        # Payment attempt metric
+                        # Payment attempt metric (Sentry)
                         try:
-                            if payment_attempts_total:
-                                payment_attempts_total.labels(
-                                    outcome=(
-                                        "success" if attempt["success"] else "failure"
-                                    )
-                                ).inc()
+                            if sentry_metrics:
+                                sentry_metrics.inc_payment_attempts_total(
+                                    outcome=("success" if attempt["success"] else "failure")
+                                )
                         except Exception:
                             logger.debug(
-                                "Failed to increment payment_attempts_total",
+                                "Failed to emit payment_attempts_total",
                                 exc_info=True,
                             )
 

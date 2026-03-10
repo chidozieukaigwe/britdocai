@@ -1,23 +1,18 @@
 import pytest
 from fastapi import HTTPException
-from prometheus_client import CollectorRegistry, Counter, generate_latest
 
 from business_operations.api.v1.business_operations import stripe_webhook
+from ocr_engine.metrics import sentry_metrics
 
 
 @pytest.mark.asyncio
 async def test_webhook_invalid_json_increments_metric(monkeypatch):
-    registry = CollectorRegistry()
-    c = Counter(
-        "webhook_verification_failures_total",
-        "test",
-        ["provider", "reason"],
-        registry=registry,
-    )
-    monkeypatch.setattr(
-        "ocr_engine.metrics.observability_core.webhook_verification_failures_total",
-        c,
-    )
+    calls = []
+
+    def _fake_inc(provider, reason, amount=1):
+        calls.append((provider, reason, amount))
+
+    monkeypatch.setattr(sentry_metrics, "inc_webhook_verification_failures_total", _fake_inc)
 
     class FakeRequest:
         headers = {}
@@ -28,26 +23,17 @@ async def test_webhook_invalid_json_increments_metric(monkeypatch):
     with pytest.raises(HTTPException):
         await stripe_webhook(request=FakeRequest(), processor=lambda db, p: None)
 
-    metrics_text = generate_latest(registry).decode()
-    assert (
-        'webhook_verification_failures_total{provider="stripe",reason="invalid_json"} 1.0'
-        in metrics_text
-    )
+    assert ("stripe", "invalid_json", 1) in calls
 
 
 @pytest.mark.asyncio
 async def test_webhook_processing_error_increments_metric(monkeypatch):
-    registry = CollectorRegistry()
-    c = Counter(
-        "webhook_verification_failures_total",
-        "test",
-        ["provider", "reason"],
-        registry=registry,
-    )
-    monkeypatch.setattr(
-        "ocr_engine.metrics.observability_core.webhook_verification_failures_total",
-        c,
-    )
+    calls = []
+
+    def _fake_inc(provider, reason, amount=1):
+        calls.append((provider, reason, amount))
+
+    monkeypatch.setattr(sentry_metrics, "inc_webhook_verification_failures_total", _fake_inc)
 
     class FakeRequest:
         headers = {}
@@ -69,8 +55,4 @@ async def test_webhook_processing_error_increments_metric(monkeypatch):
     with pytest.raises(HTTPException):
         await stripe_webhook(request=FakeRequest())
 
-    metrics_text = generate_latest(registry).decode()
-    assert (
-        'webhook_verification_failures_total{provider="stripe",reason="processing_error"} 1.0'
-        in metrics_text
-    )
+    assert ("stripe", "processing_error", 1) in calls

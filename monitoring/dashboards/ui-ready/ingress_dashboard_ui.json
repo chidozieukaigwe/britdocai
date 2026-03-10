@@ -11,21 +11,21 @@
       "w": 12,
       "h": 6,
       "settings": { "unit": "shortened" },
-      "chart_queries": [ { "query_type": "promql", "promql_query": "sum(rate(auth_requests_total[5m]))" } ],
+      "chart_queries": [ { "note": "migrated_to_sentry_metrics", "original_promql": "sum(rate(auth_requests_total[5m]))" } ],
       "chart_alerts": []
     },
     {
       "chart_type": "line_chart",
       "name": "Auth Failures (5m)",
       "settings": { "unit": "shortened" },
-      "chart_queries": [ { "promql_query": "sum(rate(auth_requests_total{outcome=\"failure\"}[5m]))" } ],
+      "chart_queries": [ { "note": "migrated_to_sentry_metrics", "original_promql": "sum(rate(auth_requests_total{outcome=\"failure\"}[5m]))" } ],
       "chart_alerts": []
     },
     {
       "chart_type": "line_chart",
       "name": "Token Creation Latency (P95)",
       "settings": { "unit": "seconds" },
-      "chart_queries": [ { "promql_query": "histogram_quantile(0.95, sum(rate(auth_token_creation_seconds_bucket[5m])) by (le))" } ],
+      "chart_queries": [ { "note": "migrated_to_sentry_metrics", "original_promql": "histogram_quantile(0.95, sum(rate(auth_token_creation_seconds_bucket[5m])) by (le))" } ],
       "chart_alerts": []
     },
     {
@@ -36,7 +36,7 @@
       "w": 6,
       "h": 4,
       "settings": { "unit": "shortened" },
-      "chart_queries": [ { "query_type": "promql", "promql_query": "auth_token_creations_total" } ],
+      "chart_queries": [ { "note": "migrated_to_sentry_metrics", "original_promql": "auth_token_creations_total" } ],
       "chart_alerts": []
     }
   ],

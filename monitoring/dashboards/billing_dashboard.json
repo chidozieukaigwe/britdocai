@@ -6,22 +6,22 @@
     {
       "type": "timeseries",
       "title": "Invoices Created (1h)",
-      "query": "sum(rate(invoice_created_total[1h]))"
+      "query": "NOTE: migrated to Sentry metrics; original_promql=sum(rate(invoice_created_total[1h]))"
     },
     {
       "type": "timeseries",
       "title": "Payment Attempts by Outcome (5m)",
-      "query": "sum by (outcome) (rate(payment_attempts_total[5m]))"
+      "query": "NOTE: migrated to Sentry metrics; original_promql=sum by (outcome) (rate(payment_attempts_total[5m]))"
     },
     {
       "type": "timeseries",
       "title": "Payment Failure Rate (5m)",
-      "query": "sum(rate(payment_attempts_total{outcome=\"failure\"}[5m])) / sum(rate(payment_attempts_total[5m]))"
+      "query": "NOTE: migrated to Sentry metrics; original_promql=sum(rate(payment_attempts_total{outcome=\"failure\"}[5m])) / sum(rate(payment_attempts_total[5m]))"
     },
     {
       "type": "single_stat",
       "title": "Invoices Created - Total",
-      "query": "invoice_created_total"
+      "query": "NOTE: migrated to Sentry metrics; original_promql=invoice_created_total"
     }
   ]
 }

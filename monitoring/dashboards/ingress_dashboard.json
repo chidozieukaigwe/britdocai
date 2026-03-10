@@ -6,22 +6,22 @@
     {
       "type": "timeseries",
       "title": "Auth Requests (5m)",
-      "query": "sum(rate(auth_requests_total[5m]))"
+      "query": "NOTE: migrated to Sentry metrics; original_promql=sum(rate(auth_requests_total[5m]))"
     },
     {
       "type": "timeseries",
       "title": "Auth Failures (5m)",
-      "query": "sum(rate(auth_requests_total{outcome=\"failure\"}[5m]))"
+      "query": "NOTE: migrated to Sentry metrics; original_promql=sum(rate(auth_requests_total{outcome=\"failure\"}[5m]))"
     },
     {
       "type": "timeseries",
       "title": "Token Creation Latency (P95)",
-      "query": "histogram_quantile(0.95, sum(rate(auth_token_creation_seconds_bucket[5m])) by (le))"
+      "query": "NOTE: migrated to Sentry metrics; original_promql=histogram_quantile(0.95, sum(rate(auth_token_creation_seconds_bucket[5m])) by (le))"
     },
     {
       "type": "single_stat",
       "title": "Active Auth Tokens Created (total)",
-      "query": "auth_token_creations_total"
+      "query": "NOTE: migrated to Sentry metrics; original_promql=auth_token_creations_total"
     }
   ]
 }

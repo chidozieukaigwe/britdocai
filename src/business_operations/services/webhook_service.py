@@ -5,6 +5,10 @@ from typing import Any, Dict
 import sentry_sdk
 
 from business_operations.services.notification_service import NotificationService
+try:
+    from ocr_engine.metrics import sentry_metrics
+except Exception:
+    sentry_metrics = None
 
 logger = logging.getLogger("business.operations.webhook")
 
@@ -96,18 +100,10 @@ async def process_stripe_event(db: Any, payload: Dict[str, Any]) -> None:
                 )
                 # Billing metric: payment success
                 try:
-                    from ocr_engine.metrics.observability_core import (
-                        payment_attempts_total,
-                    )
-
-                    try:
-                        payment_attempts_total.labels(outcome="success").inc()
-                    except Exception:
-                        logger.debug(
-                            "Failed to increment payment_attempts_total", exc_info=True
-                        )
+                    if sentry_metrics:
+                        sentry_metrics.inc_payment_attempts_total(outcome="success")
                 except Exception:
-                    pass
+                    logger.debug("Failed to emit payment_attempts_total", exc_info=True)
                 try:
                     await db.subscriptions.update_one(
                         {"user_id": invoice.get("user_id")},
@@ -168,18 +164,10 @@ async def process_stripe_event(db: Any, payload: Dict[str, Any]) -> None:
                 )
                 # Billing metric: payment failure
                 try:
-                    from ocr_engine.metrics.observability_core import (
-                        payment_attempts_total,
-                    )
-
-                    try:
-                        payment_attempts_total.labels(outcome="failure").inc()
-                    except Exception:
-                        logger.debug(
-                            "Failed to increment payment_attempts_total", exc_info=True
-                        )
+                    if sentry_metrics:
+                        sentry_metrics.inc_payment_attempts_total(outcome="failure")
                 except Exception:
-                    pass
+                    logger.debug("Failed to emit payment_attempts_total", exc_info=True)
                 try:
                     notif = NotificationService()
                     await notif.notify_payment_failed(

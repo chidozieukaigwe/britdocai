@@ -42,17 +42,17 @@ curl -X POST http://<api-host>/api/v1/business/internal/subscription/metadata/ma
 
 ## Metrics
 
-Application metrics were added to measure gating activity (exposed on `/metrics`):
+Metrics for feature gating are now emitted to Sentry using the `sentry_sdk.metrics` API rather than being exposed on `/metrics`.
 
-- `feature_gating_block_total{reason, tier}` (counter): incremented each time a document is blocked.
-- `feature_gating_block_created{reason, tier}` (gauge): used for timestamping/last-created metric in tests.
+- `feature_gating_block_total` (count): emitted with attributes `tier` and `reason`.
+- Tests previously scraped `/metrics`; tests have been updated to mock `ocr_engine.metrics.sentry_metrics` wrappers instead of reading Prometheus text.
 
-Labels:
+Labels/attributes:
 
 - `reason`: e.g. `page_count_exceeds_tier_limit`
 - `tier`: subscription tier name (free, pro, etc.)
 
-Recommendation: add histograms or additional labels (e.g., service, endpoint, region) if you need per-endpoint telemetry.
+Recommendation: keep attributes low-cardinality (avoid user IDs or free-form strings) and use distributions for latency metrics where P95/P99 are required.
 
 ## Tests
 

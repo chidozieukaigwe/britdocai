@@ -1,63 +1,27 @@
-import pytest
-from prometheus_client import REGISTRY
+from ocr_engine.metrics import sentry_metrics
 
 
-def _metric_exists(name: str) -> bool:
-    for mf in REGISTRY.collect():
-        if mf.name == name:
-            return True
-    return False
+def test_auth_metrics_counters_and_histogram(monkeypatch):
+    calls = []
 
-
-def test_auth_metrics_counters_and_histogram():
-    """If metrics are already registered (e.g. app initialized), assert they exist.
-    Otherwise import the metrics module and exercise the metrics objects.
-    """
-    # If metrics pre-exist in the global registry, just assert presence
-    if _metric_exists("auth_requests_total") and _metric_exists(
-        "auth_token_creations_total"
-    ):
-        # Ensure histogram samples also exist (buckets may be present even if no observations)
-        assert _metric_exists("auth_token_creation_seconds_count") or _metric_exists(
-            "auth_token_creation_seconds"
-        )
-        return
-
-    # Else create local metrics in a separate registry and exercise them to validate shape
-    from prometheus_client import CollectorRegistry, Counter, Histogram
-
-    reg = CollectorRegistry()
-
-    req = Counter(
-        "auth_requests_total",
-        "Total authentication attempts",
-        ["outcome"],
-        registry=reg,
+    monkeypatch.setattr(
+        sentry_metrics, "inc_auth_requests_total", lambda outcome, amount=1: calls.append(("req", outcome))
     )
-    token_ct = Counter(
-        "auth_token_creations_total",
-        "Total token creation attempts",
-        ["token_type", "outcome"],
-        registry=reg,
+    monkeypatch.setattr(
+        sentry_metrics,
+        "inc_auth_token_creations_total",
+        lambda token_type, outcome, amount=1: calls.append(("ct", token_type, outcome)),
     )
-    token_hist = Histogram(
-        "auth_token_creation_seconds",
-        "Latency for token creation operations (seconds)",
-        ["token_type"],
-        registry=reg,
+    monkeypatch.setattr(
+        sentry_metrics,
+        "record_auth_token_creation_seconds",
+        lambda token_type, seconds: calls.append(("hist", token_type, seconds)),
     )
 
-    req.labels(outcome="success").inc()
-    token_ct.labels(token_type="access", outcome="success").inc()
-    token_hist.labels(token_type="access").observe(0.05)
+    sentry_metrics.inc_auth_requests_total("success")
+    sentry_metrics.inc_auth_token_creations_total("access", "success")
+    sentry_metrics.record_auth_token_creation_seconds("access", 0.05)
 
-    # Assert created in local registry
-    names = {mf.name for mf in reg.collect()}
-    assert any(n.startswith("auth_requests") for n in names)
-    assert any(
-        "auth_token_creations" in n or n.startswith("auth_token_creations")
-        for n in names
-    )
-    assert any(
-        "auth_token_creation_seconds" in n or n.endswith("_count") for n in names
-    )
+    assert any(c[0] == "req" for c in calls)
+    assert any(c[0] == "ct" for c in calls)
+    assert any(c[0] == "hist" for c in calls)

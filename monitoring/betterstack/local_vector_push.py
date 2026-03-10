@@ -1,19 +1,9 @@
 #!/usr/bin/env python3
 """Local Vector-like push script for BetterStack.
 
-Usage examples:
-
-  # Provide full ingest URL via env
-  BETTERSTACK_INGEST_URL="https://s1943418.eu-fsn-3.betterstackdata.com/metrics?source_token=SLdKtP5G..." \
-    python3 monitoring/betterstack/local_vector_push.py
-
-  # Or provide host + token
-  BETTERSTACK_INGEST_HOST="s1943418.eu-fsn-3.betterstackdata.com" \
-  BETTERSTACK_SOURCE_TOKEN="SLdKtP5G..." \
-  python3 monitoring/betterstack/local_vector_push.py --metrics-url http://localhost:8000/metrics
-
-The script fetches the configured `--metrics-url` and POSTs the raw text to BetterStack's
-metrics ingest endpoint with the correct Content-Type header.
+DEPRECATED: This helper scrapes the `/metrics` endpoint and POSTs Prometheus text to BetterStack.
+The repository has migrated metrics emission to Sentry. Keep this script for historical reference only
+and avoid using it for new workflows.
 """
 
 from __future__ import annotations

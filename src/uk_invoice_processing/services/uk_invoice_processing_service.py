@@ -17,7 +17,10 @@ from cachetools import TTLCache
 from business_operations.services.feature_policy import max_pages_for_tier
 from business_operations.services.subscription_service import SubscriptionService
 from ocr_engine.config.factory import get_config
-from ocr_engine.metrics.feature_gating import feature_gating_block_total
+try:
+    from ocr_engine.metrics import sentry_metrics
+except Exception:
+    sentry_metrics = None
 from uk_invoice_processing.extractors.extractors import UKInvoiceExtractor
 from uk_invoice_processing.models.models import (
     BusinessIntelligence,
@@ -178,12 +181,13 @@ class UKInvoiceProcessingService:
                 if user_id and page_count > max_pages:
                     # Increment metric and return a standardized error result
                     try:
-                        feature_gating_block_total.labels(
-                            tier=tier, reason="page_count_exceeds_tier_limit"
-                        ).inc()
+                        if sentry_metrics:
+                            sentry_metrics.inc_feature_gating_block(
+                                tier=tier, reason="page_count_exceeds_tier_limit"
+                            )
                     except Exception:
                         logger.debug(
-                            "Failed to increment feature gating metric", exc_info=True
+                            "Failed to emit feature gating metric", exc_info=True
                         )
 
                     logger.info(
@@ -378,12 +382,13 @@ class UKInvoiceProcessingService:
                 if user_id and page_count > max_pages:
                     # Increment metric and raise to abort processing
                     try:
-                        feature_gating_block_total.labels(
-                            tier=tier, reason="page_count_exceeds_tier_limit"
-                        ).inc()
+                        if sentry_metrics:
+                            sentry_metrics.inc_feature_gating_block(
+                                tier=tier, reason="page_count_exceeds_tier_limit"
+                            )
                     except Exception:
                         logger.debug(
-                            "Failed to increment feature gating metric", exc_info=True
+                            "Failed to emit feature gating metric", exc_info=True
                         )
 
                     logger.info(
