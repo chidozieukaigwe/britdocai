@@ -682,3 +682,27 @@ MIT License - see LICENSE file for details
 **Last Updated:** February 2026
 
 **Version:** 0.1.0 - MVP Release
+
+## 🛡️ Developer: pre-commit
+
+We run `pre-commit` locally and in CI to keep the codebase formatted and linted.
+
+Local setup:
+
+```bash
+# (recommended in your venv)
+pip install pre-commit
+pre-commit install          # installs the git hook for local commits
+# Run across the repo once to apply any auto-fixes
+pre-commit run --all-files
+```
+
+CI:
+
+- The repository includes a GitHub Actions workflow at `.github/workflows/pre-commit.yml` which runs `pre-commit run --all-files` on pushes and pull requests.
+- We recommend protecting the default branch and requiring this workflow to pass in branch protection rules so formatting/linting regressions are blocked at merge time.
+
+Notes:
+
+- If the first run modifies many files, run `pre-commit run --all-files` locally and commit before pushing to reduce CI churn.
+- For auto-committing fixes on PRs, consider using `pre-commit.ci` (optional external service) or a CI job that commits back fixes when safe.
