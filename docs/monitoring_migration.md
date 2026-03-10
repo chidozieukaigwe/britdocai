@@ -30,6 +30,6 @@ Operational steps
 
 Files created:
 - `src/ocr_engine/metrics/sentry_metrics.py` — wrapper functions for emitting Sentry metrics.
-- `monitoring/metrics_migration.md` — mapping and operational notes.
+- `docs/monitoring_migration.md` — mapping and operational notes (archived from monitoring/).
 
 Next recommended action: run a small migration on one service/worker path (e.g., auth token creation) to validate metric ingestion and cost profile, then iterate.
