@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "[pre-push] running pre-commit autofix..."
+
+# If a local venv exists, source it so pre-commit is available
+if [ -f .venv/bin/activate ]; then
+  # shellcheck disable=SC1091
+  source .venv/bin/activate
+fi
+
+# Ensure pre-commit is installed
+if ! command -v pre-commit >/dev/null 2>&1; then
+  echo "pre-commit not found. Install with: pip install pre-commit"
+  exit 1
+fi
+
+# Run pre-commit to apply auto-fixable hooks
+pre-commit run --all-files || true
+
+# If pre-commit modified files, stage and commit them automatically
+if ! git diff --quiet || ! git diff --cached --quiet; then
+  echo "[pre-push] pre-commit made changes. Staging and committing..."
+  git add -A
+  git commit -m "chore: apply pre-commit fixes [skip ci]" --no-verify || true
+  echo "[pre-push] committed fixes."
+fi
+
+# Run checks again to ensure nothing remains
+if ! pre-commit run --all-files; then
+  echo "[pre-push] pre-commit checks failed after autofix. Aborting push."
+  exit 1
+fi
+
+echo "[pre-push] pre-commit checks passed."
+exit 0

@@ -137,6 +137,28 @@ How CI injects `IMAGE` during SSH deploy
 
 - The CI job exports `IMAGE=ghcr.io/<org>/britdocai:<sha>` and the SSH action runs commands that use that var. The SSH action example in the workflow uses `export IMAGE=...` before invoking `docker-compose` so the compose substitution picks it up.
 
+Developer pre-commit autofix (local)
+
+- Rationale: this repository uses a developer-side `pre-push` git hook to run `pre-commit` locally, apply autofixes, and block pushes when checks remain failing. The repository no longer runs `pre-commit` as a blocking GitHub Action to avoid CI-side auto-commits and unexpected writebacks.
+- What was added:
+	- `.githooks/pre-push` — runs `pre-commit run --all-files`, stages and commits any auto-fixed changes with the message `chore: apply pre-commit fixes [skip ci]`, then re-runs checks and aborts the push if failures remain.
+	- `scripts/install-git-hooks.sh` — configures Git to use `.githooks` via `git config core.hooksPath .githooks` and makes the hook executable.
+	- `CONTRIBUTING.md` — documents how to install and use the hooks.
+
+Installation (developer machine):
+
+```bash
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+pip install pre-commit
+./scripts/install-git-hooks.sh
+```
+
+Notes:
+- The hook attempts to source `.venv/bin/activate` if present so local virtualenvs provide consistent tool versions.
+- The auto-commit message includes `[skip ci]` to avoid retriggering CI workflows. If you prefer the hook to abort instead of auto-committing fixes, edit `.githooks/pre-push`.
+- If your repository previously required a `pre-commit` CI status in branch-protection, remove that requirement in GitHub settings because the blocking CI workflow has been removed.
+
 Security and operational recommendations
 
 - Store secrets on the VM in a protected `.env` with filesystem permissions limited to the deploy user (e.g., `chmod 600 /srv/britdocai/.env`).
