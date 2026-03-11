@@ -1,9 +1,23 @@
 {
-  "type": "metric",
+  "type": "issue",
   "name": "Billing failure rate spike",
-  "query": "transaction:payment_attempts_total",
-  "aggregation": "count",
-  "threshold": 5,
-  "time_window_minutes": 5,
-  "projects": []
+  "description": "Alert on sustained increase in billing/payment failure rate",
+  "environment": "prod",
+  "conditions": [
+    {
+      "id": "sentry.rules.conditions.event_frequency.EventFrequencyCondition",
+      "value": 5,
+      "interval": "5m"
+    }
+  ],
+  "actions": [
+    {
+      "id": "sentry.mail.actions.NotifyEmailAction",
+      "targetType": "IssueOwners"
+    }
+  ],
+  "filterMatch": "all",
+  "actionMatch": "any",
+  "frequency": 30,
+  "projects": ["britdocai"]
 }

@@ -114,12 +114,9 @@ Implementation notes
 
 Checklist (next steps)
 
-- Immediate (do now):
-  - [ ] Harden Sentry init across processes
-  - [ ] Add Sentry request middleware
-  - [ ] Audit repo for Prometheus emits and convert
-  - [ ] Add CI smoke test for Sentry metric emission
-  - [ ] Create alert rules for billing, webhooks, ingress, and workers
+Remaining (actionable)
+
+- Create alert rules for billing, webhooks, ingress, and workers (configure in Sentry UI or via Sentry API / Terraform).
 
 - Follow-up:
   - [ ] Optional local collector compose profile

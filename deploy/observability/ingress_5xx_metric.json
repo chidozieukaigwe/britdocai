@@ -1,9 +1,23 @@
 {
-  "type": "metric",
+  "type": "issue",
   "name": "Ingress 5xx spike",
-  "query": "http.server.errors:status_code>=500",
-  "aggregation": "count",
-  "threshold": 50,
-  "time_window_minutes": 5,
-  "projects": []
+  "description": "Spike in 5xx responses at the ingress/load-balancer layer",
+  "environment": "prod",
+  "conditions": [
+    {
+      "id": "sentry.rules.conditions.event_frequency.EventFrequencyCondition",
+      "value": 100,
+      "interval": "5m"
+    }
+  ],
+  "actions": [
+    {
+      "id": "sentry.mail.actions.NotifyEmailAction",
+      "targetType": "IssueOwners"
+    }
+  ],
+  "filterMatch": "all",
+  "actionMatch": "any",
+  "frequency": 30,
+  "projects": ["britdocai"]
 }

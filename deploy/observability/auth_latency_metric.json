@@ -1,9 +1,23 @@
 {
-  "type": "metric",
+  "type": "issue",
   "name": "Auth token latency regression (p95)",
-  "query": "transaction.duration:auth_token_creation_seconds",
-  "aggregation": "p95",
-  "threshold": 1000,
-  "time_window_minutes": 10,
-  "projects": []
+  "description": "Regression in auth token creation p95 latency",
+  "environment": "prod",
+  "conditions": [
+    {
+      "id": "sentry.rules.conditions.event_frequency.EventFrequencyCondition",
+      "value": 1,
+      "interval": "15m"
+    }
+  ],
+  "actions": [
+    {
+      "id": "sentry.mail.actions.NotifyEmailAction",
+      "targetType": "IssueOwners"
+    }
+  ],
+  "filterMatch": "all",
+  "actionMatch": "any",
+  "frequency": 30,
+  "projects": ["britdocai"]
 }
