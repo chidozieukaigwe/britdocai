@@ -1,0 +1,19 @@
+{
+  "type": "dashboard",
+  "name": "Billing Overview",
+  "description": "Key billing metrics: payment attempts, failures, invoice creation rate",
+  "widgets": [
+    {
+      "title": "Payment failure rate (percent)",
+      "visualization": "timeseries",
+      "query": "sum(payment_attempts_total{outcome:\"failure\"}) / sum(payment_attempts_total) * 100",
+      "time_window": "5m"
+    },
+    {
+      "title": "Payment attempts (count)",
+      "visualization": "timeseries",
+      "query": "sum(payment_attempts_total)",
+      "time_window": "5m"
+    }
+  ]
+}

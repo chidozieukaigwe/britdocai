@@ -1,0 +1,19 @@
+{
+  "type": "dashboard",
+  "name": "Webhooks Overview",
+  "description": "Webhook delivery and signature verification failures",
+  "widgets": [
+    {
+      "title": "Webhook verification failures",
+      "visualization": "timeseries",
+      "query": "sum(webhook_verification_failures_total)",
+      "time_window": "5m"
+    },
+    {
+      "title": "Webhook delivery attempts",
+      "visualization": "timeseries",
+      "query": "sum(webhook_delivery_attempts_total)",
+      "time_window": "5m"
+    }
+  ]
+}

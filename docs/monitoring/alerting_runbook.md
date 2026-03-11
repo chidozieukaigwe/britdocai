@@ -49,3 +49,9 @@ Recovery & follow-up
 Runbook maintenance
 
 - Keep playbooks brief and executable. Store contact lists and escalation paths in the repository or secure runbook storage. Reference the Sentry-first observability plan for prioritized follow-ups: [docs/OBSERVABILITY_PLAN.md](docs/OBSERVABILITY_PLAN.md).
+
+Runbooks (detailed per-alert)
+
+- Billing runbook: [docs/runbooks/billing_runbook.md](docs/runbooks/billing_runbook.md)
+- Webhook runbook: [docs/runbooks/webhook_runbook.md](docs/runbooks/webhook_runbook.md)
+- Ingress runbook: [docs/runbooks/ingress_runbook.md](docs/runbooks/ingress_runbook.md)
