@@ -1,44 +1,51 @@
-# Alerting & Incident Response Runbook
+# Alerting & Incident Response Runbook (Sentry-first)
 
 Purpose
-- Short playbook for responding to critical alerts related to metrics, ingestion failures, webhook spikes, billing regressions, and database connectivity.
+
+- Short, actionable playbook for responding to critical alerts related to telemetry, webhook spikes, billing regressions, and database connectivity. This runbook assumes Sentry is the primary telemetry source (errors, traces, and Sentry Metrics).
 
 Immediate triage
-1. Identify the alert source and scope (time window, affected hosts/services, relevant metrics).
-2. Check dashboards and recent alert history in BetterStack (or Grafana) to confirm scope and recoverability.
+
+1. Identify the alert source and scope (time window, affected hosts/services, relevant Sentry issues/alerts, and sample traces).
+2. Check Sentry Issues, Performance (traces), and Alerts to confirm scope and determine whether an immediate mitigation is required. See the Sentry-first plan: [docs/OBSERVABILITY_PLAN.md](docs/OBSERVABILITY_PLAN.md).
 
 Quick mitigation steps (by alert type)
+
 - Webhook signature failure spike:
   - Temporarily throttle incoming webhook processing (rate-limit or pause worker queues).
-  - Verify recent webhook payloads for format changes; check third-party provider status.
-  - If malicious/spam, block offending IPs at the load balancer.
+  - Inspect recent request events and traces in Sentry for common failure signatures; examine example payloads attached to traces or logs.
+  - If malicious/spam, block offending IPs at the load balancer and add temporary exclusion rules.
 
 - Billing/invoice failure surge:
-  - Inspect payment gateway logs and retries; check `billing_service` error counters and logs.
-  - If external gateway is down, engage billing owner and consider switching to fallback gateway if configured.
+  - Inspect Sentry events and breadcrumbs from `billing_service` to find recurring exceptions or gateway errors. Check payment gateway logs and retries.
+  - If external gateway is down, engage billing owner and consider using a fallback gateway if configured.
 
-- Metrics ingestion failures (push 401/403/5xx):
-  - Confirm helper/collector logs show error details.
-  - Verify source token validity and `BETTERSTACK_LOCAL_INGEST_URL` correctness.
-  - If ingestion backend reports partial outage, follow BetterStack status and escalate to provider if SLA impacted.
+- Telemetry ingestion or metric anomalies:
+  - Check Sentry Metric ingestion and recent access errors in any collector logs. For legacy BetterStack helpers in local experiments, verify their logs and tokens.
+  - If ingestion endpoint (collector) is failing, collect its logs and redeploy/rollback as needed.
 
 - Database connectivity / high latency:
-  - Check DB connection pool exhaustion, open connections, slow queries.
-  - Consider scaling DB or reducing load; roll back recent deploy if correlated with deployments.
+  - Check Sentry Performance traces for slow DB calls and identify slow operations or hotspots.
+  - Check connection pool usage, open connections, and slow query logs. Consider scaling DB or reducing load; roll back recent deploy if correlated.
 
 Investigation checklist
-- Collect: alert name, start time, end time (if resolved), invocation samples, relevant logs and traces (Sentry/GCP/AWS logs), and run the following queries:
-  - Recent error-rate by endpoint
-  - Worker task failure rate
-  - Ingress request rate and 5xx trend
+
+- Collect: alert name, start time, end time (if resolved), invocation samples, relevant Sentry event IDs and trace IDs, and related logs.
+- Useful queries:
+  - Recent error-rate by endpoint (Sentry Issues + releases)
+  - Worker task failure rate and recent trace samples
+  - Ingress request rate and 5xx trend (use Sentry Metrics or synthetic checks)
 
 Notification & escalation
+
 - Page SRE/On-call via configured pager with summary, impact, and initial mitigation steps.
 - If unresolved after 15 minutes, escalate to engineering lead and product owner with severity, user impact, and rollback plan.
 
 Recovery & follow-up
-- Once resolved, open a post-incident report with timeline, root cause, mitigations, and action items (token rotation, infra tweaks, alert tuning).
-- Update alert thresholds or add suppressions to prevent noisy alerts during expected maintenance windows.
+
+- Once resolved, open a post-incident report with timeline, root cause, mitigations, and action items (token rotation, infra tweaks, alert tuning). Link related Sentry issues and traces.
+- Update alert thresholds to reduce noise and add suppression windows for expected maintenance.
 
 Runbook maintenance
-- Keep playbooks brief and executable. Store contact lists and escalation paths in the repository or secure runbook storage.
+
+- Keep playbooks brief and executable. Store contact lists and escalation paths in the repository or secure runbook storage. Reference the Sentry-first observability plan for prioritized follow-ups: [docs/OBSERVABILITY_PLAN.md](docs/OBSERVABILITY_PLAN.md).
