@@ -80,15 +80,11 @@ Critical (production must-have)
 
 - Ensure `sentry_sdk.init()` includes `environment` and `release` and runs for API, workers, and CLI processes. See initializer above.
 
-2. Sentry scope enrichment middleware
-
-- Add middleware to attach `user_id`, `request_id`, `trace_id`, `path`, `method` for all HTTP requests.
-
-3. Audit & convert metrics
+2. Audit & convert metrics
 
 - Run a repo audit to find remaining Prometheus emits and replace them with `sentry_metrics` wrappers.
 
-4. Critical metrics + alerts
+3. Critical metrics + alerts
 
 - Implement these Sentry metrics and alert rules:
   - Billing: `invoice_created_total`, `payment_attempts_total` (alert on payment failure rate threshold)
@@ -96,7 +92,7 @@ Critical (production must-have)
   - Ingress: request 5xx rate, p95 latency
   - Workers: task failure rate, queue backlog
 
-5. CI smoke checks
+4. CI smoke checks
 
 - Add a low-volume Sentry smoke test (mocked or test DSN) to CI to validate metric emission and non-fatal event capture.
 
