@@ -31,12 +31,12 @@ Where Sentry & metrics are injected (initial starting points)
 
 BetterStack integration — current state
 
-  - The project is migrating metrics emission to Sentry. Legacy BetterStack helpers remain for reference under `monitoring/betterstack/` but are deprecated; prefer using Sentry Metrics and the `src/ocr_engine/metrics/sentry_metrics.py` wrappers.
-  - `monitoring/betterstack/find_sources.py` — helper that queries the BetterStack Telemetry API to discover push-capable sources and extract metadata (source id, host). Do not use telemetry management endpoints to create or modify production sources from local helpers.
-  - `monitoring/betterstack/local_vector_push.py` — a lightweight Python helper that scrapes the app `/metrics` endpoint and POSTs the Prometheus text to a configured BetterStack ingest source. It validates that a source token is provided and will refuse to call management API endpoints.
+- The project is migrating metrics emission to Sentry. Legacy BetterStack helpers remain for reference under `monitoring/betterstack/` but are deprecated; prefer using Sentry Metrics and the `src/ocr_engine/metrics/sentry_metrics.py` wrappers.
+- `monitoring/betterstack/find_sources.py` — helper that queries the BetterStack Telemetry API to discover push-capable sources and extract metadata (source id, host). Do not use telemetry management endpoints to create or modify production sources from local helpers.
+- `monitoring/betterstack/local_vector_push.py` — a lightweight Python helper that scrapes the app `/metrics` endpoint and POSTs the Prometheus text to a configured BetterStack ingest source. It validates that a source token is provided and will refuse to call management API endpoints.
 
-  - Notes:
-  - For backward-compatibility the `monitoring/betterstack/` helpers are still present but may be removed in a later cleanup. Do not rely on `/metrics` exposition in new code — use Sentry metrics wrappers.
+- Notes:
+- For backward-compatibility the `monitoring/betterstack/` helpers are still present but may be removed in a later cleanup. Do not rely on `/metrics` exposition in new code — use Sentry metrics wrappers.
 
 Plan: where/how to inject (implementation roadmap)
 
@@ -53,90 +53,79 @@ Plan: where/how to inject (implementation roadmap)
    - Avoid ad-hoc `sentry_sdk.init()` elsewhere; prefer using `sentry_sdk.capture_exception()` or `capture_message()` with contextual scope.
    - Add a lightweight test that triggers a non-fatal Sentry event in CI (mock Sentry or use `SENTRY_DSN` pointing to a test project) — keep sampling low to avoid volume.
 
-4. Metrics design
-   - Keep current pattern: module-level metric declarations registered on import. Audit existing metrics and remove high-cardinality labels.
-   - Identify key metrics to implement (see Criteria below). Implement counters/gauges/histograms with appropriate labels and buckets.
-  - Emit metrics to Sentry using `sentry_sdk.metrics`. Optionally provide ASGI mount helpers only if you plan to continue Prometheus exposition for a transition period.
-   - For worker (Celery) metrics, ensure worker processes import the metrics modules during startup; consider appropriate strategies for short-lived jobs.
+### Observability Plan — Sentry-first
 
-5. Instrumentation points (Critical Application Inflection Points)
-   - Ingress/API layer: request count, latency histogram, error counters (4xx/5xx), auth failures.
-   - Webhook processing: received webhook counter, signature verification failures, processing success/failure, webhook latency, idempotency/dedup events.
-   - Billing flows: invoice creation rate, payment success/failure counters, retry/dunning events, invoice generation latency.
-   - Feature gating: existing `feature_gating_block_total` (ensure labels are low-cardinality: tier, reason).
-   - Background workers/Celery: task success/failure counters, worker queue length, task duration histograms.
-   - DB/Cache: DB connection errors, query latency (if available), Redis errors.
-   - Storage: object store upload/download success/failure, latency.
-   - Health & startup: expose bootstrap health, metrics for boot time, last successful backup timestamp.
+Summary
 
-6. Tests and coverage
-   - Existing e2e metrics test covers feature gating — expand test matrix to include:
-     - A smoke test that triggers a Sentry capture (non-fatal) and asserts it was sent (for CI, mock or use test DSN and verify SDK call via HTTP mock).
-   - Unit tests for metric increment functions (assert counters/gauges change). Use the metrics client's Registry (or equivalent) to isolate tests.
-     - Integration/e2e tests that hit `/metrics` and validate key counters (already present).
+- Sentry is the consolidated observability platform for error tracking, distributed tracing, and application metrics (via Sentry Metrics). Prometheus/Grafana/BetterStack are deprecated for primary production telemetry; any remaining helpers are for local experimentation only.
+- Implemented items:
+  - Sentry init and monitoring bootstrap: [src/ocr_engine/config/app_bootstrap/initializers/monitoring.py](src/ocr_engine/config/app_bootstrap/initializers/monitoring.py)
+  - Sentry metric wrappers: [src/ocr_engine/metrics/sentry_metrics.py](src/ocr_engine/metrics/sentry_metrics.py)
+  - Sentry configuration via [src/ocr_engine/config/factory.py](src/ocr_engine/config/factory.py)
 
-7. Local collector / UI
-   - Add a docker-compose service to run a local collector (Vector) and optionally Grafana for local exploration. Provide a minimal collector config to scrape `http://host.docker.internal:port/metrics` or target container by service name and forward to BetterStack in staging.
-   - Document how to run the local collector and view dashboards in BetterStack or Grafana.
+Objective
 
-Local push example (Python helper)
+- Maximise signal from Sentry: low-cardinality, high-value metrics; structured logs correlated to traces; alerts tied to SLOs and critical business flows.
 
-If you prefer not to run Vector locally, the repository includes a lightweight Python helper that scrapes the app `/metrics` endpoint and POSTs the Prometheus text directly to a BetterStack ingest source: `monitoring/betterstack/local_vector_push.py`.
+What from the old plan is still valid
 
-Example environment variables (do not commit these to Git):
+- Instrumentation targets (ingress, webhooks, billing, workers, storage, DB/cache) remain relevant.
+- Logging best-practices, runbooks, and alert intent remain transferable — implement these using Sentry instead of Prometheus/Grafana.
 
-```
-# BetterStack ingest endpoint (host-specific; discovered via find_sources.py)
-BETTERSTACK_LOCAL_INGEST_URL=https://<your-source-host>.betterstackdata.com/api/v1/ingest/prometheus
-# Source token for the push-capable source (keep secret)
-BETTERSTACK_LOCAL_SOURCE_TOKEN=<your-source-token>
-# (Optional) Telemetry management API key for discovery only (keep secret)
-BETTERSTACK_API_KEY=<your-telemetry-api-key>
-# Metrics endpoint to scrape from the running app
-METRICS_URL=http://host.docker.internal:8000/metrics
-# If your metrics endpoint requires an auth header
-METRICS_AUTH_TOKEN=changeme_metrics_token
-```
+Refactor & streamlined action plan
 
-Discover a push-capable source (safe read-only operation):
+Critical (production must-have)
 
-```
-python monitoring/betterstack/find_sources.py --api-key "$BETTERSTACK_API_KEY"
-```
+1. Sentry initialization hardening
 
-Push metrics to BetterStack using the helper:
+- Ensure `sentry_sdk.init()` includes `environment` and `release` and runs for API, workers, and CLI processes. See initializer above.
 
-```
-python monitoring/betterstack/local_vector_push.py \
-  --metrics-url "$METRICS_URL" \
-  --ingest-url "$BETTERSTACK_LOCAL_INGEST_URL" \
-  --source-token "$BETTERSTACK_LOCAL_SOURCE_TOKEN" \
-  --metrics-auth-token "$METRICS_AUTH_TOKEN"
-```
+2. Sentry scope enrichment middleware
 
-Expected outcome and troubleshooting:
+- Add middleware to attach `user_id`, `request_id`, `trace_id`, `path`, `method` for all HTTP requests.
 
-- A successful push returns HTTP 202. If you receive 401/403, verify the `BETTERSTACK_LOCAL_SOURCE_TOKEN` and that the `BETTERSTACK_LOCAL_INGEST_URL` is an ingest endpoint (not a telemetry management URL).
-- The helper explicitly refuses to create or modify sources via management endpoints — use `find_sources.py` plus an existing source token to avoid accidental changes.
-- If you need Vector features (parsing/transforms), reintroduce an approved `vector.toml` and run Vector in Docker compose, but prefer the helper for quick local validation.
+3. Audit & convert metrics
 
-8. Dashboards & Alerts
-   - Create Grafana dashboards (or provide JSON templates) for:
-     - Webhook health: rate, verification failures, processing latency.
-     - Billing KPIs: invoices created, payments failed, payment latency.
-     - Ingress: request rate/latency/error rate.
-   - Set up alerting rules in your metrics backend (e.g., BetterStack) for: webhook signature failures spike, invoice failure rate above threshold, DB connectivity issues, worker failure surge.
+- Run a repo audit to find remaining Prometheus emits and replace them with `sentry_metrics` wrappers.
 
-Deliverables (short-term, 2-week roll):
+4. Critical metrics + alerts
 
-- OBSERVABILITY_PLAN.md (this doc) — done.
-- Audit and low-cardinality rework of existing metrics (PR).
-- Add middleware to enrich Sentry scopes and add request-level metrics (PR).
-- Add collector/Grafana docker-compose for local development (PR).
-- Add Sentry smoke test and expand unit tests for metrics (PR).
-- Add dashboard JSON templates and basic alert rules (PR).
+- Implement these Sentry metrics and alert rules:
+  - Billing: `invoice_created_total`, `payment_attempts_total` (alert on payment failure rate threshold)
+  - Webhooks: signature verification failure spike
+  - Ingress: request 5xx rate, p95 latency
+  - Workers: task failure rate, queue backlog
 
-Notes & Next actions
+5. CI smoke checks
 
-- Next I will commit current files (backlog/doc changes) and create a small PR task list branch if you want. Then I can implement the first PR: (a) add Sentry middleware scope enrichment and (b) add local collector + Grafana compose services.
-- Confirm: do you want me to open branches and draft PRs, or implement one of the PRs directly now?
+- Add a low-volume Sentry smoke test (mocked or test DSN) to CI to validate metric emission and non-fatal event capture.
+
+Medium / Long-term (nice-to-have)
+
+- Local developer observability stack (optional Vector + UI) for exploration.
+- Dashboard templates and short runbooks for on-call.
+- Trace → metrics correlation tuning and sampling policy to balance cost vs. signal.
+
+Implementation notes
+
+- Use `sentry_metrics` wrappers for all new emits: `count`, `distribution`, `gauge`.
+- Keep labels low-cardinality; aggregate by `tier`, `service`, `region` rather than by `user_id`.
+- Centralize scope enrichment in middleware/initializer; avoid ad-hoc `push_scope()` calls.
+
+Checklist (next steps)
+
+- Immediate (do now):
+  - [ ] Harden Sentry init across processes
+  - [ ] Add Sentry request middleware
+  - [ ] Audit repo for Prometheus emits and convert
+  - [ ] Add CI smoke test for Sentry metric emission
+  - [ ] Create alert rules for billing, webhooks, ingress, and workers
+
+- Follow-up:
+  - [ ] Optional local collector compose profile
+  - [ ] Dashboard templates + runbooks
+  - [ ] Sampling/cost tuning
+
+Next action
+
+- I can open a short-lived branch and implement the highest priority items (Sentry middleware + repo audit and conversion). Confirm if you want me to start with the middleware or with the audit+conversion.
