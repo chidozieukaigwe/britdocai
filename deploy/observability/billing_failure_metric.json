@@ -1,0 +1,9 @@
+{
+  "type": "metric",
+  "name": "Billing failure rate spike",
+  "query": "transaction:payment_attempts_total",
+  "aggregation": "count",
+  "threshold": 5,
+  "time_window_minutes": 5,
+  "projects": []
+}

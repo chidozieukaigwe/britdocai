@@ -1,0 +1,9 @@
+{
+  "type": "metric",
+  "name": "Webhook verification failure spike",
+  "query": "event:inc_webhook_verification_failures_total",
+  "aggregation": "count",
+  "threshold": 10,
+  "time_window_minutes": 5,
+  "projects": []
+}

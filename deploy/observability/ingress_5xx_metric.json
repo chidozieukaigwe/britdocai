@@ -1,0 +1,9 @@
+{
+  "type": "metric",
+  "name": "Ingress 5xx spike",
+  "query": "http.server.errors:status_code>=500",
+  "aggregation": "count",
+  "threshold": 50,
+  "time_window_minutes": 5,
+  "projects": []
+}

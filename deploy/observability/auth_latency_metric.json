@@ -1,0 +1,9 @@
+{
+  "type": "metric",
+  "name": "Auth token latency regression (p95)",
+  "query": "transaction.duration:auth_token_creation_seconds",
+  "aggregation": "p95",
+  "threshold": 1000,
+  "time_window_minutes": 10,
+  "projects": []
+}

@@ -1,0 +1,9 @@
+{
+  "type": "metric",
+  "name": "Worker task failure surge",
+  "query": "event:task_failure_total",
+  "aggregation": "count",
+  "threshold": 20,
+  "time_window_minutes": 5,
+  "projects": []
+}
