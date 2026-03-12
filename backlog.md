@@ -34,7 +34,6 @@ Created: 2026-03-03
 - Reintroduce staged commit checks (run `pre-commit` on `git commit`) — low priority
 - Re-enable strict pre-push behavior (abort push on pre-commit failures) — low priority
 
-
 ## Production Readiness — TODOs (prioritized)
 
 These items were identified during a deep-dive review and should be completed before a live production rollout.
@@ -186,7 +185,6 @@ Below are small, reviewable PRs that address the high-priority CI/CD production 
 
 These PRs are intentionally small and focused so they can be reviewed and landed incrementally. After landing the secrets migration and runner provisioning PRs, run a controlled non-dry migration and register the runner to validate `true-e2e` runs end-to-end.
 
-
 ## Observability — Sentry-first (summary)
 
 We consolidate observability around Sentry (errors, traces, and Sentry Metrics). Legacy Prometheus/BetterStack helpers and dashboards remain for local experimentation but are deprecated for primary production telemetry. See `docs/OBSERVABILITY_PLAN.md` for the detailed Sentry-first plan.
@@ -203,6 +201,8 @@ Secondary / optional items
 
 - Keep a lightweight local collector/Vector compose profile for dev exploration if needed (optional). — optional
 - Maintain a deprecated `monitoring/betterstack/` helper set for labs/experimentation (mark as deprecated). — optional
+
+- Add `docs/OBSERVABILITY_METRICS.md` documenting Sentry metrics tradeoffs and runbook. — not-started
 
 Where to find current materials
 

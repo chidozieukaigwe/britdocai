@@ -1,0 +1,97 @@
+{
+  "type": "dashboard",
+  "title": "Service Overview",
+  "name": "Service Overview",
+  "description": "High-level service health: throughput, errors, and latency (pragmatic widgets).",
+  "projects": [4511010270675024],
+  "widgets": [
+    {
+      "title": "Transactions per minute",
+      "description": null,
+      "displayType": "line",
+      "thresholds": null,
+      "interval": "5m",
+      "queries": [
+        {
+          "name": "tpm",
+          "dataset": "metrics",
+          "fields": ["count()"],
+          "aggregates": ["count()"],
+          "columns": [],
+          "fieldAliases": [],
+          "conditions": "",
+          "orderby": "-count()",
+          "onDemand": [],
+          "isHidden": false,
+          "selectedAggregate": null,
+          "linkedDashboards": []
+        }
+      ],
+      "limit": null,
+      "widgetType": "error-events",
+      "layout": null,
+      "axisRange": null,
+      "datasetSource": "user",
+      "changedReason": null
+    },
+    {
+      "title": "5xx responses (count)",
+      "description": null,
+      "displayType": "line",
+      "thresholds": null,
+      "interval": "5m",
+      "queries": [
+        {
+          "name": "ingress_5xx",
+          "dataset": "metrics",
+          "fields": ["count()"],
+          "aggregates": ["count()"],
+          "columns": [],
+          "fieldAliases": [],
+          "conditions": "",
+          "orderby": "-count()",
+          "onDemand": [],
+          "isHidden": false,
+          "selectedAggregate": null,
+          "linkedDashboards": []
+        }
+      ],
+      "limit": 10,
+      "widgetType": "error-events",
+      "layout": null,
+      "axisRange": null,
+      "datasetSource": "user",
+      "changedReason": null
+    },
+    {
+      "title": "Error events (count)",
+      "description": null,
+      "displayType": "bar",
+      "thresholds": null,
+      "interval": "5m",
+      "queries": [
+        {
+          "name": "errors",
+          "dataset": "metrics",
+          "fields": ["count()"],
+          "aggregates": ["count()"],
+          "columns": [],
+          "fieldAliases": [],
+          "conditions": "",
+          "orderby": "-count()",
+          "onDemand": [],
+          "isHidden": false,
+          "selectedAggregate": null,
+          "linkedDashboards": []
+        }
+      ],
+      "limit": null,
+      "widgetType": "error-events",
+      "layout": null,
+      "axisRange": null,
+      "datasetSource": "user",
+      "changedReason": null
+    }
+    
+  ]
+}
