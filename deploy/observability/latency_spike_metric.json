@@ -1,0 +1,24 @@
+{
+  "type": "issue",
+  "name": "Latency spike (p90 > 500ms)",
+  "description": "Spike in slow transactions (duration > 500ms)",
+  "environment": "prod",
+  "conditions": [
+    {
+      "id": "sentry.rules.conditions.event_frequency.EventFrequencyCondition",
+      "value": 10,
+      "interval": "5m"
+    }
+  ],
+  "filters": [],
+  "actions": [
+    {
+      "id": "sentry.mail.actions.NotifyEmailAction",
+      "targetType": "IssueOwners"
+    }
+  ],
+  "filterMatch": "all",
+  "actionMatch": "any",
+  "frequency": 30,
+  "projects": ["britdocai"]
+}

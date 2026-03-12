@@ -1,0 +1,24 @@
+{
+  "type": "issue",
+  "name": "High slow-transaction ratio",
+  "description": "High ratio of transactions exceeding 500ms (slow / total) — fallback alert",
+  "environment": "prod",
+  "conditions": [
+    {
+      "id": "sentry.rules.conditions.event_frequency.EventFrequencyCondition",
+      "value": 5,
+      "interval": "5m"
+    }
+  ],
+  "filters": [],
+  "actions": [
+    {
+      "id": "sentry.mail.actions.NotifyEmailAction",
+      "targetType": "IssueOwners"
+    }
+  ],
+  "filterMatch": "all",
+  "actionMatch": "any",
+  "frequency": 30,
+  "projects": ["britdocai"]
+}
