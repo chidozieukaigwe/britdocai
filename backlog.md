@@ -199,7 +199,7 @@ Key recent completions
 Remaining / optional items
 
 - Consider removing legacy `monitoring/betterstack/` helpers and cleaning `requirements` if `prometheus-client` is no longer required.
-- Add org-level SLOs and metric-based alerts when the Sentry org features are available and configured.
+- (Removed) Add org-level SLOs and metric-based alerts — deferred; use spans/issue alerts and runbook playbooks instead.
 
 Notes
 

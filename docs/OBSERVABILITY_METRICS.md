@@ -47,7 +47,6 @@ Completed
 
 Next recommended tasks
 
-- Create SLOs and metric-based alerts (p90/p95) only once org-level metric features are available and stable.
 - Integrate alert notifications with your on-call system (PagerDuty/Slack) and add escalation policies. (N/A — Email used for notifications)
 - Add CI smoke tests that validate event/metric emission to Sentry.
 
