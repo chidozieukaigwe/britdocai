@@ -7,7 +7,7 @@ Purpose
 Immediate triage
 
 1. Identify the alert source and scope (time window, affected hosts/services, relevant Sentry issues/alerts, and sample traces).
-2. Check Sentry Issues, Performance (traces), and Alerts to confirm scope and determine whether an immediate mitigation is required. See the Sentry-first plan: [docs/OBSERVABILITY_PLAN.md](docs/OBSERVABILITY_PLAN.md).
+2. Check Sentry Issues, Performance (traces), and Alerts to confirm scope and determine whether an immediate mitigation is required. See the Sentry observability guide: [docs/OBSERVABILITY_METRICS.md](docs/OBSERVABILITY_METRICS.md).
 
 Quick mitigation steps (by alert type)
 
@@ -38,8 +38,8 @@ Investigation checklist
 
 Notification & escalation
 
-- Page SRE/On-call via configured pager with summary, impact, and initial mitigation steps.
-- If unresolved after 15 minutes, escalate to engineering lead and product owner with severity, user impact, and rollback plan.
+- Notify SRE/On-call via the configured Email distribution with summary, impact, and initial mitigation steps. (PagerDuty/Slack integrations are currently N/A; Email is used for notifications.)
+- If unresolved after 15 minutes, escalate via Email to the engineering lead and product owner with severity, user impact, and rollback plan.
 
 Recovery & follow-up
 
@@ -48,7 +48,7 @@ Recovery & follow-up
 
 Runbook maintenance
 
-- Keep playbooks brief and executable. Store contact lists and escalation paths in the repository or secure runbook storage. Reference the Sentry-first observability plan for prioritized follow-ups: [docs/OBSERVABILITY_PLAN.md](docs/OBSERVABILITY_PLAN.md).
+- Keep playbooks brief and executable. Store contact lists and escalation paths in the repository or secure runbook storage. Reference the Sentry observability guide for prioritized follow-ups: [docs/OBSERVABILITY_METRICS.md](docs/OBSERVABILITY_METRICS.md).
 
 Runbooks (detailed per-alert)
 

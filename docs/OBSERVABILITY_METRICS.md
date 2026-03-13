@@ -48,7 +48,7 @@ Completed
 Next recommended tasks
 
 - Create SLOs and metric-based alerts (p90/p95) only once org-level metric features are available and stable.
-- Integrate alert notifications with your on-call system (PagerDuty/Slack) and add escalation policies.
+- Integrate alert notifications with your on-call system (PagerDuty/Slack) and add escalation policies. (N/A — Email used for notifications)
 - Add CI smoke tests that validate event/metric emission to Sentry.
 
 Plan — Stabilize & Prioritize (summary)
@@ -100,5 +100,5 @@ Checklist (actionable) — status
 - Create Sentry alert rules for billing, webhooks, ingress, and workers: Completed (project-level alerts and fallback latency alerts were created/updated).
 - Run a repo audit and convert top-impact Prometheus emits to `sentry_metrics` wrappers: Completed (repo audit found no active `prometheus_client` usage in `src/`; remaining references are legacy helpers/docs).
 - Add CI smoke test(s) that validate metric/event emission to Sentry: Completed (CI smoke steps integrated into `.github/workflows/ci-deploy.yml`, and a non-fatal test event is sent when `SENTRY_DSN` is present).
-- Integrate alert notifications with on-call (PagerDuty/Slack) and add escalation policies: Not started (requires organization-specific integration and secrets). Recommend initiating as a follow-up.
+- Integrate alert notifications with on-call (PagerDuty/Slack) and add escalation policies: N/A — this project uses Email for alert notifications currently. Recommend initiating if you later migrate to PagerDuty/Slack.
 - I can open a short-lived branch and start with either: (A) middleware/enrichment hardening, or (B) repo audit + PR to convert top-impact emits. Which do you prefer?

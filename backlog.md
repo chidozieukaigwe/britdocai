@@ -93,9 +93,9 @@ Restrict CORS_ORIGINS to known frontends.
 
 Observability & SLO:
 
-Enable Sentry DSN, configure sampling & error alerts.
-Expose Prometheus metrics and create dashboards: webhook rate, payment success rate, invoice failures, quota denials, Celery task failures.
-Create PagerDuty/SMS alerting for critical failures.
+- Enable Sentry DSN, configure sampling & error alerts. Prefer Sentry Metrics and spans-based fallbacks; legacy Prometheus helpers are deprecated for production.
+- Dashboards and project-level alerts have already been created and pushed via the repository deploy tooling. See `docs/OBSERVABILITY_METRICS.md` for deployed dashboard IDs and rule references.
+- Notifications: Email is the current notification channel; PagerDuty/Slack are N/A unless you later opt to integrate them.
 
 Billing & Stripe:
 
@@ -185,29 +185,21 @@ Below are small, reviewable PRs that address the high-priority CI/CD production 
 
 These PRs are intentionally small and focused so they can be reviewed and landed incrementally. After landing the secrets migration and runner provisioning PRs, run a controlled non-dry migration and register the runner to validate `true-e2e` runs end-to-end.
 
-## Observability — Sentry-first (summary)
+Observability — Sentry-first (summary)
 
-We consolidate observability around Sentry (errors, traces, and Sentry Metrics). Legacy Prometheus/BetterStack helpers and dashboards remain for local experimentation but are deprecated for primary production telemetry. See `docs/OBSERVABILITY_PLAN.md` for the detailed Sentry-first plan.
+We consolidate observability around Sentry (errors, traces, and Sentry Metrics). Legacy Prometheus/BetterStack helpers and dashboards remain for local experimentation but are deprecated for primary production telemetry. See `docs/OBSERVABILITY_METRICS.md` for the current observability guide and deployed artifacts.
 
-Key short-term action items (highest priority)
+Key recent completions
 
-- Audit the repo for remaining Prometheus-style emits and replace them with `sentry_metrics` wrappers (low-cardinality labels). — not-started
-- Harden Sentry init across API/workers/CLI (ensure `environment` and `release` are set). — not-started
-- Add Sentry request scope enrichment middleware (attach `user_id`, `request_id`, `trace_id`). — not-started
-- Add a CI Sentry smoke test (mock or test DSN) to validate metric/event emission in CI. — not-started
-- Create alert rules in Sentry for billing, webhook verification failures, ingress 5xx spikes, and worker failure surge. — not-started
+- Repo audit completed: no active `prometheus_client` usage found in `src/`; remaining references are legacy helpers and docs that can be removed if not needed.
+- Sentry init hardened: `environment` and `release` are set in the initializer.
+- CI Sentry smoke test added and integrated into `.github/workflows/ci-deploy.yml`.
+- Dashboards and project-level alerts created/updated (see `docs/OBSERVABILITY_METRICS.md` for IDs).
 
-Secondary / optional items
+Remaining / optional items
 
-- Keep a lightweight local collector/Vector compose profile for dev exploration if needed (optional). — optional
-- Maintain a deprecated `monitoring/betterstack/` helper set for labs/experimentation (mark as deprecated). — optional
-
-- Add `docs/OBSERVABILITY_METRICS.md` documenting Sentry metrics tradeoffs and runbook. — not-started
-
-Where to find current materials
-
-- Sentry-first plan and checklist: [docs/OBSERVABILITY_PLAN.md](docs/OBSERVABILITY_PLAN.md)
-- Existing but deprecated helpers: `monitoring/betterstack/` and `scripts/betterstack_check.sh` (mark as deprecated; keep for now)
+- Consider removing legacy `monitoring/betterstack/` helpers and cleaning `requirements` if `prometheus-client` is no longer required.
+- Add org-level SLOs and metric-based alerts when the Sentry org features are available and configured.
 
 Notes
 
