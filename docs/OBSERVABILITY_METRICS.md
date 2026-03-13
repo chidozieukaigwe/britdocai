@@ -42,3 +42,19 @@ Follow-ups / backlog
 Contact
 
 - If you want, I can create the derived metric in the UI and update the dashboard templates for you; otherwise provide the metric slug and I'll patch templates programmatically.
+
+Status
+
+- Dashboards applied: Service Overview (dashboard id 74310), Billing Overview (73347), Webhooks Overview (73346), Ingress / API Overview (73348).
+- Alerts created/updated: Auth token latency regression (452823), Ingress 5xx spike (452818), Billing failure rate spike (452819), Webhook verification failure spike (452820), Worker task failure surge (452821), Latency spike fallback (455001).
+
+Completed
+
+- Dashboards and project-level issue alerts have been created/updated and pushed via `scripts/bootstrap_sentry_alerts.py` (see commit history on branch `develop-prod-ready`).
+
+Next recommended tasks
+
+- Enable derived/public metrics (Sentry UI or plan) for precise latency SLOs and metric alerts.
+- Create SLOs and metric-based alerts (p90/p95) once derived metrics are available.
+- Integrate alert notifications with your on-call system (PagerDuty/Slack) and add escalation policies.
+- Add CI smoke tests that validate event/metric emission to Sentry.
