@@ -40,6 +40,7 @@ from ocr_engine.config.dependencies import (
     get_pipeline_orchestrator,
 )
 from ocr_engine.config.factory import get_config
+
 try:
     from ocr_engine.metrics import sentry_metrics
 except Exception:  # pragma: no cover - metrics best-effort

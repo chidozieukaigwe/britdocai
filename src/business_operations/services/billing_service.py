@@ -293,7 +293,9 @@ class BillingService:
                         try:
                             if sentry_metrics:
                                 sentry_metrics.inc_payment_attempts_total(
-                                    outcome=("success" if attempt["success"] else "failure")
+                                    outcome=(
+                                        "success" if attempt["success"] else "failure"
+                                    )
                                 )
                         except Exception:
                             logger.debug(
@@ -526,9 +528,7 @@ class BillingService:
                         outcome=("success" if attempt["success"] else "failure")
                     )
             except Exception:
-                logger.debug(
-                    "Failed to emit payment_attempts_total", exc_info=True
-                )
+                logger.debug("Failed to emit payment_attempts_total", exc_info=True)
 
             if attempt["success"]:
                 await db.billing_invoices.update_one(

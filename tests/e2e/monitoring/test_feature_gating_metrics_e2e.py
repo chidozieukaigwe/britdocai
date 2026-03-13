@@ -64,13 +64,19 @@ async def test_feature_gating_increments_metrics(
     found = False
     while time.time() < deadline:
         # Check in-process monkeypatched calls first
-        if any(tier == "free" and reason == "page_count_exceeds_tier_limit" for tier, reason, _ in calls):
+        if any(
+            tier == "free" and reason == "page_count_exceeds_tier_limit"
+            for tier, reason, _ in calls
+        ):
             found = True
             break
 
         # If not found, attempt to check Redis backdoor (best-effort)
         try:
-            import os, json, redis
+            import json
+            import os
+
+            import redis
 
             r = redis.from_url(os.environ.get("REDIS_URL", "redis://test-redis:6379"))
             items = r.lrange("test_metric_calls", 0, -1)
@@ -79,7 +85,10 @@ async def test_feature_gating_increments_metrics(
                     entry = json.loads(it)
                 except Exception:
                     continue
-                if entry.get("tier") == "free" and entry.get("reason") == "page_count_exceeds_tier_limit":
+                if (
+                    entry.get("tier") == "free"
+                    and entry.get("reason") == "page_count_exceeds_tier_limit"
+                ):
                     found = True
                     break
             if found:
@@ -91,12 +100,16 @@ async def test_feature_gating_increments_metrics(
         await asyncio.sleep(0.2)
 
     # Debugging output to help investigate intermittent failures
-    import logging, json, os
+    import json
+    import logging
+    import os
 
     logger = logging.getLogger(__name__)
     logger.debug(f"In-process metric calls: {calls}")
     try:
-        r = __import__("redis").from_url(os.environ.get("REDIS_URL", "redis://test-redis:6379"))
+        r = __import__("redis").from_url(
+            os.environ.get("REDIS_URL", "redis://test-redis:6379")
+        )
         items = r.lrange("test_metric_calls", 0, -1)
         decoded = []
         for it in items:
@@ -112,7 +125,9 @@ async def test_feature_gating_increments_metrics(
     try:
         from pymongo import MongoClient
 
-        mongo_uri = os.environ.get("MONGODB_URI", "mongodb://test-mongodb:27017/ocr_test")
+        mongo_uri = os.environ.get(
+            "MONGODB_URI", "mongodb://test-mongodb:27017/ocr_test"
+        )
         client = MongoClient(mongo_uri, serverSelectionTimeoutMS=2000)
         db_name = os.environ.get("MONGODB_DB", None)
         db = client[db_name] if db_name else client.get_default_database()
@@ -120,7 +135,10 @@ async def test_feature_gating_increments_metrics(
         logger.debug(f"MongoDB test_metric_calls documents: {docs}")
         for d in docs:
             try:
-                if d.get("tier") == "free" and d.get("reason") == "page_count_exceeds_tier_limit":
+                if (
+                    d.get("tier") == "free"
+                    and d.get("reason") == "page_count_exceeds_tier_limit"
+                ):
                     found = True
                     break
             except Exception:

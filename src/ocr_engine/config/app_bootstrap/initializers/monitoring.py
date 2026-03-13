@@ -168,7 +168,9 @@ class MonitoringInitializer(ComponentInitializer):
             # application config, then package metadata if available.
             release = getattr(self.config, "release", None)
             if release is None and app_cfg is not None:
-                release = getattr(app_cfg, "version", None) or getattr(app_cfg, "release", None)
+                release = getattr(app_cfg, "version", None) or getattr(
+                    app_cfg, "release", None
+                )
             if not release:
                 try:
                     # importlib.metadata is available on py3.8+; use package name from pyproject

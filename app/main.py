@@ -422,7 +422,10 @@ async def config_info(
 
 # Metrics endpoint: Prometheus exposition removed as metrics are emitted to Sentry.
 if config.monitoring.enable_metrics:
+
     @app.get("/metrics")
     async def metrics(request: Request):
         """Deprecated metrics endpoint. Prometheus exposition removed; use Sentry."""
-        raise HTTPException(status_code=404, detail="Metrics exposition removed; use Sentry metrics")
+        raise HTTPException(
+            status_code=404, detail="Metrics exposition removed; use Sentry metrics"
+        )

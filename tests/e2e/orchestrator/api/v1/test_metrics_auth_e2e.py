@@ -68,7 +68,9 @@ async def test_auth_metrics_increment(initialize_infrastructure, test_user_data)
     )
 
     if use_external:
-        pytest.skip("External API mode: metrics e2e adjusted for in-process Sentry mocks")
+        pytest.skip(
+            "External API mode: metrics e2e adjusted for in-process Sentry mocks"
+        )
     else:
         # In-process app mode
         from app.main import app

@@ -12,7 +12,9 @@ async def test_webhook_invalid_json_increments_metric(monkeypatch):
     def _fake_inc(provider, reason, amount=1):
         calls.append((provider, reason, amount))
 
-    monkeypatch.setattr(sentry_metrics, "inc_webhook_verification_failures_total", _fake_inc)
+    monkeypatch.setattr(
+        sentry_metrics, "inc_webhook_verification_failures_total", _fake_inc
+    )
 
     class FakeRequest:
         headers = {}
@@ -33,7 +35,9 @@ async def test_webhook_processing_error_increments_metric(monkeypatch):
     def _fake_inc(provider, reason, amount=1):
         calls.append((provider, reason, amount))
 
-    monkeypatch.setattr(sentry_metrics, "inc_webhook_verification_failures_total", _fake_inc)
+    monkeypatch.setattr(
+        sentry_metrics, "inc_webhook_verification_failures_total", _fake_inc
+    )
 
     class FakeRequest:
         headers = {}

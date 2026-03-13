@@ -386,7 +386,9 @@ async def stripe_webhook(
                         provider="stripe", reason="invalid_signature"
                     )
             except Exception:
-                logger.debug("Failed to emit webhook_verification_failures_total", exc_info=True)
+                logger.debug(
+                    "Failed to emit webhook_verification_failures_total", exc_info=True
+                )
             raise HTTPException(status_code=400, detail="invalid webhook signature")
 
     if payload is None:
@@ -399,7 +401,9 @@ async def stripe_webhook(
                         provider="stripe", reason="invalid_json"
                     )
             except Exception:
-                logger.debug("Failed to emit webhook_verification_failures_total", exc_info=True)
+                logger.debug(
+                    "Failed to emit webhook_verification_failures_total", exc_info=True
+                )
             raise HTTPException(status_code=400, detail="Invalid JSON payload")
 
     # Delegate processing to service to keep router thin and make logic testable.

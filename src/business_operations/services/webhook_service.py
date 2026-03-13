@@ -5,6 +5,7 @@ from typing import Any, Dict
 import sentry_sdk
 
 from business_operations.services.notification_service import NotificationService
+
 try:
     from ocr_engine.metrics import sentry_metrics
 except Exception:

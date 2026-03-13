@@ -14,10 +14,10 @@ Notes:
 - Uses `sentry_sdk.metrics.count`, `gauge`, and `distribution` APIs.
 - Keep attributes low-cardinality; audit labels before emitting in production.
 """
-from typing import Optional, Dict
+import logging
+from typing import Dict, Optional
 
 import sentry_sdk
-import logging
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +36,10 @@ def inc_feature_gating_block(tier: str, reason: str, amount: int = 1) -> None:
         )
     except Exception as e:
         # Sentry SDK in some test images may not expose the metrics API; log and continue.
-        logger.debug("sentry_metrics.inc_feature_gating_block: metrics.count failed", exc_info=True)
+        logger.debug(
+            "sentry_metrics.inc_feature_gating_block: metrics.count failed",
+            exc_info=True,
+        )
 
     # Test backdoor: when running E2E in Docker the test-runner cannot monkeypatch
     # the metrics module inside the API container. To make the metric observable
@@ -46,14 +49,15 @@ def inc_feature_gating_block(tier: str, reason: str, amount: int = 1) -> None:
         import os
 
         if os.environ.get("E2E_METRICS_BACKDOOR", "false").lower() == "true":
-            logger.info("E2E_METRICS_BACKDOOR enabled: attempting to write marker to MongoDB")
+            logger.info(
+                "E2E_METRICS_BACKDOOR enabled: attempting to write marker to MongoDB"
+            )
             try:
-                from pymongo import MongoClient
                 import datetime
 
-                mongo_uri = os.environ.get("MONGODB_URI") or os.environ.get(
-                    "MONGO_URI"
-                )
+                from pymongo import MongoClient
+
+                mongo_uri = os.environ.get("MONGODB_URI") or os.environ.get("MONGO_URI")
                 mongo_db = os.environ.get("MONGODB_DB") or os.environ.get(
                     "MONGO_DATABASE"
                 )
@@ -71,34 +75,48 @@ def inc_feature_gating_block(tier: str, reason: str, amount: int = 1) -> None:
                             "ts": datetime.datetime.utcnow(),
                         }
                     )
-                    logger.info("E2E_METRICS_BACKDOOR: marker written to test_metric_calls")
+                    logger.info(
+                        "E2E_METRICS_BACKDOOR: marker written to test_metric_calls"
+                    )
                 else:
-                    logger.warning("E2E_METRICS_BACKDOOR: no MONGODB_URI configured; skipping marker write")
+                    logger.warning(
+                        "E2E_METRICS_BACKDOOR: no MONGODB_URI configured; skipping marker write"
+                    )
             except Exception as be:
                 logger.warning(f"E2E_METRICS_BACKDOOR: failed to write marker: {be}")
             # Additionally, try writing a lightweight marker to Redis which is more
             # reliable inside the test Docker network than inserting into MongoDB
             try:
-                import os, json
+                import json
+                import os
+
                 import redis
 
                 redis_url = os.environ.get("REDIS_URL")
                 if redis_url:
                     r = redis.from_url(redis_url, socket_connect_timeout=2)
-                    payload = json.dumps({
-                        "metric": "feature_gating_block_total",
-                        "tier": tier,
-                        "reason": reason,
-                        "amount": int(amount),
-                    })
+                    payload = json.dumps(
+                        {
+                            "metric": "feature_gating_block_total",
+                            "tier": tier,
+                            "reason": reason,
+                            "amount": int(amount),
+                        }
+                    )
                     # keep only recent 100 entries
                     r.rpush("test_metric_calls", payload)
                     r.ltrim("test_metric_calls", -100, -1)
-                    logger.info("E2E_METRICS_BACKDOOR: marker written to Redis key test_metric_calls")
+                    logger.info(
+                        "E2E_METRICS_BACKDOOR: marker written to Redis key test_metric_calls"
+                    )
                 else:
-                    logger.debug("E2E_METRICS_BACKDOOR: no REDIS_URL set; skipping Redis marker")
+                    logger.debug(
+                        "E2E_METRICS_BACKDOOR: no REDIS_URL set; skipping Redis marker"
+                    )
             except Exception as re:
-                logger.warning(f"E2E_METRICS_BACKDOOR: failed to write Redis marker: {re}")
+                logger.warning(
+                    f"E2E_METRICS_BACKDOOR: failed to write Redis marker: {re}"
+                )
     except Exception:
         pass
 
@@ -111,7 +129,9 @@ def inc_auth_requests_total(outcome: str, amount: int = 1) -> None:
 
 
 # auth_token_creations_total: Counter("auth_token_creations_total", labels=["token_type","outcome"])
-def inc_auth_token_creations_total(token_type: str, outcome: str, amount: int = 1) -> None:
+def inc_auth_token_creations_total(
+    token_type: str, outcome: str, amount: int = 1
+) -> None:
     sentry_sdk.metrics.count(
         "auth_token_creations_total",
         amount,
@@ -130,7 +150,9 @@ def record_auth_token_creation_seconds(token_type: str, seconds: float) -> None:
 
 
 # webhook_verification_failures_total: Counter("webhook_verification_failures_total", labels=["provider","reason"])
-def inc_webhook_verification_failures_total(provider: str, reason: str, amount: int = 1) -> None:
+def inc_webhook_verification_failures_total(
+    provider: str, reason: str, amount: int = 1
+) -> None:
     sentry_sdk.metrics.count(
         "webhook_verification_failures_total",
         amount,
@@ -153,7 +175,7 @@ def inc_invoice_created_total(amount: int = 1) -> None:
     sentry_sdk.metrics.count("invoice_created_total", amount)
 
 
-# payment_attempts_total: Counter(labels=["outcome"]) 
+# payment_attempts_total: Counter(labels=["outcome"])
 def inc_payment_attempts_total(outcome: str, amount: int = 1) -> None:
     sentry_sdk.metrics.count(
         "payment_attempts_total", amount, attributes=_attrs({"outcome": outcome})

@@ -120,9 +120,7 @@ class AuthService:
                     if sentry_metrics:
                         sentry_metrics.inc_auth_requests_total(outcome="failure")
                 except Exception:
-                    logger.debug(
-                        "Failed to emit auth_requests_total", exc_info=True
-                    )
+                    logger.debug("Failed to emit auth_requests_total", exc_info=True)
                 return None
 
             # Successful authentication
@@ -357,7 +355,9 @@ class AuthService:
                                 token_type="refresh", seconds=time.time() - start
                             )
                     except Exception:
-                        logger.debug("Failed to emit refresh token metrics", exc_info=True)
+                        logger.debug(
+                            "Failed to emit refresh token metrics", exc_info=True
+                        )
                     # Emit correlation log tying refresh token jti -> DB _id -> token prefix
                     try:
                         logger.info(
@@ -404,7 +404,9 @@ class AuthService:
                         token_type="refresh", seconds=time.time() - start
                     )
             except Exception:
-                logger.debug("Failed to emit refresh token failure metrics", exc_info=True)
+                logger.debug(
+                    "Failed to emit refresh token failure metrics", exc_info=True
+                )
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="Failed to create refresh token",

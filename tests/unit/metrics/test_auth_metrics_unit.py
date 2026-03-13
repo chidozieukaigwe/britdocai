@@ -5,7 +5,9 @@ def test_auth_metrics_counters_and_histogram(monkeypatch):
     calls = []
 
     monkeypatch.setattr(
-        sentry_metrics, "inc_auth_requests_total", lambda outcome, amount=1: calls.append(("req", outcome))
+        sentry_metrics,
+        "inc_auth_requests_total",
+        lambda outcome, amount=1: calls.append(("req", outcome)),
     )
     monkeypatch.setattr(
         sentry_metrics,

@@ -37,6 +37,7 @@ except Exception:
     pass
 
 from business_operations.services.billing_service import BillingService
+
 try:
     from ocr_engine.metrics import sentry_metrics
 except Exception:  # pragma: no cover - metrics optional
@@ -188,7 +189,8 @@ def generate_monthly_invoices(
                         task_name="generate_monthly_invoices"
                     )
                     sentry_metrics.record_task_duration_seconds(
-                        task_name="generate_monthly_invoices", seconds=_time.time() - start
+                        task_name="generate_monthly_invoices",
+                        seconds=_time.time() - start,
                     )
             except Exception:
                 logger.debug(
@@ -203,7 +205,8 @@ def generate_monthly_invoices(
                         task_name="generate_monthly_invoices"
                     )
                     sentry_metrics.record_task_duration_seconds(
-                        task_name="generate_monthly_invoices", seconds=_time.time() - start
+                        task_name="generate_monthly_invoices",
+                        seconds=_time.time() - start,
                     )
             except Exception:
                 logger.debug(

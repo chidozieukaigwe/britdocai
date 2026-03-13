@@ -9,6 +9,8 @@ def test_feature_gating_counter_increments(monkeypatch):
 
     monkeypatch.setattr(sentry_metrics, "inc_feature_gating_block", _fake_inc)
 
-    sentry_metrics.inc_feature_gating_block(tier="free", reason="page_count_exceeds_tier_limit")
+    sentry_metrics.inc_feature_gating_block(
+        tier="free", reason="page_count_exceeds_tier_limit"
+    )
 
     assert calls == [("free", "page_count_exceeds_tier_limit", 1)]
