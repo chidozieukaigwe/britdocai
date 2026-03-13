@@ -46,6 +46,21 @@ jobs:
           echo "Running focused Sentry smoke test"
           pytest -q tests/e2e/monitoring/test_sentry_smoke.py
 
+      - name: Validate Sentry alert rules (list only)
+        if: secrets.SENTRY_API_TOKEN != ''
+        env:
+          SENTRY_API_TOKEN: ${{ secrets.SENTRY_API_TOKEN }}
+          SENTRY_ORG_SLUG: ${{ secrets.SENTRY_ORG_SLUG }}
+          SENTRY_PROJECT_SLUG: ${{ secrets.SENTRY_PROJECT_SLUG }}
+        run: |
+          set -euo pipefail
+          echo "Validating Sentry alert rules and dashboards (listing mode)"
+          python3 scripts/bootstrap_sentry_alerts.py
+      - name: Validate Sentry alert rules (skipped)
+        if: secrets.SENTRY_API_TOKEN == ''
+        run: |
+          echo "SENTRY_API_TOKEN not provided; skipping Sentry alert rule validation"
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v2.4.0
 
