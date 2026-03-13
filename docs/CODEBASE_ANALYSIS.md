@@ -11,6 +11,7 @@
 ## 🎯 Core Purpose & Business Model
 
 ### What It Does:
+
 1. **Accepts invoice PDFs** from users
 2. **Converts PDFs to images** using advanced PDF processing
 3. **Performs OCR** using Tesseract to extract text from document images
@@ -26,6 +27,7 @@
 8. **Tracks usage and generates billing** for SaaS customers
 
 ### Target Users:
+
 - **UK Businesses** needing automated invoice processing
 - **Accountants & Bookkeepers** managing multiple client invoices
 - **Finance Teams** requiring VAT compliance tracking
@@ -38,6 +40,7 @@
 ### Technology Stack:
 
 **Backend:**
+
 - FastAPI (async, production-ready HTTP API framework)
 - Python 3.11 primary (3.9 compatibility supported)
 - MongoDB (async via Motor) - document storage
@@ -45,17 +48,20 @@
 - PostgreSQL-compatible databases (mentioned in configs)
 
 **Document Processing:**
+
 - Tesseract OCR - text extraction from images
 - PDF2Image - PDF to image conversion
 - OpenCV (cv2) - image processing
 - PyPDF2 - PDF manipulation
 
 **Infrastructure:**
+
 - Docker & Docker Compose (containerized deployment)
 - MinIO - S3-compatible object storage
 - ClamAV - virus/malware scanning
 
 **Security & Compliance:**
+
 - JWT authentication (Python-Jose)
 - Password hashing (Passlib)
 - AES-256 encryption (cryptography library)
@@ -63,8 +69,10 @@
 - Audit logging with timestamping
 
 **Monitoring:**
-- Sentry - error tracking
-- Metrics collector + BetterStack - metrics collection and alerting
+
+- Sentry - error tracking and metrics (primary)
+
+Legacy BetterStack helpers for local experimentation were previously used for metrics collection; these are deprecated in favor of Sentry and may be removed from the repository.
 
 ---
 
@@ -214,6 +222,7 @@ britdocai/
 ## 🔐 Security & Compliance Features
 
 ### Authentication & Authorization:
+
 - **JWT-based authentication** with refresh tokens
 - **Role-based access control (RBAC):**
   - ADMIN: Full system access
@@ -224,6 +233,7 @@ britdocai/
 - **Rate limiting:** API endpoint protection
 
 ### Data Security:
+
 - **AES-256 encryption** for sensitive documents
 - **File virus scanning** (ClamAV integration)
 - **Path sanitization:** Prevents directory traversal
@@ -231,6 +241,7 @@ britdocai/
 - **CORS protection:** Configurable origins
 
 ### Compliance & Audit:
+
 - **GDPR Support:**
   - Right to be forgotten (data deletion)
   - Data export (user data download)
@@ -254,6 +265,7 @@ britdocai/
 ## 📊 Key Business Models
 
 ### AuditLog
+
 ```python
 {
   _id: ObjectId,
@@ -273,6 +285,7 @@ britdocai/
 ```
 
 ### UKInvoiceData
+
 ```python
 {
   invoice_number: str,
@@ -301,6 +314,7 @@ britdocai/
 ```
 
 ### UsageRecord
+
 ```python
 {
   _id: ObjectId,
@@ -317,6 +331,7 @@ britdocai/
 ```
 
 ### BillingInvoice
+
 ```python
 {
   _id: ObjectId,
@@ -339,25 +354,30 @@ britdocai/
 ## 🔌 API Endpoints
 
 ### Pipeline/Processing
+
 - `POST /api/v1/pipeline/process` - Upload and process invoice
 - `GET /api/v1/pipeline/status/{job_id}` - Get processing status
 - `GET /api/v1/pipeline/result/{job_id}` - Get extracted data
 
 ### Authentication
+
 - `POST /api/v1/auth/register` - Register new user
 - `POST /api/v1/auth/login` - Login (JWT token)
 - `POST /api/v1/auth/refresh` - Refresh token
 
 ### Business Operations
+
 - `GET /api/v1/business/usage/my-usage` - Get usage summary
 - `GET /api/v1/business/billing/my-invoices` - Get billing invoices
 
 ### Admin (ADMIN role only)
+
 - User management endpoints
 - System statistics
 - Audit log access
 
 ### Health
+
 - `GET /health` - Service health check
 - `GET /` - API info endpoint
 
@@ -366,6 +386,7 @@ britdocai/
 ## 🧪 Testing Strategy
 
 ### Test Pyramid (48 tests in audit_models alone):
+
 1. **Unit Tests** (`tests/unit/`)
    - Individual component testing
    - Mocked dependencies
@@ -398,6 +419,7 @@ britdocai/
 ## 🚀 Deployment & DevOps
 
 ### Docker Strategy:
+
 - **Dockerfile** - Production image (optimized)
 - **Dockerfile.test** - Test image with additional test tools
 - **docker-compose.yaml** - Local development (all services)
@@ -405,6 +427,7 @@ britdocai/
 - **docker-compose.prod.yml** - Production deployment
 
 ### Services:
+
 - **ocr-api** - Main FastAPI application
 - **mongodb** - Document database
 - **redis** - Cache layer
@@ -412,6 +435,7 @@ britdocai/
 - **test-runner** - Test execution container
 
 ### Infrastructure Requirements:
+
 - Tesseract OCR (installed in container)
 - Language files for multiple languages
 - ClamAV daemon (for virus scanning)
@@ -422,6 +446,7 @@ britdocai/
 ## 🎓 Code Quality & Best Practices
 
 ### Architecture Patterns:
+
 - **Dependency Injection** - Services use DI containers
 - **Repository Pattern** - Database access abstraction
 - **Service Layer** - Business logic separation
@@ -429,6 +454,7 @@ britdocai/
 - **Middleware** - Cross-cutting concerns (auth, audit, rate-limiting)
 
 ### Code Organization:
+
 - Clean separation of concerns
 - Each domain has its own package
 - Models, services, APIs clearly separated
@@ -436,6 +462,7 @@ britdocai/
 - Comprehensive error handling
 
 ### Data Validation:
+
 - Pydantic v2 for model validation
 - Field validators with custom logic
 - Type hints throughout
@@ -472,6 +499,7 @@ britdocai/
 ## 🔧 Configuration Management
 
 ### Environment Variables:
+
 ```
 ENVIRONMENT=development|staging|production
 DB_CONNECTION_STRING=mongodb://...
@@ -485,6 +513,7 @@ API_RATE_LIMIT=1000/hour
 ```
 
 ### Feature Flags:
+
 - HMRC validation enable/disable
 - MTD transformation enable/disable
 - Address parsing enable/disable
@@ -495,6 +524,7 @@ API_RATE_LIMIT=1000/hour
 ## 💼 Business Intelligence & Analytics
 
 ### Metrics Tracked:
+
 - Pages processed per user
 - Processing time per document
 - OCR confidence scores
@@ -503,6 +533,7 @@ API_RATE_LIMIT=1000/hour
 - Cost per document
 
 ### Reporting:
+
 - Usage summaries by billing cycle
 - Invoice generation
 - Cost attribution
@@ -524,6 +555,7 @@ API_RATE_LIMIT=1000/hour
 ## 🚧 Development Workflow
 
 ### Running Tests:
+
 ```bash
 # Run all tests
 make test-all
@@ -539,6 +571,7 @@ make test-performance  # Performance tests
 ```
 
 ### Local Development:
+
 ```bash
 docker-compose up              # Start all services
 docker-compose logs -f ocr-api # Watch API logs

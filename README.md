@@ -12,6 +12,7 @@
 **BritDocAI** is a production-ready, full-stack OCR SaaS platform specifically designed for automated extraction and validation of UK invoices with VAT compliance. It combines advanced document processing with enterprise-grade security, audit logging, and billing functionality.
 
 ### Key Features:
+
 - ✅ **Automated Invoice Processing** - PDF to structured data extraction
 - ✅ **UK VAT Compliance** - HMRC validation and MTD transformation
 - ✅ **Multi-Tenant SaaS** - User isolation, quotas, and billing
@@ -25,6 +26,7 @@
 ## 🚀 Quick Start
 
 ### Prerequisites
+
 - Docker & Docker Compose
 - Python 3.11+
 - Make
@@ -106,6 +108,7 @@ Usage Tracking & Billing
 ### Business Model
 
 BritDocAI is a **multi-tenant SaaS platform** with:
+
 - **Usage-based billing** (tracks pages processed, documents processed)
 - **Monthly/quarterly/annual billing cycles**
 - **Per-user quotas** (pages per month)
@@ -118,20 +121,20 @@ BritDocAI is a **multi-tenant SaaS platform** with:
 
 ### Technology Stack
 
-| Component | Technology | Purpose |
-|-----------|-----------|---------|
-| **Web Framework** | FastAPI | REST API, async/await |
-| **Database** | MongoDB (Motor) | Document storage |
-| **Cache** | Redis | Result caching, session storage |
-| **Object Storage** | MinIO (S3-compatible) | Document/file storage |
-| **OCR** | Tesseract | Text extraction from images |
-| **PDF Processing** | PDF2Image, PyPDF2 | PDF handling |
-| **Image Processing** | OpenCV | Image manipulation |
-| **Authentication** | JWT (Python-Jose) | Secure API access |
-| **Encryption** | AES-256 (cryptography) | Data encryption |
-| **Virus Scanning** | ClamAV | File security |
-| **Monitoring** | Sentry, BetterStack (metrics) | Error tracking, metrics |
-| **Containerization** | Docker, Docker Compose | Deployment |
+| Component            | Technology             | Purpose                         |
+| -------------------- | ---------------------- | ------------------------------- |
+| **Web Framework**    | FastAPI                | REST API, async/await           |
+| **Database**         | MongoDB (Motor)        | Document storage                |
+| **Cache**            | Redis                  | Result caching, session storage |
+| **Object Storage**   | MinIO (S3-compatible)  | Document/file storage           |
+| **OCR**              | Tesseract              | Text extraction from images     |
+| **PDF Processing**   | PDF2Image, PyPDF2      | PDF handling                    |
+| **Image Processing** | OpenCV                 | Image manipulation              |
+| **Authentication**   | JWT (Python-Jose)      | Secure API access               |
+| **Encryption**       | AES-256 (cryptography) | Data encryption                 |
+| **Virus Scanning**   | ClamAV                 | File security                   |
+| **Monitoring**       | Sentry (metrics)       | Error tracking, metrics         |
+| **Containerization** | Docker, Docker Compose | Deployment                      |
 
 ### Project Structure
 
@@ -214,6 +217,7 @@ britdocai/
 ## 🔌 API Endpoints
 
 ### Authentication
+
 ```
 POST   /api/v1/auth/register          # Register new user
 POST   /api/v1/auth/login             # Login (returns JWT)
@@ -221,6 +225,7 @@ POST   /api/v1/auth/refresh           # Refresh token
 ```
 
 ### Pipeline/Processing
+
 ```
 POST   /api/v1/pipeline/process       # Upload & process invoice
 GET    /api/v1/pipeline/status/{job_id}      # Get processing status
@@ -228,18 +233,21 @@ GET    /api/v1/pipeline/result/{job_id}      # Get extracted data
 ```
 
 ### Business Operations
+
 ```
 GET    /api/v1/business/usage/my-usage        # Get usage summary
 GET    /api/v1/business/billing/my-invoices   # Get billing invoices
 ```
 
 ### System
+
 ```
 GET    /health                        # Health check
 GET    /                              # API info
 ```
 
 ### Admin (ADMIN role only)
+
 ```
 GET    /api/v1/admin/users            # List users
 GET    /api/v1/admin/audit-logs       # View audit logs
@@ -252,6 +260,7 @@ Full API documentation available at `/docs` (Swagger UI) or `/redoc` (ReDoc)
 ## 🔐 Security & Compliance
 
 ### Authentication & Authorization
+
 - **JWT-based** with refresh tokens
 - **Role-based access control (RBAC):**
   - `ADMIN` - Full system access
@@ -262,6 +271,7 @@ Full API documentation available at `/docs` (Swagger UI) or `/redoc` (ReDoc)
 - **Password hashing** with secure algorithms
 
 ### Data Security
+
 - **AES-256 encryption** for sensitive documents
 - **File virus scanning** (ClamAV)
 - **Path sanitization** (prevents directory traversal)
@@ -269,6 +279,7 @@ Full API documentation available at `/docs` (Swagger UI) or `/redoc` (ReDoc)
 - **CORS protection**
 
 ### Compliance
+
 - **GDPR:**
   - Right to be forgotten (data deletion)
   - Data export functionality
@@ -291,6 +302,7 @@ Full API documentation available at `/docs` (Swagger UI) or `/redoc` (ReDoc)
 ## 📊 Data Models
 
 ### AuditLog
+
 Tracks all user actions for compliance and debugging.
 
 ```python
@@ -312,6 +324,7 @@ Tracks all user actions for compliance and debugging.
 ```
 
 ### UKInvoiceData
+
 Extracted invoice information with UK-specific fields.
 
 ```python
@@ -335,6 +348,7 @@ Extracted invoice information with UK-specific fields.
 ```
 
 ### UsageRecord
+
 Tracks user consumption for billing.
 
 ```python
@@ -353,6 +367,7 @@ Tracks user consumption for billing.
 ```
 
 ### BillingInvoice
+
 Generated invoices for billing cycles.
 
 ```python
@@ -427,6 +442,7 @@ pytest --cov=src tests/
 ## 🚀 Deployment
 
 ### Local Development
+
 ```bash
 # Start all services
 docker-compose up
@@ -439,6 +455,7 @@ docker-compose down
 ```
 
 ### Testing Environment
+
 ```bash
 # Run in test environment
 make test-unit
@@ -446,6 +463,7 @@ docker-compose -f docker-compose.test.yml up
 ```
 
 ### Production Deployment
+
 ```bash
 # Build production image
 docker build -f Dockerfile -t britdocai:latest .
@@ -539,6 +557,7 @@ pylint src/
 ## 💼 Business Intelligence
 
 ### Metrics Tracked
+
 - Pages processed per user
 - Processing time per document
 - OCR confidence scores
@@ -547,6 +566,7 @@ pylint src/
 - Cost per document
 
 ### Reporting
+
 - Usage summaries by billing cycle
 - Invoice generation
 - Cost attribution
@@ -571,6 +591,7 @@ pylint src/
 ### Common Issues
 
 **Tesseract not found**
+
 ```bash
 # Install in container
 apt-get update && apt-get install -y tesseract-ocr
@@ -580,6 +601,7 @@ export TESSERACT_PATH=/usr/bin/tesseract
 ```
 
 **MongoDB connection refused**
+
 ```bash
 # Ensure MongoDB is running
 docker-compose up mongodb
@@ -589,6 +611,7 @@ MONGODB_CONNECTION_STRING=mongodb://localhost:27017/britdocai
 ```
 
 **Redis connection timeout**
+
 ```bash
 # Ensure Redis is running
 docker-compose up redis
@@ -598,6 +621,7 @@ redis-cli ping
 ```
 
 **Tests failing in Docker**
+
 ```bash
 # Rebuild test image
 docker-compose -f docker-compose.test.yml build --no-cache
@@ -611,6 +635,7 @@ make test-unit
 ## 📈 Performance
 
 ### Scalability Features
+
 - **Async Processing** - Non-blocking operations via asyncio
 - **Background Jobs** - Asynchronous document processing
 - **Caching** - Redis for result caching
@@ -619,6 +644,7 @@ make test-unit
 - **Quota Enforcement** - Pages per month per user
 
 ### Typical Performance Metrics
+
 - **Document Processing** - 2-5 seconds (PDF → structured data)
 - **OCR Confidence** - 90%+ for clear invoices
 - **API Response Time** - <100ms for cache hits
@@ -629,6 +655,7 @@ make test-unit
 ## 🤝 Contributing
 
 ### Code Standards
+
 1. Follow PEP 8 style guide
 2. Add type hints to all functions
 3. Write tests for new features (minimum 80% coverage)
@@ -636,6 +663,7 @@ make test-unit
 5. Use semantic commit messages
 
 ### Pull Request Process
+
 1. Fork the repository
 2. Create feature branch (`feature/your-feature`)
 3. Write tests and code

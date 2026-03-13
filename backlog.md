@@ -29,7 +29,7 @@ Created: 2026-03-03
 - Revert temporary debug logging added during investigation across services (auth, token_service, orchestrator, pdf processor, etc.) — not-started
 - Revert Debug Logs: remove noisy logger.debug changes introduced during debugging across repo
 
-- Create BetterStack dashboards using saved AI prompts once production URLs are live (use `monitoring/dashboards/AI_prompts.md`). — not-started
+-- (Removed) Create BetterStack dashboards — deprecated; use Sentry dashboards and `scripts/bootstrap_sentry_alerts.py`.
 
 - Reintroduce staged commit checks (run `pre-commit` on `git commit`) — low priority
 - Re-enable strict pre-push behavior (abort push on pre-commit failures) — low priority
