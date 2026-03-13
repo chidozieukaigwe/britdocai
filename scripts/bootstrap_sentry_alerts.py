@@ -24,6 +24,39 @@ import requests
 API_BASE = "https://sentry.io/api/0"
 
 
+def load_dotenv_file() -> None:
+    """Load environment variables from a .env file if present.
+
+    Looks for .env in repo root (one level up from script) and the current
+    working directory. Does not overwrite already-set environment variables.
+    """
+    candidates = []
+    script_dir = os.path.dirname(__file__)
+    repo_root_env = os.path.normpath(os.path.join(script_dir, '..', '.env'))
+    cwd_env = os.path.join(os.getcwd(), '.env')
+    candidates.extend([repo_root_env, cwd_env])
+    for path in candidates:
+        if os.path.isfile(path):
+            try:
+                with open(path, 'r') as fh:
+                    for ln in fh:
+                        ln = ln.strip()
+                        if not ln or ln.startswith('#'):
+                            continue
+                        if '=' not in ln:
+                            continue
+                        k, v = ln.split('=', 1)
+                        k = k.strip()
+                        v = v.strip().strip('"').strip("'")
+                        if k and (k not in os.environ):
+                            os.environ[k] = v
+                print(f"Loaded environment variables from {path}")
+                return
+            except Exception:
+                # silently ignore parse errors and try next candidate
+                pass
+
+
 def headers(token: str) -> Dict[str, str]:
     return {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
 
@@ -87,14 +120,17 @@ def main(argv):
     ap.add_argument("--apply-dashboards", action="store_true", help="Apply dashboard templates (create org dashboards).")
     args = ap.parse_args(argv)
 
-    # Prefer SENTRY_ORG_TOKEN for org-level operations, and use SENTRY_API_TOKEN for project-level operations
-    org_token = os.getenv("SENTRY_ORG_TOKEN") or os.getenv("SENTRY_API_TOKEN")
+    # Load .env so a repo-local .env with SENTRY_API_TOKEN is respected
+    load_dotenv_file()
+
+    # Use SENTRY_API_TOKEN for both org- and project-level operations
     api_token = os.getenv("SENTRY_API_TOKEN")
+    org_token = api_token
     org = os.getenv("SENTRY_ORG_SLUG")
     project = os.getenv("SENTRY_PROJECT_SLUG")
 
-    if not api_token and not org_token:
-        print("Please set SENTRY_API_TOKEN or SENTRY_ORG_TOKEN environment variable.")
+    if not api_token:
+        print("Please set SENTRY_API_TOKEN environment variable.")
         sys.exit(2)
 
     if not org:
@@ -105,7 +141,7 @@ def main(argv):
             org = project_env
         else:
             print("SENTRY_ORG_SLUG not provided; attempting to infer from the API token.")
-            org = get_default_org(token)
+            org = get_default_org(api_token)
             if org:
                 print(f"Inferred org slug: {org}")
             else:
@@ -168,6 +204,19 @@ def main(argv):
         print(f"Found {len(templates)} templates in {templates_dir}")
     if dashboard_templates:
         print(f"Found {len(dashboard_templates)} dashboard templates in {os.path.join(templates_dir,'dashboards')}")
+
+    # Attempt to list existing org dashboards once (used to avoid creating duplicates and to support updates)
+    existing_dashboards = []
+    if org:
+        try:
+            url = f"{API_BASE}/organizations/{org}/dashboards/"
+            r = requests.get(url, headers=headers(org_token))
+            if r.status_code // 100 == 2:
+                existing_dashboards = r.json()
+            else:
+                print('Failed to list org dashboards', r.status_code, r.text)
+        except Exception as e:
+            print('Failed to list org dashboards:', e)
 
     # Process templates
     for tpl in templates:
@@ -241,23 +290,43 @@ def main(argv):
         print('\nDashboard template:', dname)
         try:
             if args.apply_dashboards:
-                # Attempt to create an org dashboard via Sentry API
                 if not org:
                     print('Skipping dashboard creation; org slug not available')
                     continue
-                url = f"{API_BASE}/organizations/{org}/dashboards/"
-                print('Creating dashboard via POST', url)
-                r = requests.post(url, headers=headers(org_token), data=json.dumps(d))
-                if r.status_code // 100 == 2:
-                    print('Created dashboard', r.json().get('id'))
+
+                # If a dashboard with the same name exists, update it instead of creating a new one.
+                match = None
+                for ex in existing_dashboards:
+                    # Sentry dashboards sometimes use 'title' for display; check both
+                    if ex.get('title') == dname or ex.get('name') == dname:
+                        match = ex
+                        break
+
+                if match:
+                    dash_id = match.get('id')
+                    url = f"{API_BASE}/organizations/{org}/dashboards/{dash_id}/"
+                    print('Updating dashboard via PUT', url)
+                    r = requests.put(url, headers=headers(org_token), data=json.dumps(d))
+                    if r.status_code // 100 == 2:
+                        print('Updated dashboard', r.json().get('id'))
+                    else:
+                        print('Failed to update dashboard', r.status_code, r.text)
                 else:
-                    print('Failed to create dashboard', r.status_code, r.text)
+                    url = f"{API_BASE}/organizations/{org}/dashboards/"
+                    print('Creating dashboard via POST', url)
+                    r = requests.post(url, headers=headers(org_token), data=json.dumps(d))
+                    if r.status_code // 100 == 2:
+                        print('Created dashboard', r.json().get('id'))
+                    else:
+                        # Provide a clearer message if org plan limits are hit
+                        if r.status_code == 400 and 'exceed' in (r.text or ''):
+                            print('Failed to create dashboard 400: plan dashboard limit reached.', r.text)
+                        else:
+                            print('Failed to create dashboard', r.status_code, r.text)
             else:
                 print('Dashboard would be created (dry-run)')
         except Exception as e:
             print('Error processing dashboard', dname, e)
-        except Exception as e:
-            print('Error processing template', name, e)
 
 
 if __name__ == "__main__":

@@ -1,19 +1,66 @@
 {
   "type": "dashboard",
+  "title": "Webhooks Overview",
   "name": "Webhooks Overview",
   "description": "Webhook delivery and signature verification failures",
   "widgets": [
     {
       "title": "Webhook verification failures",
-      "visualization": "timeseries",
-      "query": "sum(webhook_verification_failures_total)",
-      "time_window": "5m"
+      "description": null,
+      "displayType": "line",
+      "thresholds": null,
+      "interval": "5m",
+      "queries": [
+        {
+          "name": "webhook_failures",
+          "dataset": "metrics",
+          "fields": ["count()"],
+          "aggregates": ["count()"],
+          "columns": [],
+          "fieldAliases": [],
+          "conditions": "",
+          "orderby": "-count()",
+          "onDemand": [],
+          "isHidden": false,
+          "selectedAggregate": null,
+          "linkedDashboards": []
+        }
+      ],
+      "limit": null,
+      "widgetType": "error-events",
+      "layout": null,
+      "axisRange": null,
+      "datasetSource": "user",
+      "changedReason": null
     },
     {
       "title": "Webhook delivery attempts",
-      "visualization": "timeseries",
-      "query": "sum(webhook_delivery_attempts_total)",
-      "time_window": "5m"
+      "description": null,
+      "displayType": "line",
+      "thresholds": null,
+      "interval": "5m",
+      "queries": [
+        {
+          "name": "webhook_attempts",
+          "dataset": "metrics",
+          "fields": ["count()"],
+          "aggregates": ["count()"],
+          "columns": [],
+          "fieldAliases": [],
+          "conditions": "",
+          "orderby": "-count()",
+          "onDemand": [],
+          "isHidden": false,
+          "selectedAggregate": null,
+          "linkedDashboards": []
+        }
+      ],
+      "limit": null,
+      "widgetType": "error-events",
+      "layout": null,
+      "axisRange": null,
+      "datasetSource": "user",
+      "changedReason": null
     }
   ]
 }

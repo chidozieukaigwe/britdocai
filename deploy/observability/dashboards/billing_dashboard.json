@@ -1,19 +1,66 @@
 {
   "type": "dashboard",
+  "title": "Billing Overview",
   "name": "Billing Overview",
   "description": "Key billing metrics: payment attempts, failures, invoice creation rate",
   "widgets": [
     {
       "title": "Payment failure rate (percent)",
-      "visualization": "timeseries",
-      "query": "sum(payment_attempts_total{outcome:\"failure\"}) / sum(payment_attempts_total) * 100",
-      "time_window": "5m"
+      "description": null,
+      "displayType": "line",
+      "thresholds": null,
+      "interval": "5m",
+            "queries": [
+        {
+          "name": "payment_failure_rate",
+          "dataset": "metrics",
+          "fields": ["count()"],
+          "aggregates": ["count()"],
+          "columns": [],
+          "fieldAliases": [],
+            "conditions": "",
+          "orderby": "-count()",
+          "onDemand": [],
+          "isHidden": false,
+          "selectedAggregate": null,
+          "linkedDashboards": []
+        }
+      ],
+      "limit": null,
+      "widgetType": "error-events",
+      "layout": null,
+      "axisRange": null,
+      "datasetSource": "user",
+      "changedReason": null
     },
     {
       "title": "Payment attempts (count)",
-      "visualization": "timeseries",
-      "query": "sum(payment_attempts_total)",
-      "time_window": "5m"
+      "description": null,
+      "displayType": "line",
+      "thresholds": null,
+      "interval": "5m",
+            "queries": [
+        {
+          "name": "payment_attempts",
+          "dataset": "metrics",
+          "fields": ["count()"],
+          "aggregates": ["count()"],
+          "columns": [],
+          "fieldAliases": [],
+            "conditions": "",
+          "orderby": "-count()",
+          "onDemand": [],
+          "isHidden": false,
+          "selectedAggregate": null,
+          "linkedDashboards": []
+        }
+      ],
+      "limit": null,
+      "widgetType": "error-events",
+      "layout": null,
+      "axisRange": null,
+      "datasetSource": "user",
+      "changedReason": null
     }
   ]
 }
