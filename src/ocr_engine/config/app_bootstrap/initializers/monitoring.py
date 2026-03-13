@@ -164,12 +164,30 @@ class MonitoringInitializer(ComponentInitializer):
                 if hasattr(env, "value"):
                     env = env.value
 
+            # Determine release/version for Sentry. Prefer explicit config, then
+            # application config, then package metadata if available.
+            release = getattr(self.config, "release", None)
+            if release is None and app_cfg is not None:
+                release = getattr(app_cfg, "version", None) or getattr(app_cfg, "release", None)
+            if not release:
+                try:
+                    # importlib.metadata is available on py3.8+; use package name from pyproject
+                    try:
+                        from importlib import metadata as importlib_metadata
+                    except Exception:
+                        import importlib_metadata
+
+                    release = importlib_metadata.version("britdocai")
+                except Exception:
+                    release = None
+
             sentry_sdk.init(
                 dsn=self.config.sentry_dsn,
                 traces_sample_rate=1.0 if debug_mode else 0.1,
                 profiles_sample_rate=1.0 if debug_mode else 0.1,
                 profile_lifecycle="trace",
                 environment=env,
+                release=release,
                 debug=bool(debug_mode),
                 send_default_pii=False,
                 enable_logs=True,

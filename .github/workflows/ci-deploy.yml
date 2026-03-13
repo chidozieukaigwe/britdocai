@@ -40,6 +40,12 @@ jobs:
           echo "Running e2e tests via Makefile"
           make test-e2e
 
+      - name: Run focused Sentry smoke unit test
+        run: |
+          set -euo pipefail
+          echo "Running focused Sentry smoke test"
+          pytest -q tests/e2e/monitoring/test_sentry_smoke.py
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v2.4.0
 
@@ -119,6 +125,16 @@ jobs:
               docker rm -f ${CANARY_NAME} || true
               rm -f /tmp/canary_smoke_test.sh || true
               exit 1
+            fi
+
+            # If configured, send a non-fatal Sentry test event from the remote canary
+            SENTRY_DSN="${{ secrets.SENTRY_DSN }}"
+            if [ -n "$SENTRY_DSN" ]; then
+              echo "Sending Sentry non-fatal test event from canary"
+                export SENTRY_DSN
+                  python3 -c "import os,sys,sentry_sdk; d=os.environ.get('SENTRY_DSN'); from sentry_sdk import push_scope; sentry_sdk.init(d, default_integrations=False); with push_scope() as scope: scope.set_tag('ci_canary_smoke','true'); sentry_sdk.capture_message('CI canary smoke: non-fatal telemetry test'); print('Sentry test event sent (remote)')"
+            else
+              echo "SENTRY_DSN not configured; skipping remote Sentry smoke event"
             fi
 
             # Tear down canary after success

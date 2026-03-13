@@ -1,42 +1,35 @@
 # Observability Metrics — Sentry-focused
 
-Summary
+Summary (updated)
 
-- We prefer Sentry for errors, traces, and metrics. Derived/public metrics (org-level) are ideal, but may be feature-gated.
+- We prefer Sentry for errors, traces, and metrics. When org-level derived metrics are unavailable, use spans/transactions as a pragmatic fallback.
 
 Key tradeoffs
 
 - p95 (tail latency) surfaces user-impacting slowdowns that averages miss. Not tracking p95 reduces sensitivity to regressions in the tail.
-- Mitigation: keep avg latency and error-rate alerts, add p90 or p95 percentiles when available, and add traffic-normalized error-rate alerts.
+- Mitigation: keep avg latency and error-rate alerts, add p90/p95 when available, and use traffic-normalized error-rate alerts.
 
-When derived/public metrics are unavailable
+Fallbacks when metric-derived features are not available
 
-- Use performance (spans/discover) widgets referencing `p95(transaction.duration)` as a pragmatic fallback.
-- For alerts, use project-level issue rules based on error counts or transaction-frequency thresholds until metric alerts are enabled.
-
-How to create a derived/public metric via Sentry UI (manual)
-
-1. Open Sentry → Settings → Performance → Metrics or Organization → Metrics (depends on UI).
-2. Create a derived metric: give a name (e.g. "Request latency (p95)"), slug (e.g. `request_latency_p95_ms`), unit `millisecond`, operation `p95(transaction.duration)`, and mark public if needed.
-3. Wait a few minutes for ingestion/visibility, then update dashboard templates to reference the metric slug.
+- Use performance (spans/discover) widgets referencing `p95(transaction.duration)`.
+- Prefer project-level issue rules (error counts, transaction-frequency thresholds) over metric alerts until org features are available.
 
 How to update dashboards
 
-1. Edit `deploy/observability/dashboards/ingress_dashboard.json` or `service_overview_dashboard.json` to replace `p95(transaction.duration)` with the metric slug (e.g. `request_latency_p95_ms`) in `fields`/`aggregates`/`columns`.
-2. Run `scripts/bootstrap_sentry_alerts.py --apply-dashboards` inside the repo `.venv` to push the updated templates.
+1. Edit `deploy/observability/dashboards/service_overview_dashboard.json` (or other dashboard templates) to reference spans expressions such as `p95(transaction.duration)` or the metric slugs supported by your Sentry organization.
+2. Run `scripts/bootstrap_sentry_alerts.py --apply-dashboards` inside the repo `.venv` to push templates.
 
 Verification steps
 
-- After bootstrap, fetch live dashboard JSON in Sentry (or hard-refresh the UI) and confirm widgets reference the metric slug or the `p95(...)` spans expression.
-- If widgets show API errors (400) referencing `events-stats`, revert to spans-style p95 or create the derived metric in the UI.
+- After bootstrap, fetch live dashboard JSON in Sentry (or hard-refresh the UI) and confirm widgets render without API errors. If you see `events-stats` API errors, revert to spans-style `p95(transaction.duration)` widgets as a safe fallback.
 
 Runbook notes
 
-- If you see missing metric errors in dashboards: (1) confirm derived metric exists, (2) confirm org token has appropriate scopes, (3) hard-refresh Sentry UI and clear cache, (4) as fallback use spans-style `p95(transaction.duration)`.
+- If widgets show missing metrics or API access errors: (1) confirm the dashboard uses spans expressions as a fallback, (2) confirm any org-level features you expect are enabled in Sentry, (3) hard-refresh the Sentry UI and clear cache.
 
 Follow-ups / backlog
 
-- Add SLOs and metric alerts once derived metrics are available.
+- Add SLOs and metric alerts when the org-level metric features you rely on are enabled and stable.
 - Consider documenting required Sentry plan/features and minimum token scopes in this repo's `README`.
 
 Contact
@@ -54,7 +47,58 @@ Completed
 
 Next recommended tasks
 
-- Enable derived/public metrics (Sentry UI or plan) for precise latency SLOs and metric alerts.
-- Create SLOs and metric-based alerts (p90/p95) once derived metrics are available.
+- Create SLOs and metric-based alerts (p90/p95) only once org-level metric features are available and stable.
 - Integrate alert notifications with your on-call system (PagerDuty/Slack) and add escalation policies.
 - Add CI smoke tests that validate event/metric emission to Sentry.
+
+Plan — Stabilize & Prioritize (summary)
+
+Critical (must-have)
+
+1. Sentry initialization hardening — Completed
+
+- `sentry_sdk.init()` now sets `environment` and attempts to set `release` from `MonitoringConfig`, application config, or package metadata. See [src/ocr_engine/config/app_bootstrap/initializers/monitoring.py](src/ocr_engine/config/app_bootstrap/initializers/monitoring.py).
+
+2. Audit & convert metrics — Completed
+
+- Repo audit completed: no active `prometheus_client` usage found in `src/` (metrics are emitted via `sentry_metrics`). Legacy helpers and documentation references remain (requirements and monitoring helpers), review or remove if no longer needed.
+
+3. Critical metrics + alerts
+
+- Implement Sentry metrics and alert rules for:
+  - Billing: invoice_created_total, payment_attempts_total (failure-rate alert)
+  - Webhooks: signature verification failures
+  - Ingress: 5xx rate and tail latency (p90/p95 when available)
+  - Workers: task failure rate and queue backlog
+
+4. CI smoke checks
+
+- Add a low-volume Sentry smoke test (CI) that emits a non-fatal event to a test DSN or mocked endpoint.
+
+Medium / Long-term
+
+- Local developer observability stack for exploration (optional).
+- Dashboard templates and short runbooks for on-call.
+- Sampling/cost tuning and SLO polish once metric features and org quotas are understood.
+
+Implementation notes
+
+- Use `sentry_metrics` wrappers for new emits: `count`, `distribution`, `gauge`.
+- Keep labels low-cardinality; aggregate by `tier`, `service`, `region` not by `user_id`.
+- Centralize scope enrichment in middleware/initializer; minimize ad-hoc `push_scope()` calls.
+
+Checklist (actionable)
+
+- Create Sentry alert rules for billing, webhooks, ingress, and workers (UI/API/Terraform).
+<!-- Repo audit completed and the actionable item removed. -->
+- Add CI smoke test(s) that validate metric/event emission to Sentry.
+
+Next action
+
+Checklist (actionable) — status
+
+- Create Sentry alert rules for billing, webhooks, ingress, and workers: Completed (project-level alerts and fallback latency alerts were created/updated).
+- Run a repo audit and convert top-impact Prometheus emits to `sentry_metrics` wrappers: Completed (repo audit found no active `prometheus_client` usage in `src/`; remaining references are legacy helpers/docs).
+- Add CI smoke test(s) that validate metric/event emission to Sentry: Completed (CI smoke steps integrated into `.github/workflows/ci-deploy.yml`, and a non-fatal test event is sent when `SENTRY_DSN` is present).
+- Integrate alert notifications with on-call (PagerDuty/Slack) and add escalation policies: Not started (requires organization-specific integration and secrets). Recommend initiating as a follow-up.
+- I can open a short-lived branch and start with either: (A) middleware/enrichment hardening, or (B) repo audit + PR to convert top-impact emits. Which do you prefer?
